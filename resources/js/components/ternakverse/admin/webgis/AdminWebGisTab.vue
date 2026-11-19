@@ -107,15 +107,15 @@ onMounted(() => {
         <header class="h-12 min-h-[48px] px-3.5 py-2 border-b border-[#19334A] bg-[#091525] flex items-center justify-between gap-3 shrink-0 select-none z-10">
             <!-- Left: Brand badge & Live Status Pill -->
             <div class="flex items-center gap-2.5 min-w-0">
-                <div class="w-7 h-7 rounded-lg bg-gradient-to-br from-[#103F3A] to-[#0D1D30] border border-emerald-500/40 flex items-center justify-center text-[#00B98B] shrink-0 shadow-sm">
+                <div class="w-7 h-7 rounded-lg bg-[#102622] border border-emerald-500/40 flex items-center justify-center text-[#00B98B] shrink-0 shadow-sm">
                     <Compass class="w-4 h-4 text-[#00B98B] stroke-[2.2]" />
                 </div>
                 <div class="flex items-center gap-2 min-w-0">
-                    <span class="font-display font-extrabold text-xs sm:text-sm text-slate-100 tracking-wide truncate">
+                    <span class="font-display font-bold text-xs sm:text-sm text-slate-100 tracking-wide truncate">
                         SUPER ADMIN GEOSPATIAL COMMAND CENTER
                     </span>
-                    <span class="hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-[10px] font-mono font-semibold text-emerald-400 shrink-0">
-                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                    <span class="hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-emerald-500/10 border border-emerald-500/30 text-xs font-mono font-semibold text-emerald-400 shrink-0">
+                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
                         Live Telemetri
                     </span>
                 </div>

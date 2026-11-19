@@ -1,7 +1,11 @@
 <?php
 
+use App\Providers\AppServiceProvider;
+use App\Providers\FortifyServiceProvider;
+use Inertia\ServiceProvider;
+
 return [
-    App\Providers\AppServiceProvider::class,
-    App\Providers\FortifyServiceProvider::class,
-    Inertia\ServiceProvider::class,
+    AppServiceProvider::class,
+    FortifyServiceProvider::class,
+    ServiceProvider::class,
 ];

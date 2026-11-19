@@ -2,8 +2,8 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
@@ -40,7 +40,7 @@ return new class extends Migration
             $table->integer('kasus_sembuh')->default(0);
             $table->integer('kasus_mati')->default(0);
             $table->integer('potong_bersyarat')->default(0);
-            
+
             // GENERATED ALWAYS AS GREATEST(0, (kasus_suspek + kasus_positif) - (kasus_sembuh + kasus_mati + potong_bersyarat)) STORED
             $table->integer('kasus_aktif')->storedAs(
                 'GREATEST(0, (kasus_suspek + kasus_positif) - (kasus_sembuh + kasus_mati + potong_bersyarat))'

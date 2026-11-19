@@ -59,39 +59,39 @@ const colorTokens = [
         <div class="pb-6 border-b border-[#E0E4DD] dark:border-[#1E1E1E] flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div>
                 <div class="flex items-center gap-2">
-                    <span class="px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 text-xs font-bold">
+                    <span class="px-2.5 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 text-xs font-semibold">
                         Living Design System
                     </span>
-                    <span class="text-xs text-[#6E776D] dark:text-[#B3B3B3]">Arsitektur Visual: Pure Obsidian &amp; Porcelain</span>
+                    <span class="text-xs text-[#5F675D] dark:text-[#B8C0BC]">Arsitektur Visual: Pure Obsidian &amp; Porcelain</span>
                 </div>
-                <h1 class="font-display font-extrabold text-3xl sm:text-4xl text-[#171B17] dark:text-[#F5F5F5] mt-1.5 tracking-tight">
+                <h1 class="font-display font-bold text-2xl sm:text-3xl text-[#171B17] dark:text-[#F5F5F5] mt-1.5 tracking-tight">
                     Inspektor Aturan Desain Ternakverse
                 </h1>
-                <p class="text-sm text-[#6E776D] dark:text-[#B3B3B3] mt-1">
+                <p class="text-sm text-[#5F675D] dark:text-[#B8C0BC] mt-1">
                     Pedoman visual Geospatial Command Center — bersih, presisi, kontras tinggi, dan bebas kebocoran data.
                 </p>
             </div>
 
             <!-- Tombol Status Ringkasan -->
-            <div class="bg-white dark:bg-[#111111] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-2xl p-3.5 flex items-center gap-3 shadow-sm">
-                <div class="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
-                    <CheckCircle2 class="w-6 h-6 stroke-[2.2]" />
+            <div class="bg-white dark:bg-[#111111] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-xl p-3.5 flex items-center gap-3 shadow-tv-sm">
+                <div class="w-10 h-10 rounded-lg bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
+                    <CheckCircle2 class="w-5 h-5 stroke-[2]" />
                 </div>
                 <div>
-                    <div class="text-xs font-bold text-[#171B17] dark:text-[#F5F5F5] tabular-nums">12/12 Terverifikasi</div>
-                    <div class="text-[11px] text-[#6E776D] dark:text-[#B3B3B3] tabular-nums">Kepatuhan aturan 100%</div>
+                    <div class="text-xs font-semibold text-[#171B17] dark:text-[#F5F5F5] tabular-nums">12/12 Standar Aktif</div>
+                    <div class="text-xs text-[#5F675D] dark:text-[#8A948E] tabular-nums">WCAG 2.2 AA Terkalibrasi</div>
                 </div>
             </div>
         </div>
 
         <!-- SEKSI 1: UJI INTERAKTIF KOMPONEN TOMBOL AGRITECH -->
-        <section class="bg-white dark:bg-[#111111] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-2xl p-6 space-y-4 shadow-sm">
+        <section class="bg-white dark:bg-[#111111] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-xl p-6 space-y-4 shadow-tv-sm">
             <div>
-                <h3 class="font-display font-bold text-xl text-[#171B17] dark:text-[#F5F5F5] flex items-center gap-2">
-                    <Sparkles class="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+                <h3 class="font-display font-bold text-lg text-[#171B17] dark:text-[#F5F5F5] flex items-center gap-2">
+                    <BookOpen class="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
                     1. Spesifikasi Komponen Interaktif (150ms Ease-Out)
                 </h3>
-                <p class="text-xs text-[#6E776D] dark:text-[#B3B3B3] mt-0.5">
+                <p class="text-xs text-[#5F675D] dark:text-[#B8C0BC] mt-0.5">
                     Standar tombol aksi dengan kontras WCAG AA, ring fokus jelas, dan area sentuh minimum 40px.
                 </p>
             </div>
@@ -99,29 +99,29 @@ const colorTokens = [
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
                 <!-- Tombol Utama -->
                 <div class="p-4 rounded-xl bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] flex flex-col items-center justify-center gap-3 text-center">
-                    <span class="text-xs font-bold text-[#6E776D] dark:text-[#B3B3B3]">Tombol Utama (Emerald)</span>
-                    <button type="button" class="h-10 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs transition-colors shadow-sm cursor-pointer">
+                    <span class="text-xs font-semibold text-[#5F675D] dark:text-[#B8C0BC]">Tombol Utama (Emerald)</span>
+                    <button type="button" class="h-10 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs transition-colors shadow-sm cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]">
                         Simpan Perubahan
                     </button>
-                    <span class="text-[11px] font-mono text-[#6E776D] dark:text-[#B3B3B3]">bg: #00D084 / #059669</span>
+                    <span class="text-xs font-mono text-[#5F675D] dark:text-[#8A948E]">bg: #00D084 / #059669</span>
                 </div>
 
                 <!-- Tombol Sekunder -->
                 <div class="p-4 rounded-xl bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] flex flex-col items-center justify-center gap-3 text-center">
-                    <span class="text-xs font-bold text-[#6E776D] dark:text-[#B3B3B3]">Tombol Sekunder (Charcoal / Stealth)</span>
-                    <button type="button" class="h-10 px-4 rounded-xl bg-white dark:bg-[#111111] hover:bg-[#EDEFEB] dark:hover:bg-[#1E1E1E] border border-[#E0E4DD] dark:border-[#1E1E1E] text-[#171B17] dark:text-[#F5F5F5] font-semibold text-xs transition-colors cursor-pointer">
+                    <span class="text-xs font-semibold text-[#5F675D] dark:text-[#B8C0BC]">Tombol Sekunder (Charcoal / Stealth)</span>
+                    <button type="button" class="h-10 px-4 rounded-lg bg-white dark:bg-[#111111] hover:bg-[#EDEFEB] dark:hover:bg-[#1E1E1E] border border-[#E0E4DD] dark:border-[#1E1E1E] text-[#171B17] dark:text-[#F5F5F5] font-semibold text-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]">
                         Filter Geospasial
                     </button>
-                    <span class="text-[11px] font-mono text-[#6E776D] dark:text-[#B3B3B3]">border: 1px solid #1E1E1E / #E0E4DD</span>
+                    <span class="text-xs font-mono text-[#5F675D] dark:text-[#8A948E]">border: 1px solid #1E1E1E / #E0E4DD</span>
                 </div>
 
                 <!-- Tombol Bahaya -->
                 <div class="p-4 rounded-xl bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] flex flex-col items-center justify-center gap-3 text-center">
-                    <span class="text-xs font-bold text-[#6E776D] dark:text-[#B3B3B3]">Tombol Bahaya (Rose EWS)</span>
-                    <button type="button" class="h-10 px-4 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-semibold text-xs transition-colors shadow-sm cursor-pointer">
+                    <span class="text-xs font-semibold text-[#5F675D] dark:text-[#B8C0BC]">Tombol Bahaya (Rose EWS)</span>
+                    <button type="button" class="h-10 px-4 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-semibold text-xs transition-colors shadow-sm cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500">
                         Hapus Data
                     </button>
-                    <span class="text-[11px] font-mono text-[#6E776D] dark:text-[#B3B3B3]">bg: #DC625F / #E11D48</span>
+                    <span class="text-xs font-mono text-[#5F675D] dark:text-[#8A948E]">bg: #DC625F / #E11D48</span>
                 </div>
             </div>
         </section>

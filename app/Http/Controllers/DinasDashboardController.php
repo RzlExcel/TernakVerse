@@ -34,26 +34,29 @@ class DinasDashboardController extends Controller
         $komoditasKode = strtoupper((string) $request->query('komoditas', 'SAPI_POTONG'));
 
         try {
-            // Cek ketersediaan data di database PostgreSQL / SQLite
-            $hasPopulasiRecords = DB::table('populasi_ternak')->exists();
-            $hasKecamatanRecords = DB::table('kecamatan')->exists();
+            // Ambil snapshot populasi terbaru untuk mendeteksi data sekaligus menentukan fallback periode dalam 1 kueri
+            $latestPopulasi = DB::table('populasi_ternak')
+                ->select('tahun', 'triwulan')
+                ->orderByDesc('tahun')
+                ->orderByDesc('triwulan')
+                ->first();
+
+            $hasPopulasiRecords = $latestPopulasi !== null;
+            $hasKecamatanRecords = $hasPopulasiRecords || DB::table('kecamatan')->exists();
 
             if (! $hasPopulasiRecords && ! $hasKecamatanRecords) {
                 return Inertia::render('Dinas/Dashboard', $this->getFallbackPayload($tahun, $triwulan, $komoditasKode));
             }
 
+            // Jika tahun default (2026) tidak diminta secara eksplisit dan tidak ada di data, beralih ke periode terbaru
+            if (! $request->has('tahun') && $hasPopulasiRecords && (int) $latestPopulasi->tahun !== $tahun) {
+                $yearExists = ((int) $latestPopulasi->tahun > $tahun)
+                    ? DB::table('populasi_ternak')->where('tahun', $tahun)->exists()
+                    : false;
 
-            // Jika tahun yang diminta (default 2026) tidak memiliki data dan tahun tidak diminta secara eksplisit, gunakan tahun terbaru
-            $yearExists = DB::table('populasi_ternak')->where('tahun', $tahun)->exists();
-            if (! $yearExists && $hasPopulasiRecords && ! $request->has('tahun')) {
-                $latest = DB::table('populasi_ternak')
-                    ->select('tahun', 'triwulan')
-                    ->orderByDesc('tahun')
-                    ->orderByDesc('triwulan')
-                    ->first();
-                if ($latest) {
-                    $tahun = (int) $latest->tahun;
-                    $triwulan = $latest->triwulan ? (int) $latest->triwulan : $triwulan;
+                if (! $yearExists) {
+                    $tahun = (int) $latestPopulasi->tahun;
+                    $triwulan = $latestPopulasi->triwulan ? (int) $latestPopulasi->triwulan : $triwulan;
                 }
             }
 
@@ -333,7 +336,7 @@ class DinasDashboardController extends Controller
 
                 $ccByKecamatan = collect($carryingCapacity['by_kecamatan'] ?? [])->keyBy('kecamatan_id');
 
-                $geoChoropleth = $kecamatans->map(function ($row) use ($komoditasKode, $choroLookup, $prodPerKec, $zonaMap, $ccByKecamatan) {
+                $geoChoropleth = $kecamatans->map(function ($row) use ($choroLookup, $prodPerKec, $zonaMap, $ccByKecamatan) {
                     $choroInfo = $choroLookup->get($row->objectid);
                     $prod = $prodPerKec->get($row->objectid);
                     $zona = $zonaMap->get($row->objectid);

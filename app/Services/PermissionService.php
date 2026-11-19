@@ -433,8 +433,8 @@ class PermissionService
     /**
      * Assign permissions to a role with mandatory security guardrails.
      *
-     * @param Role|string $role
-     * @param array<int|string> $permissionSlugsOrIds
+     * @param  array<int|string>  $permissionSlugsOrIds
+     *
      * @throws InvalidArgumentException
      */
     public function assignPermissionsToRole(Role|string $role, array $permissionSlugsOrIds): void
@@ -459,7 +459,7 @@ class PermissionService
         // SECURITY GUARDRAIL (Prompt §5.B): Super Admin fundamental permissions cannot be revoked
         if ($roleSlug === 'admin') {
             foreach (self::ADMIN_FUNDAMENTAL_PERMISSIONS as $fundamental) {
-                if (!in_array($fundamental, $requestedSlugs, true)) {
+                if (! in_array($fundamental, $requestedSlugs, true)) {
                     throw new InvalidArgumentException(
                         'Kebijakan Keamanan: Izin fundamental (rbac.manage_permissions, rbac.view, dashboard.view) tidak dapat dicabut dari Super Admin.'
                     );
@@ -552,7 +552,7 @@ class PermissionService
     /**
      * Normalize permission IDs or slugs into a list of slugs.
      *
-     * @param array<int|string> $permissionSlugsOrIds
+     * @param  array<int|string>  $permissionSlugsOrIds
      * @return list<string>
      */
     protected function normalizeToSlugs(array $permissionSlugsOrIds): array
@@ -572,7 +572,7 @@ class PermissionService
             }
         }
 
-        if (!empty($ids)) {
+        if (! empty($ids)) {
             $fromIds = Permission::whereIn('id', $ids)->pluck('slug')->all();
             $allSlugs = array_merge($allSlugs, $fromIds);
         }

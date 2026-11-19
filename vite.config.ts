@@ -35,4 +35,24 @@ export default defineConfig({
             plugins: [tailwindcss, autoprefixer],
         },
     },
+    build: {
+        chunkSizeWarningLimit: 600,
+        rollupOptions: {
+            output: {
+                manualChunks(id) {
+                    if (id.includes('node_modules')) {
+                        if (id.includes('leaflet')) {
+                            return 'vendor-leaflet';
+                        }
+                        if (id.includes('lucide-vue-next')) {
+                            return 'vendor-icons';
+                        }
+                        if (id.includes('vue') || id.includes('@inertiajs')) {
+                            return 'vendor-vue';
+                        }
+                    }
+                },
+            },
+        },
+    },
 });

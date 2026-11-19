@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ref } from 'vue';
 import InputError from '@/components/InputError.vue';
 import TextLink from '@/components/TextLink.vue';
 import { Button } from '@/components/ui/button';
@@ -7,12 +8,14 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import AuthBase from '@/layouts/AuthLayout.vue';
 import { Head, useForm } from '@inertiajs/vue3';
-import { LoaderCircle } from 'lucide-vue-next';
+import { LoaderCircle, Eye, EyeOff } from 'lucide-vue-next';
 
 defineProps<{
     status?: string;
     canResetPassword: boolean;
 }>();
+
+const showPassword = ref(false);
 
 const form = useForm({
     email: '',
@@ -57,15 +60,27 @@ const submit = () => {
                         <Label for="password">Password</Label>
                         <TextLink v-if="canResetPassword" :href="route('password.request')" class="text-sm" :tabindex="5"> Forgot password? </TextLink>
                     </div>
-                    <Input
-                        id="password"
-                        type="password"
-                        required
-                        :tabindex="2"
-                        autocomplete="current-password"
-                        v-model="form.password"
-                        placeholder="Password"
-                    />
+                    <div class="relative">
+                        <Input
+                            id="password"
+                            :type="showPassword ? 'text' : 'password'"
+                            required
+                            :tabindex="2"
+                            autocomplete="current-password"
+                            v-model="form.password"
+                            placeholder="Password"
+                            class="pr-10"
+                        />
+                        <button
+                            type="button"
+                            @click="showPassword = !showPassword"
+                            :aria-label="showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'"
+                            class="absolute right-2.5 top-2.5 p-0.5 text-slate-400 dark:text-[#858585] hover:text-slate-600 dark:hover:text-[#F5F5F5] focus:outline-none focus-visible:ring-1 focus-visible:ring-ring rounded transition-colors"
+                        >
+                            <EyeOff v-if="showPassword" class="w-4 h-4 text-slate-400 dark:text-[#858585] hover:text-slate-600 dark:hover:text-[#F5F5F5]" />
+                            <Eye v-else class="w-4 h-4 text-slate-400 dark:text-[#858585] hover:text-slate-600 dark:hover:text-[#F5F5F5]" />
+                        </button>
+                    </div>
                     <InputError :message="form.errors.password" />
                 </div>
 

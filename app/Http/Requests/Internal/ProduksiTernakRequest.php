@@ -2,10 +2,10 @@
 
 namespace App\Http\Requests\Internal;
 
+use App\Models\KategoriProduksi;
+use App\Models\Komoditas;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Validator;
-use App\Models\Komoditas;
-use App\Models\KategoriProduksi;
 
 class ProduksiTernakRequest extends FormRequest
 {
@@ -47,7 +47,7 @@ class ProduksiTernakRequest extends FormRequest
                     $komoditas = Komoditas::find($komoditasId);
                     $kategori = KategoriProduksi::find($kategoriId);
 
-                    if (!$komoditas || !$kategori) {
+                    if (! $komoditas || ! $kategori) {
                         return;
                     }
 
@@ -57,7 +57,7 @@ class ProduksiTernakRequest extends FormRequest
                     // Aturan 1: Daging hanya valid untuk SAPI_POTONG, SAPI_PERAH, KAMBING, DOMBA, AYAM_POTONG, AYAM_TELUR
                     if ($kategoriNama === 'DAGING') {
                         $validDaging = ['SAPI_POTONG', 'SAPI_PERAH', 'KAMBING', 'DOMBA', 'AYAM_POTONG', 'AYAM_TELUR'];
-                        if (!in_array($komoditasKode, $validDaging)) {
+                        if (! in_array($komoditasKode, $validDaging)) {
                             $validator->errors()->add(
                                 'komoditas_id',
                                 "Kategori Daging tidak valid untuk komoditas {$komoditas->nama}. Hanya berlaku untuk sapi, kambing, domba, dan ayam."
@@ -68,7 +68,7 @@ class ProduksiTernakRequest extends FormRequest
                     // Aturan 2: Susu hanya valid untuk SAPI_PERAH, KAMBING, DOMBA
                     if ($kategoriNama === 'SUSU') {
                         $validSusu = ['SAPI_PERAH', 'KAMBING', 'DOMBA'];
-                        if (!in_array($komoditasKode, $validSusu)) {
+                        if (! in_array($komoditasKode, $validSusu)) {
                             $validator->errors()->add(
                                 'komoditas_id',
                                 "Kategori Susu tidak valid untuk komoditas {$komoditas->nama}. Susu hanya dapat dihasilkan oleh Sapi Perah, Kambing, atau Domba."
@@ -81,12 +81,12 @@ class ProduksiTernakRequest extends FormRequest
                         if ($komoditasKode !== 'AYAM_TELUR') {
                             $validator->errors()->add(
                                 'komoditas_id',
-                                "Kategori Telur hanya dapat dihasilkan oleh komoditas Ayam Ras Petelur (AYAM_TELUR)."
+                                'Kategori Telur hanya dapat dihasilkan oleh komoditas Ayam Ras Petelur (AYAM_TELUR).'
                             );
                         }
                     }
                 }
-            }
+            },
         ];
     }
 

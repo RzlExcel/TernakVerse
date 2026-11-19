@@ -1,0 +1,771 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Feature;
+
+use App\Models\UatSubmission;
+use App\Models\User;
+use App\Services\SystemGovernanceService;
+use App\Services\UatService;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Inertia\Testing\AssertableInertia as Assert;
+use Tests\TestCase;
+
+final class UatModuleTest extends TestCase
+{
+    use DatabaseTransactions;
+
+    protected User $superadmin;
+
+    protected User $admin;
+
+    protected User $adminDinas;
+
+    protected User $stakeholder;
+
+    protected UatService $uatService;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->uatService = app(UatService::class);
+
+        // Pastikan mode pemeliharaan tidak aktif selama eksekusi pengujian
+        if (class_exists(SystemGovernanceService::class)) {
+            app(SystemGovernanceService::class)->setMaintenance(false);
+        }
+
+        // Siapkan akun pengguna pengujian dengan peran RBAC yang beragam
+        $this->superadmin = User::firstOrCreate(
+            ['email' => 'superadmin.uattest@banyumaskab.go.id'],
+            [
+                'name' => 'Super Administrator UAT Test',
+                'nama' => 'Super Administrator UAT Test',
+                'role' => 'superadmin',
+                'password' => bcrypt('UatTestPassword123!'),
+                'aktif' => true,
+            ]
+        );
+
+        $this->admin = User::firstOrCreate(
+            ['email' => 'admin.uattest@banyumaskab.go.id'],
+            [
+                'name' => 'Admin Teknis UAT Test',
+                'nama' => 'Admin Teknis UAT Test',
+                'role' => 'admin',
+                'password' => bcrypt('UatTestPassword123!'),
+                'aktif' => true,
+            ]
+        );
+
+        $this->adminDinas = User::firstOrCreate(
+            ['email' => 'admindinas.uattest@banyumaskab.go.id'],
+            [
+                'name' => 'Admin Dinas UAT Test',
+                'nama' => 'Admin Dinas UAT Test',
+                'role' => 'admin_dinas',
+                'password' => bcrypt('UatTestPassword123!'),
+                'aktif' => true,
+            ]
+        );
+
+        $this->stakeholder = User::firstOrCreate(
+            ['email' => 'stakeholder.uattest@banyumaskab.go.id'],
+            [
+                'name' => 'Stakeholder UAT Test',
+                'nama' => 'Stakeholder UAT Test',
+                'role' => 'stakeholder',
+                'password' => bcrypt('UatTestPassword123!'),
+                'aktif' => true,
+            ]
+        );
+    }
+
+    protected function tearDown(): void
+    {
+        // Bersihkan berkas laporan sementara yang dihasilkan selama pengujian
+        $reportsDir = storage_path('app/private/reports');
+        if (is_dir($reportsDir)) {
+            $files = glob("{$reportsDir}/uat-*.*") ?: [];
+            foreach ($files as $file) {
+                if (is_file($file)) {
+                    @unlink($file);
+                }
+            }
+        }
+
+        parent::tearDown();
+    }
+
+    // =========================================================================
+    // SECTION 1: UNIT TEST RUMUS FORMULA SYSTEM USABILITY SCALE (SUS)
+    // =========================================================================
+
+    public function test_sus_scoring_all_threes_produces_score_50_and_grade_ok(): void
+    {
+        $answers = array_fill(1, 10, 3);
+        $result = $this->uatService->calculateSus($answers);
+
+        $this->assertSame(50.0, $result['score']);
+        $this->assertSame('OK', $result['grade']);
+        $this->assertCount(10, $result['contributions']);
+        $this->assertSame(20.0, array_sum($result['contributions']));
+
+        foreach ($result['contributions'] as $q => $contrib) {
+            $this->assertSame(2.0, $contrib, "Kontribusi pertanyaan {$q} harus bernilai 2.0");
+        }
+    }
+
+    public function test_sus_scoring_all_fives_produces_score_50(): void
+    {
+        $answers = array_fill(1, 10, 5);
+        $result = $this->uatService->calculateSus($answers);
+
+        $this->assertSame(50.0, $result['score']);
+        $this->assertSame('OK', $result['grade']);
+        $this->assertSame(20.0, array_sum($result['contributions']));
+
+        // Ganjil: 5 - 1 = 4; Genap: 5 - 5 = 0
+        for ($q = 1; $q <= 10; $q++) {
+            $expected = ($q % 2 !== 0) ? 4.0 : 0.0;
+            $this->assertSame($expected, $result['contributions'][$q]);
+        }
+    }
+
+    public function test_sus_scoring_all_ones_produces_score_50(): void
+    {
+        $answers = array_fill(1, 10, 1);
+        $result = $this->uatService->calculateSus($answers);
+
+        $this->assertSame(50.0, $result['score']);
+        $this->assertSame('OK', $result['grade']);
+        $this->assertSame(20.0, array_sum($result['contributions']));
+
+        // Ganjil: 1 - 1 = 0; Genap: 5 - 1 = 4
+        for ($q = 1; $q <= 10; $q++) {
+            $expected = ($q % 2 !== 0) ? 0.0 : 4.0;
+            $this->assertSame($expected, $result['contributions'][$q]);
+        }
+    }
+
+    public function test_sus_scoring_odd_five_even_one_produces_score_100_and_best_imaginable(): void
+    {
+        $answers = [
+            1 => 5, 2 => 1,
+            3 => 5, 4 => 1,
+            5 => 5, 6 => 1,
+            7 => 5, 8 => 1,
+            9 => 5, 10 => 1,
+        ];
+
+        $result = $this->uatService->calculateSus($answers);
+
+        $this->assertSame(100.0, $result['score']);
+        $this->assertSame('Best Imaginable', $result['grade']);
+        $this->assertSame(40.0, array_sum($result['contributions']));
+
+        foreach ($result['contributions'] as $q => $contrib) {
+            $this->assertSame(4.0, $contrib, "Pertanyaan {$q} harus memiliki kontribusi maksimal 4.0");
+        }
+    }
+
+    public function test_sus_scoring_odd_one_even_five_produces_score_0_and_grade_poor(): void
+    {
+        $answers = [
+            1 => 1, 2 => 5,
+            3 => 1, 4 => 5,
+            5 => 1, 6 => 5,
+            7 => 1, 8 => 5,
+            9 => 1, 10 => 5,
+        ];
+
+        $result = $this->uatService->calculateSus($answers);
+
+        $this->assertSame(0.0, $result['score']);
+        $this->assertSame('Poor', $result['grade']);
+        $this->assertSame(0.0, array_sum($result['contributions']));
+
+        foreach ($result['contributions'] as $q => $contrib) {
+            $this->assertSame(0.0, $contrib, "Pertanyaan {$q} harus memiliki kontribusi minimal 0.0");
+        }
+    }
+
+    public function test_sus_scoring_intermediate_cases_yields_expected_grades_good_and_excellent(): void
+    {
+        // Kasus Grade 'Good' (Skor 70.0):
+        // Ganjil semua 4 (kontribusi 3 x 5 = 15)
+        // Genap 2, 4, 6 nilai 2 (kontribusi 3 x 3 = 9), 8, 10 nilai 3 (kontribusi 2 x 2 = 4) => total kontribusi = 28 * 2.5 = 70.0
+        $goodAnswers = [
+            1 => 4, 2 => 2,
+            3 => 4, 4 => 2,
+            5 => 4, 6 => 2,
+            7 => 4, 8 => 3,
+            9 => 4, 10 => 3,
+        ];
+        $goodResult = $this->uatService->calculateSus($goodAnswers);
+        $this->assertSame(70.0, $goodResult['score']);
+        $this->assertSame('Good', $goodResult['grade']);
+
+        // Kasus Grade 'Excellent' (Skor 75.0):
+        // Ganjil semua 4 (kontribusi 15)
+        // Genap semua 2 (kontribusi 15) => total kontribusi = 30 * 2.5 = 75.0
+        $excellentAnswers = [
+            1 => 4, 2 => 2,
+            3 => 4, 4 => 2,
+            5 => 4, 6 => 2,
+            7 => 4, 8 => 2,
+            9 => 4, 10 => 2,
+        ];
+        $excellentResult = $this->uatService->calculateSus($excellentAnswers);
+        $this->assertSame(75.0, $excellentResult['score']);
+        $this->assertSame('Excellent', $excellentResult['grade']);
+    }
+
+    public function test_sus_scoring_handles_zero_indexed_answers_and_clamps_out_of_bounds_values(): void
+    {
+        // Masukan berbasis indeks 0..9
+        $zeroIndexed = [5, 1, 5, 1, 5, 1, 5, 1, 5, 1];
+        $result = $this->uatService->calculateSus($zeroIndexed);
+        $this->assertSame(100.0, $result['score']);
+        $this->assertSame('Best Imaginable', $result['grade']);
+
+        // Masukan di luar batas 1..5 akan di-clamp (misal nilai 10 di-clamp jadi 5, -2 di-clamp jadi 1)
+        $outOfBounds = [
+            1 => 10, // di-clamp jadi 5 -> ganjil: 5 - 1 = 4
+            2 => -2, // di-clamp jadi 1 -> genap: 5 - 1 = 4
+            3 => 5,  4 => 1,
+            5 => 5,  6 => 1,
+            7 => 5,  8 => 1,
+            9 => 5,  10 => 1,
+        ];
+        $clampedResult = $this->uatService->calculateSus($outOfBounds);
+        $this->assertSame(100.0, $clampedResult['score']);
+    }
+
+    // =========================================================================
+    // SECTION 2: FORMULIR UAT PUBLIK & SUBMISI
+    // =========================================================================
+
+    public function test_public_uat_form_renders_inertia_page_with_official_test_cases_and_sus_questions(): void
+    {
+        $response = $this->get('/uat');
+
+        $response->assertOk();
+        $response->assertInertia(fn (Assert $page) => $page
+            ->component('Public/UatForm', false)
+            ->has('testCases')
+            ->has('testCases.TC-001')
+            ->has('testCases.TC-010')
+            ->has('susQuestions')
+            ->has('susQuestions.1')
+            ->has('susQuestions.10')
+        );
+    }
+
+    public function test_public_uat_submission_creates_complete_records_and_redirects_to_success(): void
+    {
+        $payload = $this->validUatPayload();
+
+        $response = $this->post('/uat', $payload);
+
+        $response->assertSessionHasNoErrors();
+
+        /** @var UatSubmission $submission */
+        $submission = UatSubmission::where('respondent_name', 'drh. Budi Santoso, M.Si')->first();
+        $this->assertNotNull($submission);
+
+        $response->assertRedirect(route('uat.success', ['id' => $submission->id]));
+
+        // Verifikasi rekaman tabel utama uat_submissions
+        $this->assertSame('Dinas Perikanan dan Peternakan Banyumas', $submission->organization);
+        $this->assertSame('dokter_hewan', $submission->tester_role);
+        $this->assertSame('chrome', $submission->browser);
+        $this->assertSame('go_live_ready', $submission->go_live_recommendation);
+        $this->assertSame(100.0, (float) $submission->sus_score);
+        $this->assertSame('Best Imaginable', $submission->sus_grade);
+        $this->assertSame(10, $submission->passed_count);
+        $this->assertSame(0, $submission->failed_count);
+
+        // Verifikasi rekaman relasi perangkat uat_submission_devices
+        $this->assertDatabaseHas('uat_submission_devices', [
+            'uat_submission_id' => $submission->id,
+            'device_type' => 'laptop',
+        ]);
+        $this->assertDatabaseHas('uat_submission_devices', [
+            'uat_submission_id' => $submission->id,
+            'device_type' => 'smartphone',
+        ]);
+        $this->assertSame(2, $submission->devices()->count());
+
+        // Verifikasi 10 hasil uji fungsional uat_test_results
+        $this->assertSame(10, $submission->testResults()->count());
+        $this->assertDatabaseHas('uat_test_results', [
+            'uat_submission_id' => $submission->id,
+            'test_case_code' => 'TC-001',
+            'result' => 'passed',
+        ]);
+        $this->assertDatabaseHas('uat_test_results', [
+            'uat_submission_id' => $submission->id,
+            'test_case_code' => 'TC-010',
+            'result' => 'passed',
+        ]);
+
+        // Verifikasi 10 jawaban instrumen SUS uat_sus_responses
+        $this->assertSame(10, $submission->susResponses()->count());
+        $this->assertDatabaseHas('uat_sus_responses', [
+            'uat_submission_id' => $submission->id,
+            'question_number' => 1,
+            'answer' => 5,
+            'contribution_score' => 4.0,
+        ]);
+        $this->assertDatabaseHas('uat_sus_responses', [
+            'uat_submission_id' => $submission->id,
+            'question_number' => 2,
+            'answer' => 1,
+            'contribution_score' => 4.0,
+        ]);
+    }
+
+    public function test_public_uat_submission_via_json_returns_created_response(): void
+    {
+        $payload = $this->validUatPayload([
+            'respondent_name' => 'Ir. Hendra Gunawan',
+            'organization' => 'Balai Benih Ternak Purwokerto',
+            'tester_role' => 'peternak',
+        ]);
+
+        $response = $this->postJson('/uat', $payload);
+
+        $response->assertStatus(201);
+        $response->assertJsonPath('success', true);
+        $response->assertJsonPath('data.respondent_name', 'Ir. Hendra Gunawan');
+        $response->assertJsonStructure([
+            'success',
+            'message',
+            'data' => [
+                'id',
+                'respondent_name',
+                'organization',
+                'tester_role',
+                'sus_score',
+                'sus_grade',
+                'devices',
+                'test_results',
+                'sus_responses',
+            ],
+        ]);
+    }
+
+    public function test_public_uat_submission_validation_fails_when_required_fields_are_missing(): void
+    {
+        $response = $this->post('/uat', []);
+
+        $response->assertSessionHasErrors([
+            'respondent_name',
+            'organization',
+            'tester_role',
+            'devices',
+            'browser',
+            'test_results',
+            'sus_answers',
+            'go_live_recommendation',
+        ]);
+    }
+
+    public function test_public_uat_submission_validation_fails_when_sus_answers_out_of_range(): void
+    {
+        $invalidPayload = $this->validUatPayload([
+            'sus_answers' => [
+                1 => 0, // di bawah batas minimal (1)
+                2 => 6, // di atas batas maksimal (5)
+                3 => 3, 4 => 3, 5 => 3,
+                6 => 3, 7 => 3, 8 => 3,
+                9 => 3, 10 => 3,
+            ],
+        ]);
+
+        $response = $this->postJson('/uat', $invalidPayload);
+
+        $response->assertStatus(422);
+        $response->assertJsonValidationErrors(['sus_answers.1', 'sus_answers.2']);
+    }
+
+    public function test_public_uat_submission_validation_fails_when_functional_test_case_count_is_not_ten(): void
+    {
+        $partialPayload = $this->validUatPayload();
+        // Kurangi hasil uji menjadi hanya 9 kasus uji
+        array_pop($partialPayload['test_results']);
+
+        $response = $this->postJson('/uat', $partialPayload);
+
+        $response->assertStatus(422);
+        $response->assertJsonValidationErrors(['test_results']);
+    }
+
+    public function test_public_uat_submission_validation_fails_when_functional_test_status_is_invalid(): void
+    {
+        $invalidPayload = $this->validUatPayload();
+        $invalidPayload['test_results'][0]['result'] = 'unsupported_test_status';
+
+        $response = $this->postJson('/uat', $invalidPayload);
+
+        $response->assertStatus(422);
+        $response->assertJsonValidationErrors(['test_results.0.result']);
+    }
+
+    public function test_public_uat_success_page_renders_with_and_without_submission_id(): void
+    {
+        // 1. Sukses dengan ID submission yang valid
+        $submission = $this->createTestSubmission();
+
+        $response = $this->get("/uat/success/{$submission->id}");
+        $response->assertOk();
+        $response->assertInertia(fn (Assert $page) => $page
+            ->component('Public/UatSuccess', false)
+            ->has('submission')
+            ->where('submission.id', $submission->id)
+            ->where('submission.respondent_name', $submission->respondent_name)
+        );
+
+        // 2. Sukses tanpa ID submission
+        $responseWithoutId = $this->get('/uat/success');
+        $responseWithoutId->assertOk();
+        $responseWithoutId->assertInertia(fn (Assert $page) => $page
+            ->component('Public/UatSuccess', false)
+            ->where('submission', null)
+        );
+    }
+
+    // =========================================================================
+    // SECTION 3: OTORISASI ADMIN & API ENDPOINTS DASHBOARD UAT
+    // =========================================================================
+
+    public function test_unauthenticated_requests_to_admin_uat_endpoints_are_rejected(): void
+    {
+        // Route halaman shell internal admin uat
+        $webResponse = $this->get('/internal/admin/uat');
+        $this->assertTrue(
+            in_array($webResponse->status(), [302, 401], true),
+            "Permintaan unauthenticated ke /internal/admin/uat harus menghasilkan status 302 atau 401, didapatkan: {$webResponse->status()}"
+        );
+
+        // API endpoints administrasi UAT
+        $apiEndpoints = [
+            ['GET', '/admin/api/uat/dashboard'],
+            ['GET', '/admin/api/uat/submissions'],
+            ['GET', '/admin/api/uat/submissions/1'],
+            ['DELETE', '/admin/api/uat/submissions/1'],
+            ['GET', '/admin/api/uat/export/pdf'],
+            ['GET', '/admin/api/uat/export/excel'],
+        ];
+
+        foreach ($apiEndpoints as [$method, $uri]) {
+            $response = $this->json($method, $uri);
+            $this->assertSame(401, $response->status(), "Endpoint {$method} {$uri} harus menolak guest dengan status 401");
+        }
+    }
+
+    public function test_non_admin_role_cannot_access_admin_uat_endpoints(): void
+    {
+        // Role 'stakeholder' tidak memiliki akses ke rute teknis admin
+        $response = $this->actingAs($this->stakeholder)->getJson('/admin/api/uat/dashboard');
+        $this->assertSame(403, $response->status(), 'Role stakeholder harus menerima 403 Forbidden pada dashboard UAT');
+
+        $webResponse = $this->actingAs($this->stakeholder)->get('/internal/admin/uat');
+        $this->assertSame(403, $webResponse->status(), 'Role stakeholder harus menerima 403 Forbidden pada halaman internal admin UAT');
+    }
+
+    public function test_authenticated_admin_and_superadmin_can_access_internal_admin_uat_dashboard(): void
+    {
+        // 1. Super Admin
+        $superadminResponse = $this->actingAs($this->superadmin)->get('/internal/admin/uat');
+        $superadminResponse->assertOk();
+        $superadminResponse->assertInertia(fn (Assert $page) => $page
+            ->component('Internal/Admin/UatDashboard', false)
+            ->has('initialMetrics')
+            ->has('testCases')
+            ->has('susQuestions')
+        );
+
+        // 2. Admin Teknis
+        $adminResponse = $this->actingAs($this->admin)->get('/internal/admin/uat');
+        $adminResponse->assertOk();
+        $adminResponse->assertInertia(fn (Assert $page) => $page
+            ->component('Internal/Admin/UatDashboard', false)
+            ->has('initialMetrics')
+        );
+    }
+
+    public function test_admin_api_dashboard_data_returns_comprehensive_metrics_payload(): void
+    {
+        $this->createTestSubmission([
+            'respondent_name' => 'Peserta A',
+            'go_live_recommendation' => 'go_live_ready',
+        ]);
+
+        $response = $this->actingAs($this->superadmin)->getJson('/admin/api/uat/dashboard');
+
+        $response->assertOk();
+        $response->assertJsonPath('success', true);
+        $response->assertJsonStructure([
+            'success',
+            'data' => [
+                'total_respondents',
+                'functional_counts' => [
+                    'total_passed',
+                    'total_passed_with_notes',
+                    'total_failed',
+                    'total_blocked',
+                    'total_tests',
+                ],
+                'sus_metrics' => [
+                    'average_sus',
+                    'max_sus',
+                    'min_sus',
+                    'sus_distribution',
+                    'sus_by_role',
+                ],
+                'go_live_metrics' => [
+                    'go_live_ready',
+                    'conditional_pass',
+                    'hold',
+                ],
+                'functional_analytics',
+            ],
+        ]);
+    }
+
+    public function test_admin_api_submissions_listing_supports_search_and_filters(): void
+    {
+        // Seed 3 submission dengan profil berbeda dan token unik untuk pencarian deterministik
+        $uniqueToken = uniqid('filter_', true);
+        $sitiName = 'Siti Nurhaliza '.$uniqueToken;
+
+        $subA = $this->createTestSubmission([
+            'respondent_name' => $sitiName,
+            'organization' => 'Dinas Banyumas',
+            'tester_role' => 'dokter_hewan',
+            'go_live_recommendation' => 'go_live_ready',
+            'sus_answers' => [1 => 5, 2 => 1, 3 => 5, 4 => 1, 5 => 5, 6 => 1, 7 => 5, 8 => 1, 9 => 5, 10 => 1], // score 100, Best Imaginable
+        ]);
+
+        $subB = $this->createTestSubmission([
+            'respondent_name' => 'Agus Priyono '.$uniqueToken,
+            'organization' => 'Kelompok Ternak Sumbang',
+            'tester_role' => 'peternak',
+            'go_live_recommendation' => 'conditional_pass',
+            'sus_answers' => array_fill(1, 10, 3), // score 50, OK
+        ]);
+
+        $subC = $this->createTestSubmission([
+            'respondent_name' => 'Cahya Wibowo '.$uniqueToken,
+            'organization' => 'Masyarakat Umum',
+            'tester_role' => 'umum',
+            'go_live_recommendation' => 'hold',
+            'sus_answers' => [1 => 1, 2 => 5, 3 => 1, 4 => 5, 5 => 1, 6 => 5, 7 => 1, 8 => 5, 9 => 1, 10 => 5], // score 0, Poor
+        ]);
+
+        // 1. Filter Pencarian Nama
+        $searchResponse = $this->actingAs($this->superadmin)->getJson('/admin/api/uat/submissions?search='.urlencode($sitiName));
+        $searchResponse->assertOk();
+        $searchData = $searchResponse->json('data.data');
+        $this->assertNotEmpty($searchData);
+        $searchIds = collect($searchData)->pluck('id')->all();
+        $this->assertContains($subA->id, $searchIds);
+
+        // 2. Filter Peran Penguji (Role)
+        $roleResponse = $this->actingAs($this->superadmin)->getJson('/admin/api/uat/submissions?tester_role=peternak');
+        $roleResponse->assertOk();
+        $roleData = $roleResponse->json('data.data');
+        $this->assertNotEmpty($roleData);
+        $roleIds = collect($roleData)->pluck('id')->all();
+        $this->assertContains($subB->id, $roleIds);
+        foreach ($roleData as $item) {
+            $this->assertSame('peternak', $item['tester_role']);
+        }
+
+        // 3. Filter Rekomendasi Go-Live
+        $goLiveResponse = $this->actingAs($this->superadmin)->getJson('/admin/api/uat/submissions?go_live_recommendation=hold');
+        $goLiveResponse->assertOk();
+        $goLiveData = $goLiveResponse->json('data.data');
+        $this->assertNotEmpty($goLiveData);
+        $goLiveIds = collect($goLiveData)->pluck('id')->all();
+        $this->assertContains($subC->id, $goLiveIds);
+        foreach ($goLiveData as $item) {
+            $this->assertSame('hold', $item['go_live_recommendation']);
+        }
+
+        // 4. Filter Kategori SUS Grade
+        $gradeResponse = $this->actingAs($this->superadmin)->getJson('/admin/api/uat/submissions?sus_grade=Best Imaginable');
+        $gradeResponse->assertOk();
+        $gradeData = $gradeResponse->json('data.data');
+        $this->assertNotEmpty($gradeData);
+        $gradeIds = collect($gradeData)->pluck('id')->all();
+        $this->assertContains($subA->id, $gradeIds);
+        foreach ($gradeData as $item) {
+            $this->assertSame('Best Imaginable', $item['sus_grade']);
+        }
+
+        // 5. Paginasi
+        $paginatedResponse = $this->actingAs($this->superadmin)->getJson('/admin/api/uat/submissions?per_page=2');
+        $paginatedResponse->assertOk();
+        $this->assertCount(2, $paginatedResponse->json('data.data'));
+        $this->assertGreaterThanOrEqual(3, $paginatedResponse->json('data.total'));
+    }
+
+    public function test_admin_api_submission_detail_returns_relations_or_404_when_missing(): void
+    {
+        $submission = $this->createTestSubmission();
+
+        // 1. ID Valid
+        $response = $this->actingAs($this->superadmin)->getJson("/admin/api/uat/submissions/{$submission->id}");
+        $response->assertOk();
+        $response->assertJsonPath('success', true);
+        $response->assertJsonPath('data.id', $submission->id);
+        $response->assertJsonStructure([
+            'success',
+            'data' => [
+                'id',
+                'respondent_name',
+                'devices',
+                'test_results',
+                'sus_responses',
+            ],
+        ]);
+        $this->assertCount(2, $response->json('data.devices'));
+        $this->assertCount(10, $response->json('data.test_results'));
+        $this->assertCount(10, $response->json('data.sus_responses'));
+
+        // 2. ID Tidak Ditemukan
+        $notFoundResponse = $this->actingAs($this->superadmin)->getJson('/admin/api/uat/submissions/999999');
+        $notFoundResponse->assertStatus(404);
+    }
+
+    public function test_admin_api_submission_destroy_deletes_record_and_cascades_relations(): void
+    {
+        $submission = $this->createTestSubmission();
+        $submissionId = $submission->id;
+
+        $response = $this->actingAs($this->superadmin)->deleteJson("/admin/api/uat/submissions/{$submissionId}");
+
+        $response->assertOk();
+        $response->assertJsonPath('success', true);
+
+        // Verifikasi penghapusan cascade pada seluruh tabel relasi
+        $this->assertDatabaseMissing('uat_submissions', ['id' => $submissionId]);
+        $this->assertDatabaseMissing('uat_submission_devices', ['uat_submission_id' => $submissionId]);
+        $this->assertDatabaseMissing('uat_test_results', ['uat_submission_id' => $submissionId]);
+        $this->assertDatabaseMissing('uat_sus_responses', ['uat_submission_id' => $submissionId]);
+
+        // Menghapus data yang sudah tidak ada mengembalikan 404
+        $notFoundResponse = $this->actingAs($this->superadmin)->deleteJson("/admin/api/uat/submissions/{$submissionId}");
+        $notFoundResponse->assertStatus(404);
+    }
+
+    // =========================================================================
+    // SECTION 4: VERIFIKASI EKSPOR LAPORAN RESMI (PDF & EXCEL)
+    // =========================================================================
+
+    public function test_admin_export_executive_summary_pdf_returns_pdf_download(): void
+    {
+        $this->createTestSubmission();
+
+        $response = $this->actingAs($this->superadmin)->get('/admin/api/uat/export/pdf');
+
+        $response->assertOk();
+        $this->assertStringContainsString('application/pdf', (string) $response->headers->get('content-type'));
+    }
+
+    public function test_admin_export_single_submission_pdf_returns_pdf_download(): void
+    {
+        $submission = $this->createTestSubmission();
+
+        $response = $this->actingAs($this->superadmin)->get("/admin/api/uat/submissions/{$submission->id}/export/pdf");
+
+        $response->assertOk();
+        $this->assertStringContainsString('application/pdf', (string) $response->headers->get('content-type'));
+    }
+
+    public function test_admin_export_excel_returns_valid_spreadsheet_download(): void
+    {
+        $this->createTestSubmission();
+
+        $response = $this->actingAs($this->superadmin)->get('/admin/api/uat/export/excel');
+
+        $response->assertOk();
+        $contentType = (string) $response->headers->get('content-type');
+        $this->assertTrue(
+            str_contains($contentType, 'spreadsheetml') || str_contains($contentType, 'octet-stream'),
+            "Content-Type berkas Excel harus berupa spreadsheetml, didapatkan: {$contentType}"
+        );
+    }
+
+    public function test_admin_export_single_submission_pdf_returns_404_for_nonexistent_id(): void
+    {
+        $response = $this->actingAs($this->superadmin)->get('/admin/api/uat/submissions/999999/export/pdf');
+
+        $response->assertStatus(404);
+    }
+
+    // =========================================================================
+    // TEST DATA FACTORY HELPERS
+    // =========================================================================
+
+    /**
+     * Menghasilkan muatan data formulir UAT valid standar 28 pertanyaan.
+     *
+     * @param  array<string, mixed>  $overrides
+     * @return array<string, mixed>
+     */
+    protected function validUatPayload(array $overrides = []): array
+    {
+        $testResults = [];
+        $codes = [
+            'TC-001', 'TC-002', 'TC-003', 'TC-004', 'TC-005',
+            'TC-006', 'TC-007', 'TC-008', 'TC-009', 'TC-010',
+        ];
+
+        foreach ($codes as $code) {
+            $testResults[] = [
+                'code' => $code,
+                'result' => 'passed',
+                'notes' => "Pengujian fungsional {$code} berjalan dengan lancar tanpa error.",
+            ];
+        }
+
+        $susAnswers = [
+            1 => 5, 2 => 1,
+            3 => 5, 4 => 1,
+            5 => 5, 6 => 1,
+            7 => 5, 8 => 1,
+            9 => 5, 10 => 1,
+        ];
+
+        return array_merge([
+            'respondent_name' => 'drh. Budi Santoso, M.Si',
+            'organization' => 'Dinas Perikanan dan Peternakan Banyumas',
+            'tester_role' => 'dokter_hewan',
+            'devices' => ['laptop', 'smartphone'],
+            'browser' => 'chrome',
+            'test_results' => $testResults,
+            'sus_answers' => $susAnswers,
+            'go_live_recommendation' => 'go_live_ready',
+            'technical_findings' => 'Visualisasi peta GeoJSON sangat lancar dan antarmuka sangat responsif.',
+            'development_feedback' => 'Dapat ditambahkan ekspor data massal untuk keperluan audit tahunan.',
+        ], $overrides);
+    }
+
+    /**
+     * Membuat rekaman entitas UatSubmission langsung melalui UatService.
+     *
+     * @param  array<string, mixed>  $overrides
+     */
+    protected function createTestSubmission(array $overrides = []): UatSubmission
+    {
+        $payload = $this->validUatPayload($overrides);
+
+        return $this->uatService->storeSubmission($payload, '127.0.0.1', 'PHPUnit Testing Agent');
+    }
+}

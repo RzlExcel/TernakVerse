@@ -2,17 +2,10 @@
 
 namespace App\Services;
 
-use Illuminate\Support\Facades\DB;
-use App\Models\Kecamatan;
-use App\Models\Desa;
-use App\Models\Komoditas;
-use App\Models\KategoriProduksi;
-use App\Models\Penyakit;
+use App\Models\KasusPenyakit;
 use App\Models\PopulasiTernak;
 use App\Models\ProduksiTernak;
-use App\Models\KasusPenyakit;
-use App\Models\FasilitasRph;
-use App\Models\ZonaSnapshotKecamatan;
+use Illuminate\Support\Facades\DB;
 
 class DinasAnalyticsService
 {
@@ -47,38 +40,26 @@ class DinasAnalyticsService
 
         $totalTernakBesar = (int) ($populasiByKelompok['Ternak Besar'] ?? 0);
         $totalTernakKecil = (int) ($populasiByKelompok['Ternak Kecil'] ?? 0);
-        $totalUnggas      = (int) ($populasiByKelompok['Unggas'] ?? 0);
+        $totalUnggas = (int) ($populasiByKelompok['Unggas'] ?? 0);
         $totalSemuaTernak = $totalTernakBesar + $totalTernakKecil + $totalUnggas;
 
         // 2. Produksi Ternak Sesuai Ketentuan Bisnis
-        // a) Produksi Telur (hanya dari AYAM_TELUR)
-        $prodTelurQuery = ProduksiTernak::query()
-            ->whereHas('kategoriProduksi', fn($q) => $q->where('nama', 'Telur'))
-            ->whereHas('komoditas', fn($q) => $q->where('kode', 'AYAM_TELUR'))
-            ->where('tahun', $tahun);
-        if ($triwulan !== null) {
-            $prodTelurQuery->where('triwulan', $triwulan);
-        }
-        $totalProduksiTelur = (float) $prodTelurQuery->sum('jumlah_produksi');
+        // Menggabungkan agregat produksi (Telur, Susu, Daging) ke dalam 1 kueri JOIN efisien
+        $prodTotals = DB::table('produksi_ternak as pt')
+            ->join('kategori_produksi as kp', 'kp.id', '=', 'pt.kategori_produksi_id')
+            ->join('komoditas as k', 'k.id', '=', 'pt.komoditas_id')
+            ->where('pt.tahun', $tahun)
+            ->when($triwulan !== null, fn ($q) => $q->where('pt.triwulan', $triwulan))
+            ->select(
+                DB::raw("COALESCE(SUM(CASE WHEN LOWER(kp.nama) = 'telur' AND k.kode = 'AYAM_TELUR' THEN pt.jumlah_produksi ELSE 0 END), 0) as total_telur"),
+                DB::raw("COALESCE(SUM(CASE WHEN LOWER(kp.nama) = 'susu' AND k.kode IN ('SAPI_PERAH', 'KAMBING', 'DOMBA') THEN pt.jumlah_produksi ELSE 0 END), 0) as total_susu"),
+                DB::raw("COALESCE(SUM(CASE WHEN LOWER(kp.nama) = 'daging' THEN pt.jumlah_produksi ELSE 0 END), 0) as total_daging")
+            )
+            ->first();
 
-        // b) Produksi Susu (SAPI_PERAH, KAMBING, DOMBA)
-        $prodSusuQuery = ProduksiTernak::query()
-            ->whereHas('kategoriProduksi', fn($q) => $q->where('nama', 'Susu'))
-            ->whereHas('komoditas', fn($q) => $q->whereIn('kode', ['SAPI_PERAH', 'KAMBING', 'DOMBA']))
-            ->where('tahun', $tahun);
-        if ($triwulan !== null) {
-            $prodSusuQuery->where('triwulan', $triwulan);
-        }
-        $totalProduksiSusu = (float) $prodSusuQuery->sum('jumlah_produksi');
-
-        // c) Produksi Daging (Ayam, Sapi, Kambing, Domba)
-        $prodDagingQuery = ProduksiTernak::query()
-            ->whereHas('kategoriProduksi', fn($q) => $q->where('nama', 'Daging'))
-            ->where('tahun', $tahun);
-        if ($triwulan !== null) {
-            $prodDagingQuery->where('triwulan', $triwulan);
-        }
-        $totalProduksiDaging = (float) $prodDagingQuery->sum('jumlah_produksi');
+        $totalProduksiTelur = (float) ($prodTotals->total_telur ?? 0);
+        $totalProduksiSusu = (float) ($prodTotals->total_susu ?? 0);
+        $totalProduksiDaging = (float) ($prodTotals->total_daging ?? 0);
 
         // 3. Kasus Kesehatan Hewan & Wabah (PMK & LSD)
         $kasusQuery = KasusPenyakit::query()->where('tahun', $tahun);
@@ -109,8 +90,16 @@ class DinasAnalyticsService
         $totalSemuaKasusAktif = $totalKasusAktifPmk + $totalKasusAktifLsd;
 
         // 4. Rumah Potong Hewan (RPH)
-        $totalRphAktif = FasilitasRph::where('status_operasional', 'Aktif')->count();
-        $totalKapasitasPotongHarian = (int) FasilitasRph::where('status_operasional', 'Aktif')->sum('kapasitas_potong_ekor_hari');
+        $rphAgg = DB::table('fasilitas_rph')
+            ->where('status_operasional', 'Aktif')
+            ->select(
+                DB::raw('COUNT(*) as total_aktif'),
+                DB::raw('COALESCE(SUM(kapasitas_potong_ekor_hari), 0) as total_kapasitas')
+            )
+            ->first();
+
+        $totalRphAktif = (int) ($rphAgg->total_aktif ?? 0);
+        $totalKapasitasPotongHarian = (int) ($rphAgg->total_kapasitas ?? 0);
 
         // 5. Hitung Pertumbuhan (Growth Rate) Terhadap Triwulan Sebelumnya
         $growth = $this->calculateGrowthRate($tahun, $triwulan, $totalSemuaTernak, $totalProduksiDaging + $totalProduksiTelur + $totalProduksiSusu);
@@ -195,7 +184,7 @@ class DinasAnalyticsService
             ->orderByDesc('total_populasi')
             ->get();
 
-        $top = $ranked->take($limit)->values()->map(fn($item, $idx) => [
+        $top = $ranked->take($limit)->values()->map(fn ($item, $idx) => [
             'rank' => $idx + 1,
             'nama_kecamatan' => $item->nama_kecamatan,
             'kode_kecamatan' => $item->kode_kecamatan,
@@ -204,7 +193,7 @@ class DinasAnalyticsService
             'betina' => (int) $item->betina,
         ]);
 
-        $bottom = $ranked->sortBy('total_populasi')->take($limit)->values()->map(fn($item, $idx) => [
+        $bottom = $ranked->sortBy('total_populasi')->take($limit)->values()->map(fn ($item, $idx) => [
             'rank' => $idx + 1,
             'nama_kecamatan' => $item->nama_kecamatan,
             'kode_kecamatan' => $item->kode_kecamatan,
@@ -249,13 +238,13 @@ class DinasAnalyticsService
 
         $result = [
             'Daging' => ['satuan' => 'kg', 'total' => 0.0, 'items' => []],
-            'Susu'   => ['satuan' => 'liter', 'total' => 0.0, 'items' => []],
-            'Telur'  => ['satuan' => 'butir/kg', 'total' => 0.0, 'items' => []],
+            'Susu' => ['satuan' => 'liter', 'total' => 0.0, 'items' => []],
+            'Telur' => ['satuan' => 'butir/kg', 'total' => 0.0, 'items' => []],
         ];
 
         foreach ($rows as $row) {
             $kat = $row->kategori;
-            if (!isset($result[$kat])) {
+            if (! isset($result[$kat])) {
                 continue;
             }
 
@@ -263,7 +252,7 @@ class DinasAnalyticsService
             if ($kat === 'Telur' && $row->komoditas_kode !== 'AYAM_TELUR') {
                 continue;
             }
-            if ($kat === 'Susu' && !in_array($row->komoditas_kode, ['SAPI_PERAH', 'KAMBING', 'DOMBA'])) {
+            if ($kat === 'Susu' && ! in_array($row->komoditas_kode, ['SAPI_PERAH', 'KAMBING', 'DOMBA'])) {
                 continue;
             }
 
@@ -316,7 +305,7 @@ class DinasAnalyticsService
 
         foreach (['PMK', 'LSD'] as $pk) {
             foreach ($triwulans as $tw) {
-                $match = $rows->first(fn($r) => $r->penyakit_kode === $pk && $r->triwulan == $tw);
+                $match = $rows->first(fn ($r) => $r->penyakit_kode === $pk && $r->triwulan == $tw);
                 $trends[$pk][] = [
                     'triwulan' => $tw,
                     'label' => "TW {$tw}",
@@ -340,15 +329,13 @@ class DinasAnalyticsService
      */
     public function calculateChoroplethIntervals(int $tahun, ?int $triwulan = null, string $komoditasKode = 'SAPI_POTONG'): array
     {
-        $kecamatans = Kecamatan::all();
-
         $isAll = in_array(strtoupper($komoditasKode), ['SEMUA', 'ALL', ''], true);
 
         $query = DB::table('kecamatan')
             ->leftJoin('desa', 'desa.kecamatan_id', '=', 'kecamatan.id')
             ->leftJoin('populasi_ternak', function ($join) use ($tahun, $triwulan) {
                 $join->on('populasi_ternak.desa_id', '=', 'desa.id')
-                     ->where('populasi_ternak.tahun', '=', $tahun);
+                    ->where('populasi_ternak.tahun', '=', $tahun);
                 if ($triwulan !== null) {
                     $join->where('populasi_ternak.triwulan', '=', $triwulan);
                 }
@@ -357,14 +344,14 @@ class DinasAnalyticsService
         if (! $isAll) {
             $query->leftJoin('komoditas', function ($join) use ($komoditasKode) {
                 $join->on('komoditas.id', '=', 'populasi_ternak.komoditas_id')
-                     ->where('komoditas.kode', '=', $komoditasKode);
+                    ->where('komoditas.kode', '=', $komoditasKode);
             })
-            ->select(
-                'kecamatan.id as kecamatan_id',
-                'kecamatan.kode_kecamatan',
-                'kecamatan.nama_kecamatan',
-                DB::raw('COALESCE(SUM(CASE WHEN komoditas.id IS NOT NULL THEN populasi_ternak.jumlah_total ELSE 0 END), 0) as nilai')
-            );
+                ->select(
+                    'kecamatan.id as kecamatan_id',
+                    'kecamatan.kode_kecamatan',
+                    'kecamatan.nama_kecamatan',
+                    DB::raw('COALESCE(SUM(CASE WHEN komoditas.id IS NOT NULL THEN populasi_ternak.jumlah_total ELSE 0 END), 0) as nilai')
+                );
         } else {
             $query->select(
                 'kecamatan.id as kecamatan_id',
@@ -378,9 +365,9 @@ class DinasAnalyticsService
             ->groupBy('kecamatan.id', 'kecamatan.kode_kecamatan', 'kecamatan.nama_kecamatan')
             ->get();
 
-        $values = $query->pluck('nilai')->map(fn($v) => (float) $v)->sort()->values()->toArray();
-        $minVal = !empty($values) ? min($values) : 0;
-        $maxVal = !empty($values) ? max($values) : 0;
+        $values = $query->pluck('nilai')->map(fn ($v) => (float) $v)->sort()->values()->toArray();
+        $minVal = ! empty($values) ? min($values) : 0;
+        $maxVal = ! empty($values) ? max($values) : 0;
 
         // Tentukan batas 5 kelas interval kuantil
         $intervals = $this->computeQuintileThresholds($values, $minVal, $maxVal);
@@ -434,6 +421,7 @@ class DinasAnalyticsService
     {
         if ($max <= $min || count($values) < 5) {
             $step = ($max - $min) / 5.0;
+
             return [
                 round($min + $step, 1),
                 round($min + ($step * 2), 1),
@@ -443,6 +431,7 @@ class DinasAnalyticsService
         }
 
         $count = count($values);
+
         return [
             (float) $values[(int) floor($count * 0.20)],
             (float) $values[(int) floor($count * 0.40)],

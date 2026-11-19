@@ -279,25 +279,25 @@ const displayCards = computed<KpiCardItem[]>(() => {
 
             <!-- Card Body: Title & Big Metric Value -->
             <div>
-                <span class="text-xs dark:text-[#858585] text-[#737B71] font-medium block truncate">
+                <span class="text-xs dark:text-[#B8C0BC] text-[#5F675D] font-semibold block truncate">
                     {{ card.title }}
                 </span>
                 <div class="flex items-baseline gap-1.5 mt-1">
                     <span class="font-bold font-mono text-2xl dark:text-[#F5F5F5] text-[#171B17] tabular-nums">
                         {{ card.value }}
                     </span>
-                    <span v-if="card.unit" class="text-xs dark:text-[#858585] text-[#737B71] font-mono">
+                    <span v-if="card.unit" class="text-xs dark:text-[#8A948E] text-[#5F675D] font-mono">
                         {{ card.unit }}
                     </span>
                 </div>
             </div>
 
             <!-- Card Footer: Trend & Period Comparison -->
-            <div class="flex items-center justify-between gap-1.5 mt-3 pt-2.5 border-t dark:border-[#1E1E1E] border-[#E0E4DD] text-[11px] overflow-hidden">
-                <span :class="[card.trendColorClass, 'font-mono font-semibold text-[11px] tabular-nums truncate shrink-0']">
+            <div class="flex items-center justify-between gap-1.5 mt-3 pt-2.5 border-t dark:border-[#1E1E1E] border-[#E0E4DD] text-xs overflow-hidden">
+                <span :class="[card.trendColorClass, 'font-mono font-semibold text-xs tabular-nums truncate shrink-0']">
                     {{ card.trend }}
                 </span>
-                <span class="dark:text-[#858585] text-[#737B71] text-[10px] truncate">
+                <span class="dark:text-[#8A948E] text-[#5F675D] text-xs truncate">
                     {{ card.trendSuffix }}
                 </span>
             </div>

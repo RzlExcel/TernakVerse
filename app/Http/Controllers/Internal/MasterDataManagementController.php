@@ -14,11 +14,13 @@ use App\Models\Komoditas;
 use App\Models\ParameterZonasi;
 use App\Models\Penyakit;
 use App\Models\PopulasiTernak;
+use Illuminate\Cache\TaggableStore;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -231,16 +233,16 @@ class MasterDataManagementController extends Controller
         $facility->jenis_hewan_potong = $validated['jenis_hewan_potong'] ?? null;
         $facility->kapasitas_potong_ekor_hari = (int) ($validated['kapasitas_potong_ekor_hari'] ?? 0);
 
-        if (DB::getDriverName() === 'pgsql') {
-            $facility->geom_titik = DB::raw("ST_SetSRID(ST_MakePoint({$lng}, {$lat}), 4326)");
-        } else {
-            $facility->geom_titik = [
-                'type' => 'Point',
-                'coordinates' => [$lng, $lat],
-            ];
-        }
+        $facility->geom_titik = [
+            'type' => 'Point',
+            'coordinates' => [$lng, $lat],
+        ];
 
         $facility->save();
+
+        if (DB::getDriverName() === 'pgsql') {
+            DB::statement('UPDATE fasilitas_rph SET geom_titik = ST_SetSRID(ST_MakePoint(?, ?), 4326) WHERE id = ?', [$lng, $lat, $facility->id]);
+        }
 
         AuditLog::catat('CREATE', 'fasilitas_rph', (int) $facility->id, null, $facility->toArray());
 
@@ -320,18 +322,18 @@ class MasterDataManagementController extends Controller
             $newLat = isset($validated['lat']) ? (float) $validated['lat'] : ($existingLat !== null ? (float) $existingLat : null);
 
             if ($newLng !== null && $newLat !== null) {
-                if (DB::getDriverName() === 'pgsql') {
-                    $facility->geom_titik = DB::raw("ST_SetSRID(ST_MakePoint({$newLng}, {$newLat}), 4326)");
-                } else {
-                    $facility->geom_titik = [
-                        'type' => 'Point',
-                        'coordinates' => [$newLng, $newLat],
-                    ];
-                }
+                $facility->geom_titik = [
+                    'type' => 'Point',
+                    'coordinates' => [$newLng, $newLat],
+                ];
             }
         }
 
         $facility->save();
+
+        if (isset($newLng, $newLat) && $newLng !== null && $newLat !== null && DB::getDriverName() === 'pgsql') {
+            DB::statement('UPDATE fasilitas_rph SET geom_titik = ST_SetSRID(ST_MakePoint(?, ?), 4326) WHERE id = ?', [$newLng, $newLat, $facility->id]);
+        }
 
         AuditLog::catat('UPDATE', 'fasilitas_rph', (int) $facility->id, $old, $facility->fresh()->toArray());
 
@@ -633,8 +635,50 @@ class MasterDataManagementController extends Controller
     /**
      * Clear system and application caches.
      */
-    public function clearCache(): JsonResponse
+    public function clearCache(Request $request): JsonResponse
     {
+        $allowedTags = ['dinas_analytics', 'webgis_map', 'system_governance', 'chatbot'];
+
+        if ($request->filled('tag') || $request->filled('tags') || $request->filled('key')) {
+            $rawTag = $request->input('tag') ?? $request->input('tags') ?? $request->input('key');
+            $tags = is_array($rawTag) ? $rawTag : explode(',', (string) $rawTag);
+            $tags = array_map('trim', $tags);
+
+            foreach ($tags as $tag) {
+                if (! in_array($tag, $allowedTags, true)) {
+                    return response()->json([
+                        'status' => 'error',
+                        'message' => 'Tag cache tidak valid atau tidak diizinkan.',
+                    ], Response::HTTP_UNPROCESSABLE_ENTITY);
+                }
+            }
+
+            try {
+                foreach ($tags as $tag) {
+                    if (Cache::getStore() instanceof TaggableStore) {
+                        Cache::tags([$tag])->flush();
+                    } else {
+                        Cache::forget($tag);
+                    }
+                }
+
+                return response()->json([
+                    'status' => 'success',
+                    'message' => 'Tag cache terpilih berhasil dibersihkan.',
+                ]);
+            } catch (\Throwable $e) {
+                Log::error('Gagal membersihkan cache tag: '.$e->getMessage(), [
+                    'exception' => $e,
+                    'tags' => $tags,
+                ]);
+
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Terjadi kesalahan sistem saat membersihkan cache.',
+                ], Response::HTTP_INTERNAL_SERVER_ERROR);
+            }
+        }
+
         try {
             Artisan::call('optimize:clear');
             $output = Artisan::output();
@@ -645,9 +689,13 @@ class MasterDataManagementController extends Controller
                 'output' => trim($output),
             ]);
         } catch (\Throwable $e) {
+            Log::error('Gagal membersihkan cache aplikasi: '.$e->getMessage(), [
+                'exception' => $e,
+            ]);
+
             return response()->json([
                 'status' => 'error',
-                'message' => 'Gagal membersihkan cache: '.$e->getMessage(),
+                'message' => 'Terjadi kesalahan sistem saat membersihkan cache aplikasi.',
             ], Response::HTTP_INTERNAL_SERVER_ERROR);
         }
     }
@@ -678,18 +726,20 @@ class MasterDataManagementController extends Controller
         $tahun = (int) $validated['tahun'];
         $triwulan = (int) $validated['triwulan'];
 
+        $escapedCleanNama = str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $cleanNama);
+
         $kecamatan = null;
         if ($request->filled('kode_kec')) {
             $kecamatan = Kecamatan::where('kode_kecamatan', trim((string) $request->input('kode_kec')))->first();
         }
 
         if (! $kecamatan) {
-            $kecamatan = Kecamatan::where(function ($q) use ($cleanNama, $nama) {
+            $kecamatan = Kecamatan::where(function ($q) use ($cleanNama, $nama, $escapedCleanNama) {
                 $q->whereRaw('LOWER(nama_kecamatan) = ?', [strtolower($cleanNama)])
-                  ->orWhereRaw('LOWER(nama_kecamatan) = ?', [strtolower($nama)]);
+                    ->orWhereRaw('LOWER(nama_kecamatan) = ?', [strtolower($nama)]);
 
                 if (strlen($cleanNama) >= 3) {
-                    $q->orWhere('nama_kecamatan', 'LIKE', '%' . $cleanNama . '%');
+                    $q->orWhereRaw("nama_kecamatan LIKE ? ESCAPE '!'", ['%'.$escapedCleanNama.'%']);
                 }
             })->first();
         }

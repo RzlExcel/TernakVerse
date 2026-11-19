@@ -4,17 +4,23 @@ import { Head, Link, router, usePage } from '@inertiajs/vue3';
 import type { SharedData, User } from '../../types';
 import { KECAMATAN_LIST, METRIC_LIST, KecamatanData, MetricDefinition, calculateQuantiles, formatAngka } from '../../data/banyumasData';
 import WebGisHeader from '../../components/ternakverse/WebGisHeader.vue';
+import EmergencyBanner from '../../components/ternakverse/EmergencyBanner.vue';
 import MapSidebar from '../../components/ternakverse/MapSidebar.vue';
 import LeafletWebGisMap from '../../components/ternakverse/LeafletWebGisMap.vue';
 import SelectedRegionPanel from '../../components/ternakverse/SelectedRegionPanel.vue';
 import RegionDetailAnalyticsModal from '../../components/ternakverse/RegionDetailAnalyticsModal.vue';
 import DiagnosticBox from '../../components/ternakverse/DiagnosticBox.vue';
 import ChatbotDrawer from '../../components/ternakverse/ChatbotDrawer.vue';
-import { LogOut, SlidersHorizontal, X, BarChart3, HelpCircle } from 'lucide-vue-next';
+import { LogOut, SlidersHorizontal, X, BarChart3, HelpCircle, Database } from 'lucide-vue-next';
 
 // Autentikasi & Role Pengguna Dinamis
 const page = usePage<SharedData>();
-const authUser = computed(() => page.props.auth?.user as (User & { role?: string }) | undefined);
+const authUser = computed(() => page.props.auth?.user as (User & { role?: string; is_admin?: boolean; is_superadmin?: boolean }) | undefined);
+
+const isAdmin = computed(() => {
+    const role = authUser.value?.role || (typeof window !== 'undefined' ? localStorage.getItem('ternakverse_role') : null);
+    return role === 'admin' || role === 'superadmin' || role === 'admin_dinas' || Boolean(authUser.value?.is_admin) || Boolean(authUser.value?.is_superadmin);
+});
 
 const currentRole = computed<'dinas' | 'admin'>(() => {
     const role = authUser.value?.role || (typeof window !== 'undefined' ? localStorage.getItem('ternakverse_role') : null);
@@ -127,7 +133,7 @@ function handleSelectDesa(desa: any) {
         <div class="border-b dark:border-[#1E1E1E] border-[#E0E4DD] dark:bg-[#111111] bg-[#F4F5F2] px-4 md:px-6 py-2 shrink-0 transition-colors">
             <div class="w-full flex flex-wrap items-center justify-between gap-3 text-xs">
                 <div class="flex flex-wrap items-center gap-2">
-                    <span class="text-xs font-semibold tracking-normal text-[#6E776D] dark:text-[#B3B3B3]">Ringkasan eksekutif:</span>
+                    <span class="text-xs font-semibold tracking-normal text-[#6E776D] dark:text-[#B8C0BC]">Ringkasan eksekutif:</span>
                     <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg dark:bg-[#181818] bg-white border dark:border-[#1E1E1E] border-[#E0E4DD] dark:text-[#F5F5F5] text-[#171B17] font-mono tabular-nums">
                         <span class="w-2 h-2 rounded-sm dark:bg-emerald-500 bg-[#171B17]"></span>
                         Populasi Banyumas: <strong class="dark:text-white text-[#171B17] font-mono tabular-nums">{{ formatAngka(totalPopulasiBanyumas) }} ekor</strong>
@@ -140,15 +146,24 @@ function handleSelectDesa(desa: any) {
                         <span class="w-2 h-2 rounded-sm dark:bg-amber-400 bg-[#171B17]"></span>
                         RPH Aktif: <strong class="dark:text-white text-[#171B17] font-mono tabular-nums">5 Fasilitas</strong>
                     </span>
-                    <span class="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg dark:bg-[#181818] bg-white border dark:border-[#1E1E1E] border-[#E0E4DD] dark:text-[#F5F5F5] text-[#171B17] text-[11px] font-semibold">
+                    <span class="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg dark:bg-[#181818] bg-white border dark:border-[#1E1E1E] border-[#E0E4DD] dark:text-[#F5F5F5] text-[#171B17] text-xs font-semibold">
                         <span class="w-2 h-2 rounded-full dark:bg-emerald-400 bg-[#171B17]"></span>
                         Surveilans: Bebas Antraks
                     </span>
                 </div>
                 <div class="flex items-center gap-2">
                     <Link
+                        v-if="isAdmin"
+                        href="/internal/admin"
+                        class="h-8 px-2.5 sm:px-3 rounded-xl dark:bg-emerald-500/10 bg-emerald-50 dark:hover:bg-emerald-500/20 hover:bg-emerald-100 border dark:border-emerald-500/30 border-emerald-300 dark:text-[#00D084] text-emerald-800 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
+                        title="Kembali ke Panel Admin"
+                    >
+                        <Database class="w-3.5 h-3.5 dark:text-[#00D084] text-emerald-700" />
+                        <span>&larr; Kembali ke Panel Admin</span>
+                    </Link>
+                    <Link
                         href="/dinas/dashboard"
-                        class="h-8 px-3 rounded-xl dark:bg-[#181818] bg-white hover:dark:bg-[#1E1E1E] hover:bg-[#E8EBE5] border dark:border-[#1E1E1E] border-[#E0E4DD] hover:dark:border-[#00D084]/40 hover:border-[#171B17] dark:text-[#F5F5F5] text-[#171B17] hover:dark:text-[#00D084] hover:text-[#171B17] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                        class="h-8 px-3 rounded-xl dark:bg-[#181818] bg-white hover:dark:bg-[#1E1E1E] hover:bg-[#E8EBE5] border dark:border-[#1E1E1E] border-[#E0E4DD] hover:dark:border-[#00D084]/40 hover:border-[#171B17] dark:text-[#F5F5F5] text-[#171B17] hover:dark:text-[#00D084] hover:text-[#171B17] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
                         title="Buka Dashboard Eksekutif Bento Dinas"
                     >
                         <BarChart3 class="w-3.5 h-3.5 dark:text-[#00D084] text-[#171B17]" />
@@ -157,7 +172,7 @@ function handleSelectDesa(desa: any) {
                     <button
                         type="button"
                         @click="handleLogout"
-                        class="h-8 px-3 rounded-xl border dark:border-[#1E1E1E] border-[#E0E4DD] dark:bg-[#181818] bg-white text-xs gap-1.5 text-rose-500 hover:text-rose-600 hover:border-rose-500/50 inline-flex items-center transition-all cursor-pointer"
+                        class="h-8 px-3 rounded-xl border dark:border-[#1E1E1E] border-[#E0E4DD] dark:bg-[#181818] bg-white text-xs gap-1.5 text-rose-500 hover:text-rose-600 hover:border-rose-500/50 inline-flex items-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 cursor-pointer"
                         title="Keluar dari sesi Dinas"
                     >
                         <LogOut class="w-3.5 h-3.5" />
@@ -167,8 +182,11 @@ function handleSelectDesa(desa: any) {
             </div>
         </div>
 
+        <!-- EMERGENCY BROADCAST BANNER -->
+        <EmergencyBanner class="mx-3 mt-2 sm:mx-4 shrink-0" />
+
         <!-- MAIN CONTAINER (Fixed 100vh) -->
-        <main class="flex-1 flex overflow-hidden relative w-full h-[calc(100vh-104px)]">
+        <main class="flex-1 min-h-0 flex overflow-hidden relative w-full">
             <!-- Sidebar Kiri Desktop (Pinned pada lg:block, Mode Dinas: Kuantitatif) -->
             <div class="hidden lg:flex w-[360px] h-full shrink-0 flex-col overflow-y-auto overflow-x-hidden dark:bg-[#090909] bg-[#FFFFFF] border-r dark:border-[#1E1E1E] border-[#E0E4DD] p-3 custom-sidebar-scroll transition-colors">
                 <MapSidebar
@@ -214,12 +232,12 @@ function handleSelectDesa(desa: any) {
                 <button
                     type="button"
                     @click="isMobileFilterOpen = true"
-                    class="lg:hidden absolute bottom-6 left-6 z-30 h-11 px-3.5 rounded-xl dark:bg-[#111111]/95 bg-white/95 hover:dark:bg-[#181818] hover:bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] dark:text-[#F5F5F5] text-[#171B17] text-xs font-semibold flex items-center gap-2 shadow-xl backdrop-blur-md cursor-pointer transition-colors"
+                    class="lg:hidden absolute bottom-6 left-6 z-30 h-11 px-3.5 rounded-xl max-w-[calc(100vw-3rem)] dark:bg-[#111513] bg-white hover:dark:bg-[#181818] hover:bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] dark:text-[#F5F5F5] text-[#171B17] text-xs font-semibold flex items-center gap-2 shadow-tv-floating cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
                     aria-label="Buka Filter Data & Layer Peta Dinas"
                 >
                     <SlidersHorizontal class="w-4 h-4 dark:text-[#00D084] text-[#171B17]" />
                     <span>Filter &amp; Layer</span>
-                    <span class="px-1.5 py-0.5 rounded-md dark:bg-[#063D2D] bg-[#F4F5F2] dark:text-[#00D084] text-[#171B17] border dark:border-[#00D084]/30 border-[#171B17]/20 text-[10px] font-bold truncate max-w-[100px]">
+                    <span class="px-1.5 py-0.5 rounded-md dark:bg-[#063D2D] bg-[#F4F5F2] dark:text-[#00D084] text-[#171B17] border dark:border-[#00D084]/30 border-[#171B17]/20 text-xs font-bold truncate max-w-[100px]">
                         {{ selectedMetric.label }}
                     </span>
                 </button>

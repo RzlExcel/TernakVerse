@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Validation\Rule;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\Response;
 use Throwable;
@@ -86,8 +87,10 @@ class SystemGovernanceController extends Controller
                 ], Response::HTTP_INTERNAL_SERVER_ERROR);
             }
 
-            if ($request->has('intervals')) {
-                $intervalsData = (array) $request->input('intervals');
+            $validated = $request->validated();
+
+            if (array_key_exists('intervals', $validated)) {
+                $intervalsData = (array) $validated['intervals'];
 
                 DB::transaction(function () use ($intervalsData, $userId, &$savedRecords): void {
                     foreach ($intervalsData as $item) {
@@ -134,21 +137,26 @@ class SystemGovernanceController extends Controller
             } else {
                 // Single interval update
                 $payload = [
-                    'kategori' => (string) $request->input('kategori', 'populasi'),
-                    'tier' => (int) $request->input('tier', 1),
-                    'label' => (string) $request->input('label', ''),
-                    'min_value' => (float) $request->input('min_value', 0),
-                    'max_value' => $request->has('max_value') && $request->input('max_value') !== null ? (float) $request->input('max_value') : null,
-                    'color_hex' => (string) $request->input('color_hex', '#10B981'),
-                    'satuan' => (string) $request->input('satuan', 'ekor'),
-                    'calculation_mode' => (string) $request->input('calculation_mode', 'manual'),
-                    'is_active' => $request->boolean('is_active', true),
+                    'kategori' => (string) ($validated['kategori'] ?? 'populasi'),
+                    'tier' => (int) ($validated['tier'] ?? 1),
+                    'label' => (string) ($validated['label'] ?? ''),
+                    'min_value' => (float) ($validated['min_value'] ?? 0),
+                    'max_value' => array_key_exists('max_value', $validated) && $validated['max_value'] !== null ? (float) $validated['max_value'] : null,
+                    'color_hex' => (string) ($validated['color_hex'] ?? '#10B981'),
+                    'satuan' => (string) ($validated['satuan'] ?? 'ekor'),
+                    'calculation_mode' => (string) ($validated['calculation_mode'] ?? 'manual'),
+                    'is_active' => array_key_exists('is_active', $validated) ? (bool) $validated['is_active'] : true,
                     'updated_by' => $userId,
                 ];
 
-                $id = $request->input('id');
-                if ($id) {
-                    $interval = ThematicInterval::findOrFail((int) $id);
+                if (array_key_exists('effective_date', $validated) && $validated['effective_date'] !== null) {
+                    $payload['effective_date'] = $validated['effective_date'];
+                }
+
+                $rawId = $request->input('id');
+                $id = is_numeric($rawId) && (int) $rawId > 0 ? (int) $rawId : null;
+                if ($id !== null) {
+                    $interval = ThematicInterval::findOrFail($id);
                     $interval->update($payload);
                     $savedRecords[] = $interval->fresh();
                 } else {
@@ -168,7 +176,7 @@ class SystemGovernanceController extends Controller
 
             return response()->json([
                 'status' => 'error',
-                'message' => 'Gagal memperbarui interval tematik: '.$e->getMessage(),
+                'message' => 'Gagal memperbarui interval tematik.',
             ], Response::HTTP_INTERNAL_SERVER_ERROR);
         }
     }
@@ -178,11 +186,19 @@ class SystemGovernanceController extends Controller
      */
     public function recalculateThematicIntervals(Request $request): JsonResponse
     {
-        $kategori = (string) $request->input('kategori', 'populasi');
-        $method = strtolower((string) $request->input('method', 'quantile'));
-        $rawClasses = $request->input('classes', $request->input('tiers_count', 5));
+        $validated = $request->validate([
+            'kategori' => ['sometimes', 'string', Rule::in(['populasi', 'produksi', 'penyakit'])],
+            'method' => ['sometimes', 'string', Rule::in(['quantile', 'jenks'])],
+            'classes' => ['sometimes', 'integer', 'min:3', 'max:7'],
+            'tiers_count' => ['sometimes', 'integer', 'min:3', 'max:7'],
+            'apply' => ['sometimes', 'boolean'],
+        ]);
+
+        $kategori = (string) ($validated['kategori'] ?? 'populasi');
+        $method = strtolower((string) ($validated['method'] ?? 'quantile'));
+        $rawClasses = $validated['classes'] ?? $validated['tiers_count'] ?? 5;
         $numClasses = max(3, min(7, (int) $rawClasses));
-        $shouldApply = $request->boolean('apply');
+        $shouldApply = (bool) ($validated['apply'] ?? false);
         $userId = $request->user()?->id;
 
         $values = [];
@@ -198,14 +214,14 @@ class SystemGovernanceController extends Controller
                     ->all();
             } elseif ($kategori === 'produksi' && Schema::hasTable('produksi_ternak')) {
                 $values = DB::table('produksi_ternak')
-                    ->pluck('volume')
+                    ->pluck('jumlah_produksi')
                     ->map(fn ($v) => (float) $v)
                     ->filter(fn ($v) => $v >= 0)
                     ->values()
                     ->all();
             } elseif ($kategori === 'penyakit' && Schema::hasTable('kasus_penyakit')) {
                 $values = DB::table('kasus_penyakit')
-                    ->pluck('jumlah_kasus')
+                    ->pluck('kasus_aktif')
                     ->map(fn ($v) => (float) $v)
                     ->filter(fn ($v) => $v >= 0)
                     ->values()
@@ -362,9 +378,16 @@ class SystemGovernanceController extends Controller
         $maintenanceMsg = (string) $this->governanceService->get('maintenance.message', 'Sistem sedang dalam masa pemeliharaan terencana.');
         $scheduledEnd = $this->governanceService->get('maintenance.scheduled_end', null);
 
-        $bannerEnabled = (bool) $this->governanceService->get('banner.enabled', false);
+        $isMaintenanceBanner = (bool) $this->governanceService->isFeatureEnabled('maintenance_banner');
+        $bannerEnabled = (bool) $this->governanceService->get('banner.enabled', false) || $isMaintenanceBanner;
         $bannerMsg = (string) $this->governanceService->get('banner.message', '');
-        $bannerLevel = (string) $this->governanceService->get('banner.level', 'info');
+        if ($bannerEnabled && trim($bannerMsg) === '') {
+            $bannerMsg = 'Pemberitahuan: Sistem sedang dalam pemeliharaan berkala atau pemantauan operasional.';
+        }
+        $bannerLevel = (string) $this->governanceService->get('banner.level', $isMaintenanceBanner ? 'warning' : 'info');
+        if (trim($bannerLevel) === '') {
+            $bannerLevel = $isMaintenanceBanner ? 'warning' : 'info';
+        }
 
         return response()->json([
             'status' => 'success',
@@ -385,6 +408,14 @@ class SystemGovernanceController extends Controller
                 'environment' => app()->environment(),
             ],
         ]);
+    }
+
+    /**
+     * Semantic alias for indexState.
+     */
+    public function getState(): JsonResponse
+    {
+        return $this->indexState();
     }
 
     /**
@@ -461,22 +492,54 @@ class SystemGovernanceController extends Controller
      */
     public function updateFeatureFlags(Request $request): JsonResponse
     {
-        $userId = $request->user()?->id;
+        $allowedKeys = $this->governanceService->getAllowedFeatureKeys();
 
-        if ($request->has('features') && is_array($request->input('features'))) {
-            foreach ($request->input('features') as $featureKey => $enabled) {
-                $this->governanceService->setFeature((string) $featureKey, (bool) $enabled, $userId);
+        $validated = $request->validate([
+            'features' => ['sometimes', 'array'],
+            'features.*' => ['required', 'boolean'],
+            'feature' => ['required_with:enabled', 'string', Rule::in($allowedKeys)],
+            'enabled' => ['required_with:feature', 'boolean'],
+        ]);
+
+        if (isset($validated['features'])) {
+            $unknownKeys = array_diff(array_map('strval', array_keys($validated['features'])), $allowedKeys);
+            if ($unknownKeys !== []) {
+                Log::warning('SystemGovernanceController::updateFeatureFlags unknown feature flag keys ignored: '.implode(', ', $unknownKeys));
+                $validated['features'] = array_intersect_key(
+                    $validated['features'],
+                    array_flip($allowedKeys)
+                );
             }
-        } elseif ($request->has('feature') && $request->has('enabled')) {
-            $this->governanceService->setFeature(
-                (string) $request->input('feature'),
-                $request->boolean('enabled'),
-                $userId
-            );
+        }
+
+        if (! isset($validated['features']) && ! isset($validated['feature'])) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Parameter features atau feature dan enabled wajib diisi.',
+                'errors' => [
+                    'features' => ['Parameter feature flag wajib diisi.'],
+                ],
+            ], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        $userId = $request->user()?->id;
+        $updatedFlags = [];
+
+        if (isset($validated['features'])) {
+            foreach ($validated['features'] as $featureKey => $enabled) {
+                $boolVal = (bool) $enabled;
+                $this->governanceService->setFeature((string) $featureKey, $boolVal, $userId);
+                $updatedFlags[(string) $featureKey] = $boolVal;
+            }
+        } elseif (isset($validated['feature'], $validated['enabled'])) {
+            $featureKey = (string) $validated['feature'];
+            $boolVal = (bool) $validated['enabled'];
+            $this->governanceService->setFeature($featureKey, $boolVal, $userId);
+            $updatedFlags[$featureKey] = $boolVal;
         }
 
         if (class_exists(AuditLog::class)) {
-            AuditLog::catat('FEATURE_FLAGS_UPDATE', 'system_settings', null, null, $request->all());
+            AuditLog::catat('FEATURE_FLAGS_UPDATE', 'system_settings', null, null, ['features' => $updatedFlags]);
         }
 
         return response()->json([
@@ -491,7 +554,13 @@ class SystemGovernanceController extends Controller
      */
     public function clearGranularCache(Request $request): JsonResponse
     {
-        $target = strtolower((string) $request->input('target', 'all'));
+        $allowedTargets = ['all', 'app', 'config', 'route', 'routes', 'views', 'query', 'gis', 'dinas', 'zoning', 'governance'];
+
+        $validated = $request->validate([
+            'target' => ['sometimes', 'required', 'string', Rule::in($allowedTargets)],
+        ]);
+
+        $target = (string) ($validated['target'] ?? 'all');
         $output = '';
 
         try {
@@ -501,7 +570,12 @@ class SystemGovernanceController extends Controller
                     $output = Artisan::output();
                     break;
                 case 'route':
+                case 'routes':
                     Artisan::call('route:clear');
+                    $output = Artisan::output();
+                    break;
+                case 'views':
+                    Artisan::call('view:clear');
                     $output = Artisan::output();
                     break;
                 case 'app':
@@ -510,6 +584,8 @@ class SystemGovernanceController extends Controller
                     break;
                 case 'query':
                 case 'gis':
+                case 'dinas':
+                case 'zoning':
                     Cache::forget('gis_geojson_banyumas');
                     Cache::forget('gis_summary');
                     Cache::forget('gis_thematic_intervals');
@@ -517,10 +593,14 @@ class SystemGovernanceController extends Controller
                     Cache::forget('dinas_carrying_capacity_summary');
                     $output = 'GIS and query dataset caches successfully cleared.';
                     break;
+                case 'governance':
+                    $this->governanceService->invalidateIpRulesCache();
+                    $output = 'Governance IP access rules cache successfully cleared.';
+                    break;
                 case 'all':
-                default:
                     Artisan::call('optimize:clear');
                     Cache::flush();
+                    $this->governanceService->invalidateIpRulesCache();
                     $output = Artisan::output();
                     break;
             }
@@ -539,7 +619,7 @@ class SystemGovernanceController extends Controller
 
             return response()->json([
                 'status' => 'error',
-                'message' => 'Gagal membersihkan cache: '.$e->getMessage(),
+                'message' => 'Gagal membersihkan cache.',
             ], Response::HTTP_INTERNAL_SERVER_ERROR);
         }
     }
@@ -566,7 +646,11 @@ class SystemGovernanceController extends Controller
      */
     public function createBackup(Request $request): JsonResponse
     {
-        $notes = (string) $request->input('notes', '');
+        $validated = $request->validate([
+            'notes' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $notes = (string) ($validated['notes'] ?? '');
         $userId = $request->user()?->id;
 
         try {
@@ -578,9 +662,11 @@ class SystemGovernanceController extends Controller
                 'data' => $backup,
             ], Response::HTTP_CREATED);
         } catch (Throwable $e) {
+            Log::error('SystemGovernanceController::createBackup error: '.$e->getMessage());
+
             return response()->json([
                 'status' => 'error',
-                'message' => 'Gagal membuat cadangan database: '.$e->getMessage(),
+                'message' => 'Gagal membuat cadangan database.',
             ], Response::HTTP_INTERNAL_SERVER_ERROR);
         }
     }
@@ -739,20 +825,19 @@ class SystemGovernanceController extends Controller
      */
     public function terminateAllOtherSessions(Request $request): JsonResponse
     {
-        $currentSessionId = session()->isStarted() ? session()->getId() : null;
         $user = $request->user();
+        abort_if(! $user, Response::HTTP_UNAUTHORIZED, 'Unauthenticated');
+
+        $currentSessionId = session()->isStarted() ? session()->getId() : null;
         $count = 0;
 
         try {
             if (Schema::hasTable('sessions')) {
-                $query = DB::table('sessions');
+                $query = DB::table('sessions')
+                    ->where('user_id', $user->id);
 
                 if ($currentSessionId) {
                     $query->where('id', '!=', $currentSessionId);
-                }
-
-                if ($user) {
-                    $query->where('user_id', $user->id);
                 }
 
                 $count = $query->delete();
@@ -761,7 +846,7 @@ class SystemGovernanceController extends Controller
                     AuditLog::catat(
                         'TERMINATE_ALL_OTHER_SESSIONS',
                         'sessions',
-                        $user?->id,
+                        $user->id,
                         null,
                         ['terminated_count' => $count]
                     );
@@ -808,7 +893,17 @@ class SystemGovernanceController extends Controller
     public function storeIpAccessRule(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'ip_address' => ['required', 'string', 'max:50'],
+            'ip_address' => [
+                'required',
+                'string',
+                'max:45',
+                function (string $attribute, mixed $value, \Closure $fail): void {
+                    $candidate = trim((string) $value);
+                    if (! $this->isValidIpRulePattern($candidate)) {
+                        $fail('Format IP address, CIDR, atau wildcard IP tidak valid.');
+                    }
+                },
+            ],
             'rule_type' => ['required', 'string', 'in:whitelist,blacklist,allow,block,deny'],
             'description' => ['nullable', 'string', 'max:255'],
             'is_active' => ['nullable', 'boolean'],
@@ -834,6 +929,8 @@ class SystemGovernanceController extends Controller
                 'updated_at' => now(),
             ]);
 
+            $this->governanceService->invalidateIpRulesCache();
+
             $rule = DB::table('ip_access_rules')->where('id', $id)->first();
 
             if (class_exists(AuditLog::class)) {
@@ -850,7 +947,7 @@ class SystemGovernanceController extends Controller
 
             return response()->json([
                 'status' => 'error',
-                'message' => 'Gagal menyimpan aturan akses IP: '.$e->getMessage(),
+                'message' => 'Gagal menyimpan aturan akses IP.',
             ], Response::HTTP_INTERNAL_SERVER_ERROR);
         }
     }
@@ -871,6 +968,7 @@ class SystemGovernanceController extends Controller
                 }
 
                 DB::table('ip_access_rules')->where('id', $id)->delete();
+                $this->governanceService->invalidateIpRulesCache();
 
                 if (class_exists(AuditLog::class)) {
                     AuditLog::catat('IP_RULE_DELETE', 'ip_access_rules', $id, (array) $rule, null);
@@ -896,6 +994,20 @@ class SystemGovernanceController extends Controller
      */
     public function updateSecurityPolicies(Request $request): JsonResponse
     {
+        $validated = $request->validate([
+            'max_login_attempts' => ['sometimes', 'integer', 'min:1', 'max:100'],
+            'session_lifetime_minutes' => ['sometimes', 'integer', 'min:1', 'max:43200'],
+            'two_factor_required' => ['sometimes', 'boolean'],
+            'password_min_length' => ['sometimes', 'integer', 'min:6', 'max:128'],
+            'ip_whitelist_enforced' => ['sometimes', 'boolean'],
+            'security' => ['sometimes', 'array'],
+            'security.max_login_attempts' => ['sometimes', 'integer', 'min:1', 'max:100'],
+            'security.session_lifetime_minutes' => ['sometimes', 'integer', 'min:1', 'max:43200'],
+            'security.two_factor_required' => ['sometimes', 'boolean'],
+            'security.password_min_length' => ['sometimes', 'integer', 'min:6', 'max:128'],
+            'security.ip_whitelist_enforced' => ['sometimes', 'boolean'],
+        ]);
+
         $userId = $request->user()?->id;
         $keys = [
             'security.max_login_attempts' => 'integer',
@@ -908,12 +1020,12 @@ class SystemGovernanceController extends Controller
         $updated = [];
         foreach ($keys as $key => $type) {
             $inputKey = str_replace('security.', '', $key);
-            if ($request->has($inputKey)) {
-                $val = $request->input($inputKey);
+            if (array_key_exists($inputKey, $validated)) {
+                $val = $type === 'boolean' ? (bool) $validated[$inputKey] : (int) $validated[$inputKey];
                 $this->governanceService->set($key, $val, $type, $userId);
                 $updated[$inputKey] = $val;
-            } elseif ($request->has($key)) {
-                $val = $request->input($key);
+            } elseif (isset($validated['security']) && array_key_exists($inputKey, $validated['security'])) {
+                $val = $type === 'boolean' ? (bool) $validated['security'][$inputKey] : (int) $validated['security'][$inputKey];
                 $this->governanceService->set($key, $val, $type, $userId);
                 $updated[$inputKey] = $val;
             }
@@ -928,6 +1040,61 @@ class SystemGovernanceController extends Controller
             'message' => 'Kebijakan keamanan sistem berhasil diperbarui.',
             'data' => $updated,
         ]);
+    }
+
+    /**
+     * Validate IPv4/IPv6 address, CIDR notation, or safe dotted/colon wildcard pattern.
+     */
+    protected function isValidIpRulePattern(string $pattern): bool
+    {
+        if ($pattern === '' || strlen($pattern) > 45) {
+            return false;
+        }
+
+        if (filter_var($pattern, FILTER_VALIDATE_IP) !== false) {
+            return true;
+        }
+
+        if (str_contains($pattern, '/')) {
+            if (str_contains($pattern, '*')) {
+                return false;
+            }
+
+            [$subnet, $mask] = explode('/', $pattern, 2);
+            if ($mask === '' || ! ctype_digit($mask)) {
+                return false;
+            }
+
+            $maskInt = (int) $mask;
+            if (filter_var($subnet, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false) {
+                return $maskInt >= 0 && $maskInt <= 32;
+            }
+
+            if (filter_var($subnet, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false) {
+                return $maskInt >= 0 && $maskInt <= 128;
+            }
+
+            return false;
+        }
+
+        if (str_contains($pattern, '*')) {
+            // Safe IPv4 dotted wildcard (e.g., 192.168.1.*, 10.0.*.*, 192.168.*)
+            if (
+                preg_match('/^(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d|\*)(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d|\*)){1,3}$/', $pattern) === 1
+                && preg_match('/^\*(?:\.\*)+$/', $pattern) !== 1
+            ) {
+                return true;
+            }
+
+            // Safe IPv6 colon wildcard (e.g., 2001:db8:*, fe80::*)
+            return preg_match('/^[0-9a-fA-F:*]+$/', $pattern) === 1
+                && str_contains($pattern, ':')
+                && preg_match('/[0-9a-fA-F]/', $pattern) === 1
+                && ! str_contains($pattern, ':::')
+                && ! str_contains($pattern, '**');
+        }
+
+        return false;
     }
 
     // =========================================================================
@@ -974,10 +1141,12 @@ class SystemGovernanceController extends Controller
 
             if ($request->filled('search')) {
                 $search = trim((string) $request->input('search'));
-                $query->where(function ($q) use ($search): void {
-                    $q->where('action', 'like', "%{$search}%")
-                        ->orWhere('table_name', 'like', "%{$search}%")
-                        ->orWhere('ip_address', 'like', "%{$search}%");
+                $escapedSearch = str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $search);
+                $likePattern = "%{$escapedSearch}%";
+                $query->where(function ($q) use ($likePattern): void {
+                    $q->whereRaw("action LIKE ? ESCAPE '!'", [$likePattern])
+                        ->orWhereRaw("table_name LIKE ? ESCAPE '!'", [$likePattern])
+                        ->orWhereRaw("ip_address LIKE ? ESCAPE '!'", [$likePattern]);
                 });
             }
 
@@ -1098,12 +1267,34 @@ class SystemGovernanceController extends Controller
      */
     public function updateIntegrations(Request $request): JsonResponse
     {
+        $validated = $request->validate([
+            'whatsapp' => ['sometimes', 'array'],
+            'whatsapp.enabled' => ['sometimes', 'boolean'],
+            'whatsapp.endpoint_url' => ['nullable', 'url:http,https', 'max:500'],
+            'whatsapp.sender_number' => ['nullable', 'string', 'max:30', 'regex:/^[0-9+\-\s()]{5,30}$/'],
+            'whatsapp.api_key' => ['nullable', 'string', 'max:500'],
+            'smtp' => ['sometimes', 'array'],
+            'smtp.host' => ['nullable', 'string', 'max:255', 'regex:/^[a-zA-Z0-9.-]+$/'],
+            'smtp.port' => ['nullable', 'integer', 'min:1', 'max:65535'],
+            'smtp.username' => ['nullable', 'string', 'max:255'],
+            'smtp.password' => ['nullable', 'string', 'max:500'],
+            'smtp.encryption' => ['nullable', 'string', Rule::in(['tls', 'ssl', 'starttls', 'none'])],
+            'smtp.from_address' => ['nullable', 'email', 'max:255'],
+            'geoportal' => ['sometimes', 'array'],
+            'geoportal.endpoint_url' => ['nullable', 'url:http,https', 'max:500'],
+            'geoportal.layer_id' => ['nullable', 'string', 'max:255', 'regex:/^[a-zA-Z0-9_.:-]+$/'],
+            'geoportal.api_token' => ['nullable', 'string', 'max:500'],
+            'bps' => ['sometimes', 'array'],
+            'bps.api_url' => ['nullable', 'url:http,https', 'max:500'],
+            'bps.api_key' => ['nullable', 'string', 'max:500'],
+        ]);
+
         $userId = $request->user()?->id;
 
         // WhatsApp Gateway
-        if ($request->has('whatsapp') && is_array($request->input('whatsapp'))) {
-            $wa = $request->input('whatsapp');
-            if (isset($wa['enabled'])) {
+        if (isset($validated['whatsapp'])) {
+            $wa = $validated['whatsapp'];
+            if (array_key_exists('enabled', $wa)) {
                 $this->governanceService->set('integration.whatsapp_enabled', (bool) $wa['enabled'], 'boolean', $userId);
             }
             if (isset($wa['endpoint_url'])) {
@@ -1120,8 +1311,8 @@ class SystemGovernanceController extends Controller
         }
 
         // SMTP Server
-        if ($request->has('smtp') && is_array($request->input('smtp'))) {
-            $smtp = $request->input('smtp');
+        if (isset($validated['smtp'])) {
+            $smtp = $validated['smtp'];
             if (isset($smtp['host'])) {
                 $this->governanceService->set('integration.smtp_host', (string) $smtp['host'], 'string', $userId);
             }
@@ -1144,8 +1335,8 @@ class SystemGovernanceController extends Controller
         }
 
         // Banyumas GeoPortal
-        if ($request->has('geoportal') && is_array($request->input('geoportal'))) {
-            $geo = $request->input('geoportal');
+        if (isset($validated['geoportal'])) {
+            $geo = $validated['geoportal'];
             if (isset($geo['endpoint_url'])) {
                 $this->governanceService->set('integration.geoportal_url', (string) $geo['endpoint_url'], 'string', $userId);
             }
@@ -1158,8 +1349,8 @@ class SystemGovernanceController extends Controller
         }
 
         // BPS Satu Data
-        if ($request->has('bps') && is_array($request->input('bps'))) {
-            $bps = $request->input('bps');
+        if (isset($validated['bps'])) {
+            $bps = $validated['bps'];
             if (isset($bps['api_url'])) {
                 $this->governanceService->set('integration.bps_url', (string) $bps['api_url'], 'string', $userId);
             }

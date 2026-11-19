@@ -281,14 +281,27 @@ async function handleClearCache(target: 'all' | 'app' | 'config' | 'route' | 'qu
 }
 
 async function handleToggleFeature(featureKey: string, currentValue: boolean): Promise<void> {
+    if (actionLoading.value['update_features']) {
+        return;
+    }
+    const nextVal = !currentValue;
+    // Optimistic update
+    if (!systemState.value.features) {
+        systemState.value.features = {};
+    }
+    systemState.value.features = {
+        ...systemState.value.features,
+        [featureKey]: nextVal,
+    };
     try {
-        const updated = {
-            ...systemState.value.features,
-            [featureKey]: !currentValue,
-        };
-        const msg = await updateFeatureFlags(updated);
+        const msg = await updateFeatureFlags(featureKey, nextVal);
         triggerToast(msg);
     } catch (e: unknown) {
+        // Rollback on error
+        systemState.value.features = {
+            ...systemState.value.features,
+            [featureKey]: currentValue,
+        };
         triggerToast(e instanceof Error ? e.message : 'Gagal memperbarui feature flag.');
     }
 }
@@ -1192,9 +1205,10 @@ onMounted(async () => {
                             role="switch"
                             :aria-checked="Boolean(val)"
                             :aria-label="`Sakelar fitur ${String(key)}`"
-                            class="relative inline-flex h-6 w-14 flex-shrink-0 cursor-pointer items-center rounded-full p-0.5 border transition-colors duration-200 ease-in-out focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
+                            :disabled="Boolean(actionLoading['update_features'])"
+                            class="relative inline-flex h-6 w-14 flex-shrink-0 cursor-pointer items-center rounded-full p-0.5 border transition-colors duration-200 ease-in-out focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084] disabled:opacity-50 disabled:cursor-not-allowed"
                             :class="Boolean(val) ? 'bg-[#171B17] border-[#171B17] dark:bg-[#00D084] dark:border-[#00D084]' : 'bg-slate-200 border-[#CBD2C8] dark:bg-[#181818] dark:border-[#282828]'"
-                            @click="handleToggleFeature(String(key), Boolean(val))"
+                            @click.stop="handleToggleFeature(String(key), Boolean(val))"
                         >
                             <span
                                 class="absolute text-[9px] font-black tracking-wider transition-all duration-200"

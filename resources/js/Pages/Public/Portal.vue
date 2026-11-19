@@ -4,6 +4,7 @@ import { Head, usePage } from '@inertiajs/vue3';
 import type { SharedData, User } from '../../types';
 import { KECAMATAN_LIST, METRIC_LIST, KecamatanData, MetricDefinition, calculateQuantiles } from '../../data/banyumasData';
 import WebGisHeader from '../../components/ternakverse/WebGisHeader.vue';
+import EmergencyBanner from '../../components/ternakverse/EmergencyBanner.vue';
 import MapSidebar from '../../components/ternakverse/MapSidebar.vue';
 import LeafletWebGisMap from '../../components/ternakverse/LeafletWebGisMap.vue';
 import SelectedRegionPanel from '../../components/ternakverse/SelectedRegionPanel.vue';
@@ -14,11 +15,11 @@ import { HelpCircle, X, SlidersHorizontal } from 'lucide-vue-next';
 
 // Autentikasi & Role Pengguna Dinamis
 const page = usePage<SharedData>();
-const authUser = computed(() => page.props.auth?.user as (User & { role?: string }) | undefined);
+const authUser = computed(() => page.props.auth?.user as (User & { role?: string; is_superadmin?: boolean }) | undefined);
 
 const currentRole = computed<'publik' | 'dinas' | 'admin'>(() => {
     const role = authUser.value?.role || (typeof window !== 'undefined' ? localStorage.getItem('ternakverse_role') : null);
-    if (role === 'admin') return 'admin';
+    if (role === 'admin' || role === 'superadmin' || authUser.value?.is_superadmin) return 'admin';
     if (role === 'stakeholder' || role === 'dinas') return 'dinas';
     return 'publik';
 });
@@ -34,7 +35,9 @@ const userName = computed(() => {
 });
 
 const userRoleTitle = computed(() => {
-    if (currentRole.value === 'admin') return 'Super Admin';
+    const role = authUser.value?.role || (typeof window !== 'undefined' ? localStorage.getItem('ternakverse_role') : null);
+    if (role === 'superadmin' || authUser.value?.is_superadmin) return 'Super Admin';
+    if (role === 'admin' || currentRole.value === 'admin') return 'Admin';
     if (currentRole.value === 'dinas') return 'Petugas Dinas';
     return 'Publik';
 });
@@ -154,8 +157,11 @@ onUnmounted(() => {
             @openHelp="isHelpOpen = true"
         />
 
+        <!-- EMERGENCY BROADCAST BANNER -->
+        <EmergencyBanner class="mx-3 mt-2 sm:mx-4 shrink-0" />
+
         <!-- MAIN CONTAINER (Fixed 100vh minus Header) -->
-        <main class="flex-1 flex overflow-hidden relative w-full h-[calc(100vh-56px)]">
+        <main class="flex-1 min-h-0 flex overflow-hidden relative w-full">
             <!-- Left Sidebar Desktop (360px) -->
             <div class="hidden lg:flex w-[360px] h-full shrink-0 flex-col overflow-y-auto overflow-x-hidden dark:bg-[#090909] bg-[#FFFFFF] border-r dark:border-[#1E1E1E] border-[#E0E4DD] p-3 custom-sidebar-scroll transition-colors">
                 <MapSidebar
@@ -203,12 +209,12 @@ onUnmounted(() => {
                 <button
                     type="button"
                     @click="isMobileFilterOpen = true"
-                    class="lg:hidden absolute bottom-6 left-6 z-30 h-11 px-4 rounded-xl dark:bg-[#111111]/95 bg-white/95 hover:dark:bg-[#181818] hover:bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] dark:text-[#F5F5F5] text-[#171B17] text-xs font-semibold flex items-center gap-2 shadow-xl backdrop-blur-md cursor-pointer transition-colors"
+                    class="lg:hidden absolute bottom-6 left-6 z-30 h-11 px-4 rounded-xl max-w-[calc(100vw-3rem)] dark:bg-[#111513] bg-white hover:dark:bg-[#181818] hover:bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] dark:text-[#F5F5F5] text-[#171B17] text-xs font-semibold flex items-center gap-2 shadow-tv-floating cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
                     aria-label="Buka Filter Data & Layer Peta"
                 >
                     <SlidersHorizontal class="w-4 h-4 dark:text-[#00D084] text-[#171B17]" />
                     <span>Filter &amp; Layer</span>
-                    <span class="px-1.5 py-0.5 rounded-md dark:bg-[#063D2D] bg-[#F4F5F2] dark:text-[#00D084] text-[#171B17] border dark:border-[#00D084]/30 border-[#171B17]/20 text-[10px] font-bold truncate max-w-[100px]">
+                    <span class="px-1.5 py-0.5 rounded-md dark:bg-[#063D2D] bg-[#F4F5F2] dark:text-[#00D084] text-[#171B17] border dark:border-[#00D084]/30 border-[#171B17]/20 text-xs font-bold truncate max-w-[100px]">
                         {{ selectedMetric.label }}
                     </span>
                 </button>
@@ -239,7 +245,7 @@ onUnmounted(() => {
                     <button
                         type="button"
                         @click="isMobileFilterOpen = false"
-                        class="w-8 h-8 rounded-lg dark:bg-[#181818] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] dark:text-[#B3B3B3] text-[#444C43] hover:dark:text-[#F5F5F5] hover:text-[#171B17] flex items-center justify-center transition-colors cursor-pointer"
+                        class="w-8 h-8 rounded-lg dark:bg-[#181818] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] dark:text-[#B3B3B3] text-[#444C43] hover:dark:text-[#F5F5F5] hover:text-[#171B17] flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
                         aria-label="Tutup Kontrol WebGIS"
                     >
                         <X class="w-4 h-4" />
@@ -279,7 +285,7 @@ onUnmounted(() => {
                     <button
                         type="button"
                         @click="isHelpOpen = false"
-                        class="w-9 h-9 rounded-xl dark:bg-[#181818] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] dark:text-[#B3B3B3] text-[#444C43] hover:dark:text-[#F5F5F5] hover:text-[#171B17] flex items-center justify-center transition-colors cursor-pointer"
+                        class="w-9 h-9 rounded-xl dark:bg-[#181818] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] dark:text-[#B3B3B3] text-[#444C43] hover:dark:text-[#F5F5F5] hover:text-[#171B17] flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
                         aria-label="Tutup Panduan"
                     >
                         <X class="w-4 h-4" />
@@ -305,7 +311,7 @@ onUnmounted(() => {
                     <button
                         type="button"
                         @click="isHelpOpen = false"
-                        class="h-10 px-5 rounded-xl dark:bg-[#00D084] dark:text-[#062117] hover:dark:bg-[#00F0A0] bg-[#171B17] text-white hover:bg-[#2A312A] font-semibold text-xs transition-colors cursor-pointer shadow-xs"
+                        class="h-10 px-5 rounded-xl dark:bg-[#00D084] dark:text-[#062117] hover:dark:bg-[#00F0A0] bg-[#171B17] text-white hover:bg-[#2A312A] font-semibold text-xs transition-colors cursor-pointer shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
                     >
                         Mengerti
                     </button>

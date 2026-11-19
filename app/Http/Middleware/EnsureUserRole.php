@@ -5,6 +5,7 @@ namespace App\Http\Middleware;
 use App\Models\User;
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Symfony\Component\HttpFoundation\Response;
 
 class EnsureUserRole
@@ -19,7 +20,7 @@ class EnsureUserRole
      */
     public function handle(Request $request, Closure $next, string ...$allowedRoles): Response
     {
-        // 1. Resolve pengguna aktif (Auth Session, Bearer Token, atau X-User-Id Header di dev/test)
+        // 1. Resolve pengguna aktif (Auth Session, Bearer Token, atau X-User-Id Header hanya di environment testing)
         $user = null;
         try {
             $user = $request->user();
@@ -27,22 +28,27 @@ class EnsureUserRole
             $user = null;
         }
 
-        if (! $user && $request->hasSession() && $request->session()->has('authenticated_role')) {
-            $sessionRole = strtolower((string) $request->session()->get('authenticated_role'));
-            $isAdminType = in_array($sessionRole, ['admin', 'superadmin', 'admin_dinas'], true);
-            $user = new User([
-                'id' => (int) $request->session()->get('authenticated_user_id', $isAdminType ? 1 : 2),
-                'nama' => (string) $request->session()->get('authenticated_name', $isAdminType ? 'Super Administrator' : 'Petugas Dinas'),
-                'name' => (string) $request->session()->get('authenticated_name', $isAdminType ? 'Super Administrator' : 'Petugas Dinas'),
-                'email' => (string) $request->session()->get('authenticated_email', $sessionRole.'@banyumaskab.go.id'),
-                'role' => $sessionRole,
-                'aktif' => true,
-            ]);
-            auth()->setUser($user);
-            $request->setUserResolver(fn () => $user);
+        if (! $user && $request->hasSession() && $request->session()->has('authenticated_user_id')) {
+            try {
+                $sessionUserId = (int) $request->session()->get('authenticated_user_id');
+                if ($sessionUserId > 0) {
+                    $user = User::where('id', $sessionUserId)->where('aktif', true)->first();
+                }
+            } catch (\Throwable $e) {
+                $user = null;
+            }
+
+            if (! $user) {
+                $request->session()->forget([
+                    'authenticated_user_id',
+                    'authenticated_role',
+                    'authenticated_email',
+                    'authenticated_name',
+                ]);
+            }
         }
 
-        if (! $user && app()->environment('local', 'testing')) {
+        if (! $user && app()->environment('testing')) {
             $headerUserId = $request->header('X-User-Id');
             $headerRole = $request->header('X-User-Role') ?? $request->query('role');
 
@@ -54,7 +60,9 @@ class EnsureUserRole
                 }
             } elseif ($headerRole) {
                 try {
-                    $user = User::where('role', strtolower((string) $headerRole))->first();
+                    $user = User::where('role', strtolower((string) $headerRole))
+                        ->where('aktif', true)
+                        ->first();
                 } catch (\Throwable $e) {
                     $user = null;
                 }
@@ -75,6 +83,35 @@ class EnsureUserRole
                     ]);
                 }
             }
+        }
+
+        if ($user && $user->aktif === false) {
+            try {
+                Auth::guard('web')->logout();
+            } catch (\Throwable) {
+                // Guard non-session tidak mendukung logout()
+            }
+
+            if ($request->hasSession()) {
+                $request->session()->forget([
+                    'authenticated_user_id',
+                    'authenticated_role',
+                    'authenticated_email',
+                    'authenticated_name',
+                ]);
+                $request->session()->invalidate();
+                $request->session()->regenerateToken();
+            }
+
+            if ($request->expectsJson() || (! $request->is('internal/admin', 'internal/dinas', 'admin/panel', 'admin/audit-logs') && $request->is('internal/*', 'admin/*', 'peta/*', 'analitik/*', 'laporan/*'))) {
+                return response()->json([
+                    'status' => 'error',
+                    'error_code' => 'ACCOUNT_INACTIVE',
+                    'message' => 'Akun Anda dinonaktifkan. Hubungi Super Admin.',
+                ], Response::HTTP_FORBIDDEN);
+            }
+
+            abort(Response::HTTP_FORBIDDEN, 'Akun Anda dinonaktifkan. Hubungi Super Admin.');
         }
 
         if ($user) {

@@ -65,6 +65,7 @@ class ProduksiTernak extends Model
         if ($triwulan !== null) {
             $query->where('triwulan', $triwulan);
         }
+
         return $query;
     }
 }

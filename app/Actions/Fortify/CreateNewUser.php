@@ -20,8 +20,13 @@ class CreateNewUser implements CreatesNewUsers
      */
     public function create(array $input): User
     {
-        if (app()->environment('production')) {
-            throw new AuthorizationException('Pendaftaran mandiri dinonaktifkan di lingkungan produksi.');
+        $flag = config('auth.registration_enabled');
+        $registrationEnabled = $flag === null
+            ? app()->environment('testing')
+            : filter_var($flag, FILTER_VALIDATE_BOOLEAN);
+
+        if (app()->environment('production') || ! $registrationEnabled) {
+            throw new AuthorizationException('Pendaftaran mandiri dinonaktifkan. Akun baru hanya dapat dibuat oleh Super Admin.');
         }
 
         Validator::make($input, [

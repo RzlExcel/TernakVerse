@@ -2,6 +2,7 @@
 import { ref } from 'vue';
 import { Compass, BookOpen, Layers, ShieldCheck, UserCheck, Eye, Search, AlertCircle } from 'lucide-vue-next';
 import ThemeToggle from '@/components/ternakverse/ThemeToggle.vue';
+import VetaLogo from '@/components/ternakverse/VetaLogo.vue';
 
 const props = defineProps<{
     currentRole: 'publik' | 'dinas' | 'admin';
@@ -21,8 +22,8 @@ const searchQuery = ref('');
     <header class="h-16 w-full border-b dark:border-[#1E1E1E] border-[#E0E4DD] dark:bg-[#090909]/95 bg-white/95 backdrop-blur-md px-4 md:px-6 flex items-center justify-between sticky top-0 z-40 select-none transition-colors">
         <!-- Brand Kiri (AgriTech Command Center Style) -->
         <div class="flex items-center gap-3">
-            <div class="w-9 h-9 rounded-xl dark:bg-[#00D084] dark:text-[#062117] bg-[#171B17] text-white flex items-center justify-center font-bold text-lg shadow-sm">
-                T
+            <div class="w-9 h-9 rounded-xl dark:bg-[#111111] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] flex items-center justify-center dark:text-[#00D084] text-[#171B17] shadow-xs shrink-0">
+                <VetaLogo size="md" />
             </div>
             <div>
                 <div class="flex items-center gap-2">

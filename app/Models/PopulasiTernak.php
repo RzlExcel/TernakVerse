@@ -62,6 +62,7 @@ class PopulasiTernak extends Model
         if ($triwulan !== null) {
             $query->where('triwulan', $triwulan);
         }
+
         return $query;
     }
 }

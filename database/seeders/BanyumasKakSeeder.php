@@ -2,18 +2,16 @@
 
 namespace Database\Seeders;
 
-use Illuminate\Database\Seeder;
-use Illuminate\Support\Facades\DB;
-use App\Models\Kecamatan;
 use App\Models\Desa;
-use App\Models\Komoditas;
+use App\Models\KasusPenyakit;
 use App\Models\KategoriProduksi;
+use App\Models\Kecamatan;
+use App\Models\Komoditas;
 use App\Models\Penyakit;
 use App\Models\PopulasiTernak;
 use App\Models\ProduksiTernak;
-use App\Models\KasusPenyakit;
 use App\Models\ZonaSnapshotKecamatan;
-use App\Models\ZonaSnapshotDesa;
+use Illuminate\Database\Seeder;
 
 class BanyumasKakSeeder extends Seeder
 {
@@ -34,16 +32,16 @@ class BanyumasKakSeeder extends Seeder
 
         // Ambil ID Komoditas
         $komSapiPotong = Komoditas::where('kode', 'SAPI_POTONG')->firstOrFail()->id;
-        $komSapiPerah  = Komoditas::where('kode', 'SAPI_PERAH')->firstOrFail()->id;
-        $komKambing    = Komoditas::where('kode', 'KAMBING')->firstOrFail()->id;
-        $komDomba      = Komoditas::where('kode', 'DOMBA')->firstOrFail()->id;
+        $komSapiPerah = Komoditas::where('kode', 'SAPI_PERAH')->firstOrFail()->id;
+        $komKambing = Komoditas::where('kode', 'KAMBING')->firstOrFail()->id;
+        $komDomba = Komoditas::where('kode', 'DOMBA')->firstOrFail()->id;
         $komAyamPotong = Komoditas::where('kode', 'AYAM_POTONG')->firstOrFail()->id;
-        $komAyamTelur  = Komoditas::where('kode', 'AYAM_TELUR')->firstOrFail()->id;
+        $komAyamTelur = Komoditas::where('kode', 'AYAM_TELUR')->firstOrFail()->id;
 
         // Ambil ID Kategori Produksi
         $katDaging = KategoriProduksi::where('nama', 'Daging')->firstOrFail()->id;
-        $katSusu   = KategoriProduksi::where('nama', 'Susu')->firstOrFail()->id;
-        $katTelur  = KategoriProduksi::where('nama', 'Telur')->firstOrFail()->id;
+        $katSusu = KategoriProduksi::where('nama', 'Susu')->firstOrFail()->id;
+        $katTelur = KategoriProduksi::where('nama', 'Telur')->firstOrFail()->id;
 
         // Ambil ID Penyakit
         $pykPmk = Penyakit::where('kode', 'PMK')->firstOrFail()->id;
@@ -82,38 +80,38 @@ class BanyumasKakSeeder extends Seeder
 
         // Indeks pengali populasi realistis untuk komoditas sekunder per kecamatan
         $secondaryBase = [
-            'Lumbir'             => ['kambing' => 850,  'domba' => 320, 'ayam_p' => 12000, 'ayam_t' => 3500],
-            'Wangon'             => ['kambing' => 1200, 'domba' => 450, 'ayam_p' => 25000, 'ayam_t' => 8000],
-            'Jatilawang'         => ['kambing' => 950,  'domba' => 280, 'ayam_p' => 15000, 'ayam_t' => 4000],
-            'Rawalo'             => ['kambing' => 720,  'domba' => 210, 'ayam_p' => 9500,  'ayam_t' => 2500],
-            'Kebasen'            => ['kambing' => 810,  'domba' => 260, 'ayam_p' => 11000, 'ayam_t' => 3000],
-            'Kemranjen'          => ['kambing' => 1100, 'domba' => 390, 'ayam_p' => 18000, 'ayam_t' => 6000],
-            'Sumpiuh'            => ['kambing' => 890,  'domba' => 310, 'ayam_p' => 14000, 'ayam_t' => 5000],
-            'Tambak'             => ['kambing' => 760,  'domba' => 240, 'ayam_p' => 10500, 'ayam_t' => 3200],
-            'Somagede'           => ['kambing' => 1400, 'domba' => 520, 'ayam_p' => 22000, 'ayam_t' => 7500],
-            'Kalibagor'          => ['kambing' => 1650, 'domba' => 610, 'ayam_p' => 32000, 'ayam_t' => 12000],
-            'Banyumas'           => ['kambing' => 920,  'domba' => 300, 'ayam_p' => 13500, 'ayam_t' => 4500],
-            'Patikraja'          => ['kambing' => 880,  'domba' => 290, 'ayam_p' => 12500, 'ayam_t' => 4200],
-            'Purwojati'          => ['kambing' => 790,  'domba' => 250, 'ayam_p' => 10000, 'ayam_t' => 3100],
-            'Ajibarang'          => ['kambing' => 1350, 'domba' => 480, 'ayam_p' => 28000, 'ayam_t' => 9000],
-            'Gumelar'            => ['kambing' => 830,  'domba' => 270, 'ayam_p' => 11500, 'ayam_t' => 3400],
-            'Pekuncen'           => ['kambing' => 1500, 'domba' => 550, 'ayam_p' => 26000, 'ayam_t' => 8500],
-            'Cilongok'           => ['kambing' => 1800, 'domba' => 700, 'ayam_p' => 35000, 'ayam_t' => 14000],
-            'Karanglewas'        => ['kambing' => 980,  'domba' => 340, 'ayam_p' => 16000, 'ayam_t' => 5500],
-            'Kedungbanteng'      => ['kambing' => 1250, 'domba' => 460, 'ayam_p' => 20000, 'ayam_t' => 7000],
-            'Baturraden'         => ['kambing' => 1100, 'domba' => 380, 'ayam_p' => 19000, 'ayam_t' => 6500],
-            'Sumbang'            => ['kambing' => 1950, 'domba' => 750, 'ayam_p' => 42000, 'ayam_t' => 18000],
-            'Kembaran'           => ['kambing' => 1450, 'domba' => 510, 'ayam_p' => 30000, 'ayam_t' => 11000],
-            'Sokaraja'           => ['kambing' => 1300, 'domba' => 470, 'ayam_p' => 24000, 'ayam_t' => 8000],
+            'Lumbir' => ['kambing' => 850,  'domba' => 320, 'ayam_p' => 12000, 'ayam_t' => 3500],
+            'Wangon' => ['kambing' => 1200, 'domba' => 450, 'ayam_p' => 25000, 'ayam_t' => 8000],
+            'Jatilawang' => ['kambing' => 950,  'domba' => 280, 'ayam_p' => 15000, 'ayam_t' => 4000],
+            'Rawalo' => ['kambing' => 720,  'domba' => 210, 'ayam_p' => 9500,  'ayam_t' => 2500],
+            'Kebasen' => ['kambing' => 810,  'domba' => 260, 'ayam_p' => 11000, 'ayam_t' => 3000],
+            'Kemranjen' => ['kambing' => 1100, 'domba' => 390, 'ayam_p' => 18000, 'ayam_t' => 6000],
+            'Sumpiuh' => ['kambing' => 890,  'domba' => 310, 'ayam_p' => 14000, 'ayam_t' => 5000],
+            'Tambak' => ['kambing' => 760,  'domba' => 240, 'ayam_p' => 10500, 'ayam_t' => 3200],
+            'Somagede' => ['kambing' => 1400, 'domba' => 520, 'ayam_p' => 22000, 'ayam_t' => 7500],
+            'Kalibagor' => ['kambing' => 1650, 'domba' => 610, 'ayam_p' => 32000, 'ayam_t' => 12000],
+            'Banyumas' => ['kambing' => 920,  'domba' => 300, 'ayam_p' => 13500, 'ayam_t' => 4500],
+            'Patikraja' => ['kambing' => 880,  'domba' => 290, 'ayam_p' => 12500, 'ayam_t' => 4200],
+            'Purwojati' => ['kambing' => 790,  'domba' => 250, 'ayam_p' => 10000, 'ayam_t' => 3100],
+            'Ajibarang' => ['kambing' => 1350, 'domba' => 480, 'ayam_p' => 28000, 'ayam_t' => 9000],
+            'Gumelar' => ['kambing' => 830,  'domba' => 270, 'ayam_p' => 11500, 'ayam_t' => 3400],
+            'Pekuncen' => ['kambing' => 1500, 'domba' => 550, 'ayam_p' => 26000, 'ayam_t' => 8500],
+            'Cilongok' => ['kambing' => 1800, 'domba' => 700, 'ayam_p' => 35000, 'ayam_t' => 14000],
+            'Karanglewas' => ['kambing' => 980,  'domba' => 340, 'ayam_p' => 16000, 'ayam_t' => 5500],
+            'Kedungbanteng' => ['kambing' => 1250, 'domba' => 460, 'ayam_p' => 20000, 'ayam_t' => 7000],
+            'Baturraden' => ['kambing' => 1100, 'domba' => 380, 'ayam_p' => 19000, 'ayam_t' => 6500],
+            'Sumbang' => ['kambing' => 1950, 'domba' => 750, 'ayam_p' => 42000, 'ayam_t' => 18000],
+            'Kembaran' => ['kambing' => 1450, 'domba' => 510, 'ayam_p' => 30000, 'ayam_t' => 11000],
+            'Sokaraja' => ['kambing' => 1300, 'domba' => 470, 'ayam_p' => 24000, 'ayam_t' => 8000],
             'Purwokerto Selatan' => ['kambing' => 150,  'domba' => 40,  'ayam_p' => 2000,  'ayam_t' => 800],
-            'Purwokerto Barat'   => ['kambing' => 120,  'domba' => 30,  'ayam_p' => 1500,  'ayam_t' => 600],
-            'Purwokerto Timur'   => ['kambing' => 180,  'domba' => 50,  'ayam_p' => 2500,  'ayam_t' => 900],
-            'Purwokerto Utara'   => ['kambing' => 210,  'domba' => 60,  'ayam_p' => 3000,  'ayam_t' => 1100],
+            'Purwokerto Barat' => ['kambing' => 120,  'domba' => 30,  'ayam_p' => 1500,  'ayam_t' => 600],
+            'Purwokerto Timur' => ['kambing' => 180,  'domba' => 50,  'ayam_p' => 2500,  'ayam_t' => 900],
+            'Purwokerto Utara' => ['kambing' => 210,  'domba' => 60,  'ayam_p' => 3000,  'ayam_t' => 1100],
         ];
 
         foreach ($kakData as $row) {
-            $kec = Kecamatan::where('nama_kecamatan', 'ILIKE', '%' . $row['nama'] . '%')->first();
-            if (!$kec) {
+            $kec = Kecamatan::where('nama_kecamatan', 'ILIKE', '%'.$row['nama'].'%')->first();
+            if (! $kec) {
                 continue;
             }
 
@@ -189,14 +187,16 @@ class BanyumasKakSeeder extends Seeder
     protected function distributePopulasi($desaList, int $komoditasId, int $tahun, int $triwulan, int $totJantan, int $totBetina): void
     {
         $count = $desaList->count();
-        if ($count === 0) return;
+        if ($count === 0) {
+            return;
+        }
 
         // Hitung pembagian rata
         $baseJ = (int) floor($totJantan / $count);
-        $remJ  = $totJantan % $count;
+        $remJ = $totJantan % $count;
 
         $baseB = (int) floor($totBetina / $count);
-        $remB  = $totBetina % $count;
+        $remB = $totBetina % $count;
 
         foreach ($desaList as $idx => $desa) {
             $j = $baseJ + ($idx < $remJ ? 1 : 0);
@@ -222,18 +222,22 @@ class BanyumasKakSeeder extends Seeder
      */
     protected function distributeKasus($desaList, int $penyakitId, int $komoditasId, int $tahun, int $triwulan, int $totalKasus): void
     {
-        if ($totalKasus <= 0 || $desaList->isEmpty()) return;
+        if ($totalKasus <= 0 || $desaList->isEmpty()) {
+            return;
+        }
 
         // Sebarkan ke maksimal 3 desa teratas
         $targetDesas = $desaList->take(min(3, $desaList->count()));
         $kCount = $targetDesas->count();
 
         $baseKasus = (int) floor($totalKasus / $kCount);
-        $remKasus  = $totalKasus % $kCount;
+        $remKasus = $totalKasus % $kCount;
 
         foreach ($targetDesas as $idx => $desa) {
             $kasus = $baseKasus + ($idx < $remKasus ? 1 : 0);
-            if ($kasus <= 0) continue;
+            if ($kasus <= 0) {
+                continue;
+            }
 
             KasusPenyakit::create([
                 'desa_id' => $desa->id,
@@ -258,7 +262,9 @@ class BanyumasKakSeeder extends Seeder
     protected function generateProduksi(Desa $desa, array $items, int $tahun, int $triwulan): void
     {
         foreach ($items as $item) {
-            if ($item['jumlah'] <= 0) continue;
+            if ($item['jumlah'] <= 0) {
+                continue;
+            }
 
             ProduksiTernak::updateOrCreate(
                 [

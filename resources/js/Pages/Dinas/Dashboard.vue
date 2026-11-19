@@ -3,21 +3,21 @@
 
   <div class="min-h-screen bg-slate-50 dark:bg-[#090909] text-slate-900 dark:text-[#F5F5F5] font-ui antialiased selection:bg-emerald-500 selection:text-slate-950 flex flex-col">
     <!-- ENTERPRISE AGRITECH DINAS HEADER BAR -->
-    <header class="h-16 w-full bg-white/95 dark:bg-[#111111]/95 backdrop-blur-md border-b border-[#E0E4DD] dark:border-[#1E1E1E] px-4 sm:px-6 lg:px-8 flex items-center justify-between sticky top-0 z-40">
+    <header class="h-14 w-full bg-white dark:bg-[#111111] border-b border-[#E0E4DD] dark:border-[#1E1E1E] px-4 sm:px-6 lg:px-8 flex items-center justify-between sticky top-0 z-40">
       <div class="flex items-center gap-3 min-w-0">
-        <div class="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-600 dark:text-emerald-400 shrink-0 shadow-sm">
-          <Activity class="w-5 h-5" />
+        <div class="w-9 h-9 rounded-lg bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-600 dark:text-[#00D084] shrink-0 shadow-xs">
+          <Activity class="w-4 h-4 stroke-[2]" />
         </div>
         <div class="min-w-0">
           <div class="flex items-center gap-2">
             <span class="font-display font-bold text-base sm:text-lg tracking-tight text-slate-900 dark:text-[#F5F5F5] truncate">
-              TERNAK<span class="text-emerald-600 dark:text-emerald-400">VERSE</span>
+              TERNAK<span class="text-emerald-600 dark:text-[#00D084]">VERSE</span>
             </span>
-            <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 uppercase tracking-wider shrink-0">
+            <span class="text-xs font-semibold px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-[#00D084] border border-emerald-500/30 uppercase tracking-wider shrink-0">
               EKSEKUTIF DINAS
             </span>
           </div>
-          <p class="text-xs text-slate-500 dark:text-[#B3B3B3] hidden sm:block leading-none mt-1 truncate">
+          <p class="text-xs text-slate-500 dark:text-[#B8C0BC] hidden sm:block leading-none mt-0.5 truncate">
             Analitik Spasial Peternakan &amp; Kewaspadaan Dini Wabah Kabupaten Banyumas
           </p>
         </div>
@@ -25,18 +25,18 @@
 
       <!-- Navigation Links & User Profile -->
       <div class="flex items-center gap-2 sm:gap-3">
-        <nav class="hidden md:flex items-center gap-1.5 bg-slate-100 dark:bg-[#181818] p-1 rounded-xl border border-[#E0E4DD] dark:border-[#1E1E1E] text-xs">
-          <Link href="/internal/dinas" class="px-3 py-1.5 rounded-lg font-semibold text-slate-700 dark:text-[#B3B3B3] hover:text-emerald-600 dark:hover:text-[#F5F5F5] hover:bg-white dark:hover:bg-[#111111] transition-colors flex items-center gap-1.5">
-            <Map class="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+        <nav class="hidden md:flex items-center gap-1.5 bg-slate-100 dark:bg-[#181818] p-1 rounded-lg border border-[#E0E4DD] dark:border-[#1E1E1E] text-xs">
+          <Link href="/internal/dinas" class="px-3 py-1 rounded-md font-semibold text-slate-700 dark:text-[#B8C0BC] hover:text-emerald-600 dark:hover:text-[#F5F5F5] hover:bg-white dark:hover:bg-[#111111] transition-colors flex items-center gap-1.5">
+            <Map class="w-3.5 h-3.5 text-emerald-600 dark:text-[#00D084]" />
             <span>Peta Interaktif</span>
           </Link>
           <Link
             v-if="isAdmin"
             href="/internal/admin"
-            class="px-3 py-1.5 rounded-lg font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 hover:bg-emerald-500/20 transition-colors flex items-center gap-1.5 cursor-pointer"
+            class="px-3 py-1 rounded-md font-semibold text-emerald-700 dark:text-[#00D084] bg-emerald-500/10 border border-emerald-500/30 hover:bg-emerald-500/20 transition-colors flex items-center gap-1.5 cursor-pointer"
             title="Kembali ke Dashboard Super Admin"
           >
-            <Database class="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+            <Database class="w-3.5 h-3.5 text-emerald-600 dark:text-[#00D084]" />
             <span>&larr; Kembali ke Panel Admin</span>
           </Link>
         </nav>
@@ -44,18 +44,21 @@
         <div class="flex items-center gap-2.5 pl-2 border-l border-[#E0E4DD] dark:border-[#1E1E1E]">
           <ThemeToggle size="sm" compact />
           <span
-            class="text-[10px] font-bold px-2.5 py-1 rounded-full uppercase tracking-wider border"
-            :class="isAdmin ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30' : 'bg-teal-500/15 text-teal-700 dark:text-teal-300 border-teal-500/30'"
+            class="text-xs font-semibold px-2.5 py-0.5 rounded-md uppercase tracking-wider border"
+            :class="isAdmin ? 'bg-emerald-500/15 text-emerald-700 dark:text-[#00D084] border-emerald-500/30' : 'bg-teal-500/15 text-teal-700 dark:text-teal-300 border-teal-500/30'"
           >
             {{ isAdmin ? 'SUPER ADMIN' : (auth?.user?.role?.toUpperCase() || 'STAKEHOLDER') }}
           </span>
           <div class="hidden sm:flex flex-col text-right leading-tight">
             <span class="text-xs font-semibold text-slate-800 dark:text-[#F5F5F5]">{{ currentUserName }}</span>
-            <span class="text-[11px] font-mono text-slate-500 dark:text-[#858585]">{{ currentUserEmail }}</span>
+            <span class="text-xs font-mono text-slate-500 dark:text-[#8A948E]">{{ currentUserEmail }}</span>
           </div>
         </div>
       </div>
     </header>
+
+    <!-- EMERGENCY BROADCAST BANNER -->
+    <EmergencyBanner class="mx-4 mt-3 sm:mx-6 lg:mx-8 shrink-0" />
 
     <!-- MAIN BENTO CONTAINER -->
     <main class="max-w-[1600px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6 flex-1">
@@ -167,87 +170,87 @@
       </div>
 
       <!-- ROW 2: 6 KPI BENTO CARDS -->
-      <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
+      <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3.5">
         <!-- 1. Total Populasi Ternak -->
-        <div class="bg-white dark:bg-[#111111] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-xl p-4 shadow-sm flex flex-col justify-between">
+        <div class="bg-white dark:bg-[#111111] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-xl p-4 shadow-tv-sm flex flex-col justify-between">
           <div class="flex items-center justify-between gap-2 mb-2">
-            <span class="text-xs font-semibold tracking-normal text-slate-500 dark:text-[#B3B3B3]">Total Populasi Ternak</span>
-            <span class="w-8 h-8 rounded-lg bg-slate-100 dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] flex items-center justify-center text-slate-700 dark:text-[#F5F5F5]">
+            <span class="text-xs font-semibold tracking-normal text-slate-600 dark:text-[#B8C0BC]">Total Populasi Ternak</span>
+            <span class="w-8 h-8 rounded-lg bg-slate-100 dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#242B28] flex items-center justify-center text-slate-700 dark:text-[#00D084]">
               <Layers class="w-4 h-4" />
             </span>
           </div>
           <div>
             <div class="text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-[#F5F5F5]">
               {{ (kpiCards?.total_populasi_ternak ?? 0).toLocaleString('id-ID') }}
-              <span class="text-xs font-normal font-ui text-slate-500 dark:text-[#B3B3B3]">ekor</span>
+              <span class="text-xs font-normal font-ui text-slate-500 dark:text-[#8A948E]">ekor</span>
             </div>
-            <p class="text-[11px] text-slate-500 dark:text-[#B3B3B3] mt-1">Agregat 27 Kecamatan Banyumas</p>
+            <p class="text-xs text-slate-500 dark:text-[#8A948E] mt-1">Agregat 27 Kecamatan Banyumas</p>
           </div>
         </div>
 
         <!-- 2. Produksi Daging -->
-        <div class="bg-white dark:bg-[#111111] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-xl p-4 shadow-sm flex flex-col justify-between">
+        <div class="bg-white dark:bg-[#111111] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-xl p-4 shadow-tv-sm flex flex-col justify-between">
           <div class="flex items-center justify-between gap-2 mb-2">
-            <span class="text-xs font-semibold tracking-normal text-slate-500 dark:text-[#B3B3B3]">Produksi Daging</span>
-            <span class="w-8 h-8 rounded-lg bg-slate-100 dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] flex items-center justify-center text-slate-700 dark:text-[#F5F5F5]">
+            <span class="text-xs font-semibold tracking-normal text-slate-600 dark:text-[#B8C0BC]">Produksi Daging</span>
+            <span class="w-8 h-8 rounded-lg bg-slate-100 dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#242B28] flex items-center justify-center text-slate-700 dark:text-[#39D6C0]">
               <TrendingUp class="w-4 h-4" />
             </span>
           </div>
           <div>
             <div class="text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-[#F5F5F5]">
               {{ (kpiCards?.total_produksi_daging_kg ?? 0).toLocaleString('id-ID') }}
-              <span class="text-xs font-normal font-ui text-slate-500 dark:text-[#B3B3B3]">kg</span>
+              <span class="text-xs font-normal font-ui text-slate-500 dark:text-[#8A948E]">kg</span>
             </div>
-            <p class="text-[11px] text-slate-500 dark:text-[#B3B3B3] mt-1">Akumulasi 6 Komoditas Pangan</p>
+            <p class="text-xs text-slate-500 dark:text-[#8A948E] mt-1">Akumulasi 6 Komoditas Pangan</p>
           </div>
         </div>
 
         <!-- 3. Produksi Susu -->
-        <div class="bg-white dark:bg-[#111111] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-xl p-4 shadow-sm flex flex-col justify-between">
+        <div class="bg-white dark:bg-[#111111] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-xl p-4 shadow-tv-sm flex flex-col justify-between">
           <div class="flex items-center justify-between gap-2 mb-2">
-            <span class="text-xs font-semibold tracking-normal text-slate-500 dark:text-[#B3B3B3]">Produksi Susu Segar</span>
-            <span class="w-8 h-8 rounded-lg bg-slate-100 dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] flex items-center justify-center text-slate-700 dark:text-[#F5F5F5]">
+            <span class="text-xs font-semibold tracking-normal text-slate-600 dark:text-[#B8C0BC]">Produksi Susu Segar</span>
+            <span class="w-8 h-8 rounded-lg bg-slate-100 dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#242B28] flex items-center justify-center text-slate-700 dark:text-[#39D6C0]">
               <Droplets class="w-4 h-4" />
             </span>
           </div>
           <div>
             <div class="text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-[#F5F5F5]">
               {{ (kpiCards?.total_produksi_susu_liter ?? 0).toLocaleString('id-ID') }}
-              <span class="text-xs font-normal font-ui text-slate-500 dark:text-[#B3B3B3]">liter</span>
+              <span class="text-xs font-normal font-ui text-slate-500 dark:text-[#8A948E]">liter</span>
             </div>
-            <p class="text-[11px] text-slate-500 dark:text-[#B3B3B3] mt-1">Sapi Perah, Kambing &amp; Domba</p>
+            <p class="text-xs text-slate-500 dark:text-[#8A948E] mt-1">Sapi Perah, Kambing &amp; Domba</p>
           </div>
         </div>
 
         <!-- 4. Produksi Telur -->
-        <div class="bg-white dark:bg-[#111111] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-xl p-4 shadow-sm flex flex-col justify-between">
+        <div class="bg-white dark:bg-[#111111] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-xl p-4 shadow-tv-sm flex flex-col justify-between">
           <div class="flex items-center justify-between gap-2 mb-2">
-            <span class="text-xs font-semibold tracking-normal text-slate-500 dark:text-[#B3B3B3]">Produksi Telur</span>
-            <span class="w-8 h-8 rounded-lg bg-slate-100 dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] flex items-center justify-center text-slate-700 dark:text-[#F5F5F5]">
+            <span class="text-xs font-semibold tracking-normal text-slate-600 dark:text-[#B8C0BC]">Produksi Telur</span>
+            <span class="w-8 h-8 rounded-lg bg-slate-100 dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#242B28] flex items-center justify-center text-slate-700 dark:text-[#F0A52B]">
               <BarChart3 class="w-4 h-4" />
             </span>
           </div>
           <div>
             <div class="text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-[#F5F5F5]">
               {{ (kpiCards?.total_produksi_telur_butir ?? 0).toLocaleString('id-ID') }}
-              <span class="text-xs font-normal font-ui text-slate-500 dark:text-[#B3B3B3]">butir</span>
+              <span class="text-xs font-normal font-ui text-slate-500 dark:text-[#8A948E]">butir</span>
             </div>
-            <p class="text-[11px] text-slate-500 dark:text-[#B3B3B3] mt-1">Ayam Ras Petelur (Layer)</p>
+            <p class="text-xs text-slate-500 dark:text-[#8A948E] mt-1">Ayam Ras Petelur (Layer)</p>
           </div>
         </div>
 
         <!-- 5. Kasus Aktif Wabah (Semantic Rose #E11D48 when > 0, Neutral when 0) -->
         <div
-          class="rounded-xl p-4 shadow-sm flex flex-col justify-between border transition-colors"
+          class="rounded-xl p-4 shadow-tv-sm flex flex-col justify-between border transition-colors"
           :class="(kpiCards?.total_kasus_aktif ?? 0) > 0 ? 'bg-rose-500/5 dark:bg-rose-950/25 border-rose-500/40' : 'bg-white dark:bg-[#111111] border-[#E0E4DD] dark:border-[#1E1E1E]'"
         >
           <div class="flex items-center justify-between gap-2 mb-2">
-            <span class="text-xs font-semibold tracking-normal" :class="(kpiCards?.total_kasus_aktif ?? 0) > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-slate-500 dark:text-[#B3B3B3]'">
+            <span class="text-xs font-semibold tracking-normal" :class="(kpiCards?.total_kasus_aktif ?? 0) > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-slate-600 dark:text-[#B8C0BC]'">
               Kasus Aktif Wabah
             </span>
             <span
               class="w-8 h-8 rounded-lg border flex items-center justify-center"
-              :class="(kpiCards?.total_kasus_aktif ?? 0) > 0 ? 'bg-rose-500/15 border-rose-500/30 text-rose-600 dark:text-rose-400' : 'bg-slate-100 dark:bg-[#181818] border-[#E0E4DD] dark:border-[#1E1E1E] text-slate-700 dark:text-[#F5F5F5]'"
+              :class="(kpiCards?.total_kasus_aktif ?? 0) > 0 ? 'bg-rose-500/15 border-rose-500/30 text-rose-600 dark:text-rose-400' : 'bg-slate-100 dark:bg-[#181818] border-[#E0E4DD] dark:border-[#242B28] text-slate-700 dark:text-[#F5F5F5]'"
             >
               <ShieldAlert class="w-4 h-4" />
             </span>
@@ -258,26 +261,26 @@
               :class="(kpiCards?.total_kasus_aktif ?? 0) > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-slate-900 dark:text-[#F5F5F5]'"
             >
               {{ (kpiCards?.total_kasus_aktif ?? 0).toLocaleString('id-ID') }}
-              <span class="text-xs font-normal font-ui text-slate-500 dark:text-[#B3B3B3]">kasus</span>
+              <span class="text-xs font-normal font-ui text-slate-500 dark:text-[#8A948E]">kasus</span>
             </div>
-            <p class="text-[11px] text-slate-500 dark:text-[#B3B3B3] mt-1">Surveilans Aktif PMK &amp; LSD</p>
+            <p class="text-xs text-slate-500 dark:text-[#8A948E] mt-1">Surveilans Aktif PMK &amp; LSD</p>
           </div>
         </div>
 
         <!-- 6. Fasilitas RPH Aktif -->
-        <div class="bg-white dark:bg-[#111111] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-xl p-4 shadow-sm flex flex-col justify-between">
+        <div class="bg-white dark:bg-[#111111] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-xl p-4 shadow-tv-sm flex flex-col justify-between">
           <div class="flex items-center justify-between gap-2 mb-2">
-            <span class="text-xs font-semibold tracking-normal text-slate-500 dark:text-[#B3B3B3]">Fasilitas RPH Aktif</span>
-            <span class="w-8 h-8 rounded-lg bg-slate-100 dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] flex items-center justify-center text-slate-700 dark:text-[#F5F5F5]">
+            <span class="text-xs font-semibold tracking-normal text-slate-600 dark:text-[#B8C0BC]">Fasilitas RPH Aktif</span>
+            <span class="w-8 h-8 rounded-lg bg-slate-100 dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#242B28] flex items-center justify-center text-slate-700 dark:text-[#00D084]">
               <Building2 class="w-4 h-4" />
             </span>
           </div>
           <div>
             <div class="text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-[#F5F5F5]">
               {{ (kpiCards?.total_rph_aktif ?? 0).toLocaleString('id-ID') }}
-              <span class="text-xs font-normal font-ui text-slate-500 dark:text-[#B3B3B3]">unit</span>
+              <span class="text-xs font-normal font-ui text-slate-500 dark:text-[#8A948E]">unit</span>
             </div>
-            <p class="text-[11px] text-slate-500 dark:text-[#B3B3B3] mt-1">Kapasitas Potong Bersertifikat</p>
+            <p class="text-xs text-slate-500 dark:text-[#8A948E] mt-1">Kapasitas Potong Bersertifikat</p>
           </div>
         </div>
       </section>
@@ -601,6 +604,7 @@ import { ref, computed } from 'vue'
 import { Head, Link, router } from '@inertiajs/vue3'
 import ThemeToggle from '@/components/ternakverse/ThemeToggle.vue'
 import ChatbotDrawer from '@/components/ternakverse/ChatbotDrawer.vue'
+import EmergencyBanner from '../../components/ternakverse/EmergencyBanner.vue'
 import {
   Activity, AlertTriangle, ArrowUpRight, BarChart3, Building2, CheckCircle2,
   Database, Droplets, FileSpreadsheet, Filter, Info, Layers, Loader2, Map, PieChart,

@@ -46,6 +46,15 @@ class ChatbotConversation extends Model
     ];
 
     /**
+     * Atribut yang disembunyikan saat serialisasi JSON/array.
+     *
+     * @var array<int, string>
+     */
+    protected $hidden = [
+        'session_token',
+    ];
+
+    /**
      * Atribut casting tipe data.
      *
      * @return array<string, string>

@@ -33,7 +33,7 @@ final class ChatbotToolExecutionTest extends TestCase
         $this->createSchema();
         $this->seedTestData();
 
-        $this->toolService = new ToolExecutionService();
+        $this->toolService = new ToolExecutionService;
     }
 
     private function createSchema(): void

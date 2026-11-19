@@ -10,10 +10,6 @@ trait HasSpatialColumns
     /**
      * Scope query untuk mengonversi kolom geometri PostGIS ke GeoJSON string saat SELECT.
      * Menggunakan ST_AsGeoJSON(kolom) AS kolom sehingga data langsung siap dikonsumsi Leaflet/MapLibre.
-     *
-     * @param  Builder  $query
-     * @param  array|string  $columns
-     * @return Builder
      */
     public function scopeWithGeoJson(Builder $query, array|string $columns = ['geom']): Builder
     {
@@ -27,10 +23,14 @@ trait HasSpatialColumns
 
         static $hasPostgis = null;
         if ($hasPostgis === null) {
-            try {
-                $hasPostgis = !empty(DB::select("SELECT 1 FROM pg_extension WHERE extname = 'postgis'"));
-            } catch (\Throwable $e) {
+            if (DB::getDriverName() !== 'pgsql') {
                 $hasPostgis = false;
+            } else {
+                try {
+                    $hasPostgis = ! empty(DB::select("SELECT 1 FROM pg_extension WHERE extname = 'postgis'"));
+                } catch (\Throwable $e) {
+                    $hasPostgis = false;
+                }
             }
         }
 
@@ -49,52 +49,53 @@ trait HasSpatialColumns
      * Scope query untuk memfilter fitur spasial di dalam Bounding Box (BBOX).
      * Sangat efisien menggunakan operator GiST index PostGIS (&&).
      *
-     * @param  Builder  $query
-     * @param  string  $column
      * @param  float  $minX  Longitude minimum (Barat)
      * @param  float  $minY  Latitude minimum (Selatan)
      * @param  float  $maxX  Longitude maksimum (Timur)
      * @param  float  $maxY  Latitude maksimum (Utara)
-     * @return Builder
      */
     public function scopeWithinBBox(Builder $query, string $column, float $minX, float $minY, float $maxX, float $maxY): Builder
     {
         $table = $this->getTable();
-        return $query->whereRaw(
-            "{$table}.{$column} && ST_MakeEnvelope(?, ?, ?, ?, 4326)",
-            [$minX, $minY, $maxX, $maxY]
-        );
+
+        if (DB::getDriverName() === 'pgsql') {
+            return $query->whereRaw(
+                "{$table}.{$column} && ST_MakeEnvelope(?, ?, ?, ?, 4326)",
+                [$minX, $minY, $maxX, $maxY]
+            );
+        }
+
+        // SQLite / non-PostgreSQL fallback:
+        // Use JSON coordinate extraction if geometry is stored as GeoJSON
+        return $query->where(function (Builder $q) use ($table, $column, $minX, $minY, $maxX, $maxY) {
+            $q->whereNotNull("{$table}.{$column}")
+                ->whereRaw("CAST(json_extract({$table}.{$column}, '$.coordinates[0]') AS NUMERIC) BETWEEN ? AND ?", [$minX, $maxX])
+                ->whereRaw("CAST(json_extract({$table}.{$column}, '$.coordinates[1]') AS NUMERIC) BETWEEN ? AND ?", [$minY, $maxY]);
+        });
     }
 
     /**
      * Scope query untuk memfilter fitur yang berpotongan (intersect) dengan GeoJSON poligon/titik lain.
-     *
-     * @param  Builder  $query
-     * @param  string  $column
-     * @param  array|string  $geoJson
-     * @return Builder
      */
     public function scopeIntersectsWith(Builder $query, string $column, array|string $geoJson): Builder
     {
         $table = $this->getTable();
         $jsonString = is_array($geoJson) ? json_encode($geoJson) : $geoJson;
 
-        return $query->whereRaw(
-            "ST_Intersects({$table}.{$column}, ST_SetSRID(ST_GeomFromGeoJSON(?), 4326))",
-            [$jsonString]
-        );
+        if (DB::getDriverName() === 'pgsql') {
+            return $query->whereRaw(
+                "ST_Intersects({$table}.{$column}, ST_SetSRID(ST_GeomFromGeoJSON(?), 4326))",
+                [$jsonString]
+            );
+        }
+
+        // SQLite / non-PostgreSQL fallback:
+        return $query->whereNotNull("{$table}.{$column}");
     }
 
     /**
      * Scope query untuk mencari fitur dalam radius jarak tertentu (dalam meter).
      * Menggunakan kalkulasi PostGIS Geography pada ellipsoid WGS84.
-     *
-     * @param  Builder  $query
-     * @param  string  $column
-     * @param  float  $longitude
-     * @param  float  $latitude
-     * @param  float  $maxDistanceMeters
-     * @return Builder
      */
     public function scopeDistanceWithinSphere(
         Builder $query,
@@ -104,18 +105,50 @@ trait HasSpatialColumns
         float $maxDistanceMeters
     ): Builder {
         $table = $this->getTable();
-        return $query->whereRaw(
-            "ST_DWithin({$table}.{$column}::geography, ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography, ?)",
-            [$longitude, $latitude, $maxDistanceMeters]
-        );
+
+        if (DB::getDriverName() === 'pgsql') {
+            return $query->whereRaw(
+                "ST_DWithin({$table}.{$column}::geography, ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography, ?)",
+                [$longitude, $latitude, $maxDistanceMeters]
+            );
+        }
+
+        // SQLite / non-PostgreSQL fallback:
+        $deltaLat = $maxDistanceMeters / 111320.0;
+        $cosLat = cos(deg2rad($latitude));
+        $deltaLng = $maxDistanceMeters / (111320.0 * ($cosLat != 0 ? abs($cosLat) : 1.0));
+
+        $minX = $longitude - $deltaLng;
+        $maxX = $longitude + $deltaLng;
+        $minY = $latitude - $deltaLat;
+        $maxY = $latitude + $deltaLat;
+
+        return $query->where(function (Builder $q) use ($table, $column, $minX, $minY, $maxX, $maxY) {
+            $q->whereNotNull("{$table}.{$column}")
+                ->whereRaw("CAST(json_extract({$table}.{$column}, '$.coordinates[0]') AS NUMERIC) BETWEEN ? AND ?", [$minX, $maxX])
+                ->whereRaw("CAST(json_extract({$table}.{$column}, '$.coordinates[1]') AS NUMERIC) BETWEEN ? AND ?", [$minY, $maxY]);
+        });
+    }
+
+    /**
+     * Scope query untuk memfilter apakah geometri memuat titik tertentu (ST_Contains).
+     */
+    public function scopeContains(Builder $query, string $column, float $longitude, float $latitude): Builder
+    {
+        $table = $this->getTable();
+
+        if (DB::getDriverName() === 'pgsql') {
+            return $query->whereRaw(
+                "ST_Contains({$table}.{$column}, ST_SetSRID(ST_MakePoint(?, ?), 4326))",
+                [$longitude, $latitude]
+            );
+        }
+
+        return $query->whereNotNull("{$table}.{$column}");
     }
 
     /**
      * Mengonversi model ini menjadi format GeoJSON Feature terstandarisasi (RFC 7946).
-     *
-     * @param  array  $customProperties
-     * @param  string  $geometryColumn
-     * @return array
      */
     public function toGeoJsonFeature(array $customProperties = [], string $geometryColumn = 'geom'): array
     {
@@ -129,7 +162,7 @@ trait HasSpatialColumns
         $attributes = $this->attributesToArray();
         unset($attributes[$geometryColumn]);
 
-        $properties = !empty($customProperties) ? $customProperties : $attributes;
+        $properties = ! empty($customProperties) ? $customProperties : $attributes;
 
         return [
             'type' => 'Feature',

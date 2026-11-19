@@ -26,6 +26,13 @@ class SystemGovernanceService
     protected const CACHE_PREFIX = 'sys_setting_';
 
     /**
+     * Cache key and TTL (5 minutes) for active IP access rules.
+     */
+    protected const IP_RULES_CACHE_KEY = 'sys_ip_access_rules_active';
+
+    protected const IP_RULES_CACHE_TTL = 300;
+
+    /**
      * Default catalog of feature flags.
      *
      * @var array<string, bool>
@@ -43,6 +50,7 @@ class SystemGovernanceService
         'dark_mode_forced' => false,
         'api_rate_limiting' => true,
         'auto_backup_daily' => true,
+        'custom_pilot_feature' => false,
     ];
 
     /**
@@ -225,6 +233,24 @@ class SystemGovernanceService
     }
 
     /**
+     * Return the canonical allow-listed feature flag keys.
+     *
+     * @return array<int, string>
+     */
+    public function getAllowedFeatureKeys(): array
+    {
+        return array_values(array_unique(array_keys($this->getAllFeatures())));
+    }
+
+    /**
+     * Invalidate cached active IP access rules.
+     */
+    public function invalidateIpRulesCache(): void
+    {
+        Cache::forget(self::IP_RULES_CACHE_KEY);
+    }
+
+    /**
      * Active Session Governance: list all active user sessions with metadata.
      *
      * @return array<int, array{
@@ -360,44 +386,51 @@ class SystemGovernanceService
         }
 
         try {
-            if (! Schema::hasTable('ip_access_rules')) {
-                return true;
+            $rules = Cache::get(self::IP_RULES_CACHE_KEY);
+
+            if (! is_array($rules)) {
+                if (! Schema::hasTable('ip_access_rules')) {
+                    return true;
+                }
+
+                $rules = DB::table('ip_access_rules')
+                    ->where('is_active', true)
+                    ->get()
+                    ->map(static fn ($rule): array => [
+                        'ip_address' => (string) ($rule->ip_address ?? $rule->ip_range ?? ''),
+                        'rule_type' => strtolower((string) ($rule->rule_type ?? $rule->type ?? '')),
+                    ])
+                    ->all();
+
+                Cache::put(self::IP_RULES_CACHE_KEY, $rules, self::IP_RULES_CACHE_TTL);
             }
 
-            $rules = DB::table('ip_access_rules')->where('is_active', true)->get();
-            if ($rules->isEmpty()) {
+            if ($rules === []) {
                 return true;
             }
 
             // 1. Blacklist check: if any active blacklist rule matches, immediately block
-            $blacklistRules = $rules->filter(function ($rule) {
-                $type = strtolower((string) ($rule->rule_type ?? $rule->type ?? ''));
-
-                return in_array($type, ['blacklist', 'block', 'deny'], true);
-            });
-
-            foreach ($blacklistRules as $rule) {
-                $rulePattern = (string) ($rule->ip_address ?? $rule->ip_range ?? '');
-                if ($this->ipMatchesRule($ip, $rulePattern)) {
+            foreach ($rules as $rule) {
+                if (in_array($rule['rule_type'], ['blacklist', 'block', 'deny'], true)
+                    && $this->ipMatchesRule($ip, $rule['ip_address'])) {
                     return false;
                 }
             }
 
             // 2. Whitelist check: if any whitelist rules exist, IP must match at least one
-            $whitelistRules = $rules->filter(function ($rule) {
-                $type = strtolower((string) ($rule->rule_type ?? $rule->type ?? ''));
-
-                return in_array($type, ['whitelist', 'allow'], true);
-            });
-
-            if ($whitelistRules->isNotEmpty()) {
-                foreach ($whitelistRules as $rule) {
-                    $rulePattern = (string) ($rule->ip_address ?? $rule->ip_range ?? '');
-                    if ($this->ipMatchesRule($ip, $rulePattern)) {
-                        return true;
-                    }
+            $hasWhitelist = false;
+            foreach ($rules as $rule) {
+                if (! in_array($rule['rule_type'], ['whitelist', 'allow'], true)) {
+                    continue;
                 }
 
+                $hasWhitelist = true;
+                if ($this->ipMatchesRule($ip, $rule['ip_address'])) {
+                    return true;
+                }
+            }
+
+            if ($hasWhitelist) {
                 return false;
             }
 
@@ -406,7 +439,7 @@ class SystemGovernanceService
         } catch (Throwable $e) {
             Log::error("SystemGovernanceService::isIpAllowed error for [{$ip}]: ".$e->getMessage());
 
-            return true;
+            return false;
         }
     }
 
@@ -493,7 +526,11 @@ class SystemGovernanceService
         if (str_contains($rule, '/')) {
             [$subnet, $mask] = explode('/', $rule, 2);
             $subnet = trim($subnet);
-            $maskInt = (int) trim($mask);
+            $maskStr = trim($mask);
+            if ($maskStr === '' || ! ctype_digit($maskStr)) {
+                return false;
+            }
+            $maskInt = (int) $maskStr;
 
             // IPv4 CIDR calculation
             if (
@@ -543,13 +580,15 @@ class SystemGovernanceService
 
                 return true;
             }
+
+            return false;
         }
 
         // Wildcard match (e.g., 192.168.1.*)
         if (str_contains($rule, '*')) {
-            $pattern = '/^'.str_replace(['.', '*'], ['\.', '.*'], $rule).'$/';
+            $pattern = '/^'.str_replace('\*', '.*', preg_quote($rule, '/')).'$/';
 
-            return (bool) preg_match($pattern, $ip);
+            return preg_match($pattern, $ip) === 1;
         }
 
         return false;
@@ -565,8 +604,11 @@ class SystemGovernanceService
         }
 
         $raw = $rawValue;
-        if ($isEncrypted) {
+        if ($isEncrypted || $type === 'encrypted') {
             $raw = $this->decryptValue($rawValue);
+            if ($raw === null) {
+                return null;
+            }
         }
 
         return match ($type) {
@@ -602,16 +644,16 @@ class SystemGovernanceService
     }
 
     /**
-     * Safely decrypt string value, returning raw string on decryption failure.
+     * Safely decrypt string value, returning null on decryption failure.
      */
-    protected function decryptValue(string $encrypted): string
+    protected function decryptValue(string $encrypted): ?string
     {
         try {
             return Crypt::decryptString($encrypted);
         } catch (Throwable $e) {
             Log::warning('SystemGovernanceService::decryptValue failed: '.$e->getMessage());
 
-            return $encrypted;
+            return null;
         }
     }
 

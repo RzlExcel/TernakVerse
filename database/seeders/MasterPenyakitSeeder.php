@@ -2,9 +2,9 @@
 
 namespace Database\Seeders;
 
-use Illuminate\Database\Seeder;
-use App\Models\Penyakit;
 use App\Models\ParameterZonasi;
+use App\Models\Penyakit;
+use Illuminate\Database\Seeder;
 
 class MasterPenyakitSeeder extends Seeder
 {

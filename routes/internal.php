@@ -1,11 +1,14 @@
 <?php
 
-use Illuminate\Support\Facades\Route;
-use App\Http\Controllers\Internal\DinasDashboardController;
 use App\Http\Controllers\Internal\AdminDataController;
+use App\Http\Controllers\Internal\DinasDashboardController;
+use App\Http\Controllers\Internal\MasterDataManagementController;
 use App\Http\Controllers\Internal\RbacManagementController;
 use App\Http\Middleware\EnsureUserRole;
 use App\Models\AuditLog;
+use App\Services\ZoningEngineService;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Route;
 
 /*
 |--------------------------------------------------------------------------
@@ -14,7 +17,7 @@ use App\Models\AuditLog;
 |--------------------------------------------------------------------------
 */
 
-Route::middleware([EnsureUserRole::class])->group(function () {
+Route::middleware([EnsureUserRole::class.':superadmin,admin,admin_dinas,stakeholder'])->group(function () {
 
     // =========================================================================
     // 1. DINAS DASHBOARD CONTROLLER (PETA, ANALITIK ECHARTS, LAPORAN RESMI)
@@ -34,15 +37,15 @@ Route::middleware([EnsureUserRole::class])->group(function () {
     Route::prefix('laporan')->group(function () {
         Route::get('/unduh', [DinasDashboardController::class, 'downloadLaporan']);
         Route::get('/download', [DinasDashboardController::class, 'downloadLaporan']);
-        Route::get('/ekspor-excel', fn(\Illuminate\Http\Request $r) => app(DinasDashboardController::class)->downloadLaporan($r->merge(['format' => 'excel'])));
-        Route::get('/ekspor-pdf', fn(\Illuminate\Http\Request $r) => app(DinasDashboardController::class)->downloadLaporan($r->merge(['format' => 'pdf'])));
+        Route::get('/ekspor-excel', fn (Request $r) => app(DinasDashboardController::class)->downloadLaporan($r->merge(['format' => 'excel'])));
+        Route::get('/ekspor-pdf', fn (Request $r) => app(DinasDashboardController::class)->downloadLaporan($r->merge(['format' => 'pdf'])));
     });
 
     // =========================================================================
     // 2. ADMIN DATA CONTROLLER (CRUD RESOURCE & AUDIT TRAIL)
     // =========================================================================
-    Route::prefix('admin')->middleware(EnsureUserRole::class . ':admin')->group(function () {
-        
+    Route::prefix('admin')->middleware(EnsureUserRole::class.':superadmin,admin,admin_dinas')->group(function () {
+
         // CRUD Populasi Ternak
         Route::get('/populasi', [AdminDataController::class, 'indexPopulasi']);
         Route::post('/populasi', [AdminDataController::class, 'storePopulasi']);
@@ -76,9 +79,9 @@ Route::middleware([EnsureUserRole::class])->group(function () {
         Route::get('/ews/parameters', [AdminDataController::class, 'getParameters']);
         Route::match(['post', 'put'], '/ews/parameter', [AdminDataController::class, 'updateParameters']);
         Route::match(['post', 'put'], '/ews/parameters', [AdminDataController::class, 'updateParameters']);
-        Route::post('/ews/kalkulasi-ulang', fn(\App\Services\ZoningEngineService $eng) => response()->json([
+        Route::post('/ews/kalkulasi-ulang', fn (ZoningEngineService $eng) => response()->json([
             'status' => 'success',
-            'data' => $eng->recalculateZoning((int) date('Y'), (int) ceil(date('n') / 3))
+            'data' => $eng->recalculateZoning((int) date('Y'), (int) ceil(date('n') / 3)),
         ]));
 
         // Ekspor Geospasial KUGI & ISO 19115 XML
@@ -94,6 +97,29 @@ Route::middleware([EnsureUserRole::class])->group(function () {
                     ->orderByDesc('created_at')
                     ->paginate(50)
             );
+        });
+
+        // Master Data Management Routes
+        Route::prefix('master-data')->group(function () {
+            Route::get('/', [MasterDataManagementController::class, 'index']);
+            Route::post('/komoditas', [MasterDataManagementController::class, 'storeKomoditas']);
+            Route::match(['put', 'patch'], '/komoditas/{id}', [MasterDataManagementController::class, 'updateKomoditas']);
+            Route::delete('/komoditas/{id}', [MasterDataManagementController::class, 'destroyKomoditas']);
+            Route::post('/fasilitas', [MasterDataManagementController::class, 'storeFasilitas']);
+            Route::match(['put', 'patch'], '/fasilitas/{id}', [MasterDataManagementController::class, 'updateFasilitas']);
+            Route::delete('/fasilitas/{id}', [MasterDataManagementController::class, 'destroyFasilitas']);
+            Route::match(['put', 'patch'], '/kecamatan/{id}/hmt', [MasterDataManagementController::class, 'updateKecamatanHmt']);
+            Route::get('/diseases', [MasterDataManagementController::class, 'indexDiseases']);
+            Route::post('/diseases', [MasterDataManagementController::class, 'storeDisease']);
+            Route::match(['put', 'patch'], '/diseases/{id}', [MasterDataManagementController::class, 'updateDisease']);
+            Route::delete('/diseases/{id}', [MasterDataManagementController::class, 'destroyDisease']);
+            Route::get('/production-categories', [MasterDataManagementController::class, 'indexProductionCategories']);
+            Route::post('/production-categories', [MasterDataManagementController::class, 'storeProductionCategory']);
+            Route::match(['put', 'patch'], '/production-categories/{id}', [MasterDataManagementController::class, 'updateProductionCategory']);
+            Route::delete('/production-categories/{id}', [MasterDataManagementController::class, 'destroyProductionCategory']);
+            Route::get('/maintenance-status', [MasterDataManagementController::class, 'maintenanceStatus']);
+            Route::post('/clear-cache', [MasterDataManagementController::class, 'clearCache']);
+            Route::post('/survey-quarterly', [MasterDataManagementController::class, 'storeSurveyQuarterly']);
         });
 
         // Dynamic RBAC Management Routes

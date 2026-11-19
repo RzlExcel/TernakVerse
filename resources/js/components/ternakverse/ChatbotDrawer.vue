@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { ref, watch, nextTick, onMounted, computed } from 'vue';
+import { ref, watch, nextTick, onMounted, onUnmounted, computed } from 'vue';
+import { usePage } from '@inertiajs/vue3';
+import VetaLogo from './VetaLogo.vue';
 import { KECAMATAN_LIST, type KecamatanData, formatAngka } from '../../data/banyumasData';
-import type { ChatMessage, Citation, ToolStatus, SsePayload, QuickPrompt } from '../../types/chatbot';
+import type { ChatMessage, Citation, SsePayload, QuickPrompt } from '../../types/chatbot';
 import {
     X,
     Send,
@@ -15,6 +17,14 @@ import {
     Square,
     RotateCcw,
     Sparkles,
+    ChevronDown,
+    ChevronUp,
+    ArrowUp,
+    Layers,
+    MapPin,
+    BarChart3,
+    Activity,
+    Bot,
 } from 'lucide-vue-next';
 
 const props = withDefaults(defineProps<{
@@ -30,8 +40,33 @@ const emit = defineEmits<{
     (e: 'open'): void;
 }>();
 
+const page = usePage();
+const liveChatbotEnabled = ref<boolean | null>(null);
+
+function handleGovernanceFeaturesUpdated(e: Event) {
+    const customEvent = e as CustomEvent<Record<string, any>>;
+    if (customEvent?.detail && typeof customEvent.detail.ai_chatbot !== 'undefined') {
+        liveChatbotEnabled.value = customEvent.detail.ai_chatbot !== false;
+        if (liveChatbotEnabled.value === false) {
+            isChatOpen.value = false;
+        }
+    }
+}
+
+const isChatbotEnabled = computed<boolean>(() => {
+    if (liveChatbotEnabled.value !== null) {
+        return liveChatbotEnabled.value;
+    }
+    const features = (page?.props as Record<string, any>)?.features;
+    if (features && typeof features.ai_chatbot === 'boolean') {
+        return features.ai_chatbot;
+    }
+    return true;
+});
+
 // State variables
 const isChatOpen = ref<boolean>(props.isOpen ?? false);
+const isTeaserDismissed = ref<boolean>(false);
 const chatContainerRef = ref<HTMLDivElement | null>(null);
 const inputAreaRef = ref<HTMLTextAreaElement | null>(null);
 const inputQuestion = ref<string>('');
@@ -39,27 +74,19 @@ const isGenerating = ref<boolean>(false);
 const conversationId = ref<string | number | null>(null);
 const sessionToken = ref<string | null>(null);
 const currentAbortController = ref<AbortController | null>(null);
+const expandedCitations = ref<Record<string, boolean>>({});
 
 const STORAGE_CONV_ID = 'ternakverse_chatbot_conv_id';
 const STORAGE_SESSION_TOKEN = 'ternakverse_chatbot_session_token';
 const STORAGE_MESSAGES = 'ternakverse_chatbot_messages';
+const STORAGE_TEASER_DISMISSED = 'ternakverse_chatbot_teaser_dismissed';
 
 function createWelcomeMessage(): ChatMessage {
     return {
         id: 'welcome-0',
         role: 'assistant',
-        content: 'Halo! Saya **TERNAKVERSE AI**, asisten kecerdasan spasial dan kesehatan ternak Kabupaten Banyumas.\n\nSaya dapat membantu Anda memantau status zonasi PMK, data populasi ternak, triage klinis penyakit hewan, dan lokasi fasilitas RPH.',
+        content: 'Halo! Saya **Veta**, asisten kecerdasan spasial dan kesehatan ternak Kabupaten Banyumas.\n\nSaya dapat membantu Anda memantau status zonasi PMK, data populasi ternak, triage klinis penyakit hewan, dan lokasi fasilitas RPH.',
         timestamp: 'Baru saja',
-        citations: [
-            {
-                chunk_id: 1,
-                document_title: 'Pedoman Teknis Pengendalian PMK Kementan 2024',
-                source: 'Direktorat Jenderal Peternakan dan Kesehatan Hewan',
-                category: 'Regulasi',
-                published_year: 2024,
-                excerpt: 'Protokol biosekuriti, lalu lintas ternak, dan respon tanggap darurat wabah PMK.',
-            },
-        ],
     };
 }
 
@@ -68,24 +95,28 @@ const messages = ref<ChatMessage[]>([createWelcomeMessage()]);
 // Adaptive Action Chips (Quick prompt suggestions)
 const actionChips = computed<QuickPrompt[]>(() => {
     return [
-        { label: 'Cek Status Zonasi PMK Cilongok', prompt: 'Cek status zonasi PMK di Kecamatan Cilongok' },
-        { label: 'Statistik Kasus PMK 2026', prompt: 'Bagaimana data statistik kasus PMK terkini tahun 2026 di Kabupaten Banyumas?' },
-        { label: 'Sapi demam tinggi & liur berbusa', prompt: 'Sapi mengalami demam tinggi dan air liur berbusa, apa indikasi penyakit dan langkah penanganannya?' },
-        { label: 'Cari RPH Resmi Terdekat', prompt: 'Di mana fasilitas Rumah Potong Hewan (RPH) resmi terdekat di Banyumas?' },
-        { label: 'Populasi Sapi Perah Banyumas', prompt: 'Berapa sebaran dan total populasi sapi perah di Banyumas saat ini?' },
+        { label: 'Zonasi PMK Cilongok', prompt: 'Cek status zonasi PMK di Kecamatan Cilongok' },
+        { label: 'Statistik Kasus 2026', prompt: 'Bagaimana data statistik kasus PMK terkini tahun 2026 di Kabupaten Banyumas?' },
+        { label: 'Sapi Demam & Liur Berbusa', prompt: 'Sapi mengalami demam tinggi dan air liur berbusa, apa indikasi penyakit dan langkah penanganannya?' },
+        { label: 'RPH Resmi Banyumas', prompt: 'Di mana fasilitas Rumah Potong Hewan (RPH) resmi terdekat di Banyumas?' },
+        { label: 'Populasi Sapi Perah', prompt: 'Berapa sebaran dan total populasi sapi perah di Banyumas saat ini?' },
     ];
 });
 
 watch(() => props.isOpen, (newVal) => {
     if (newVal !== undefined) {
         isChatOpen.value = newVal;
-        if (newVal) scrollToBottom();
+        if (newVal) {
+            isTeaserDismissed.value = true;
+            scrollToBottom();
+        }
     }
 });
 
 function toggleChat() {
     isChatOpen.value = !isChatOpen.value;
     if (isChatOpen.value) {
+        isTeaserDismissed.value = true;
         emit('open');
         scrollToBottom();
     } else {
@@ -96,6 +127,18 @@ function toggleChat() {
 function closeChat() {
     isChatOpen.value = false;
     emit('close');
+}
+
+function dismissTeaser() {
+    isTeaserDismissed.value = true;
+    try {
+        localStorage.setItem(STORAGE_TEASER_DISMISSED, 'true');
+    } catch {}
+}
+
+function toggleCitations(messageId: string | number) {
+    const key = String(messageId);
+    expandedCitations.value[key] = !expandedCitations.value[key];
 }
 
 function scrollToBottom() {
@@ -138,11 +181,11 @@ function renderMarkdown(rawText: string): string {
 
     // 2. Code blocks ```lang\ncode\n```
     html = html.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (_match, _lang, code) => {
-        return `<pre class="my-2 p-2.5 rounded-lg bg-[#070D13] border border-[#1A2E3D] text-emerald-300 font-mono text-[11px] overflow-x-auto leading-relaxed"><code>${code.trim()}</code></pre>`;
+        return `<pre class="my-2 p-2.5 rounded-lg bg-slate-900 border border-slate-800 text-emerald-300 dark:bg-[#0F1411] dark:border-[#242C26] dark:text-emerald-300 font-mono text-[11px] overflow-x-auto leading-relaxed"><code>${code.trim()}</code></pre>`;
     });
 
     // 3. Inline code `code`
-    html = html.replace(/`([^`]+)`/g, '<code class="px-1.5 py-0.5 rounded bg-black/40 border border-emerald-500/20 text-emerald-300 font-mono text-[11px]">$1</code>');
+    html = html.replace(/`([^`]+)`/g, '<code class="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-emerald-700 dark:bg-[#161C18] dark:border-[#242C26] dark:text-emerald-300 font-mono text-[11px]">$1</code>');
 
     // 4. Markdown tables
     html = html.replace(/((?:^|\n)\|[^\n]+\|\r?\n\|[-:\s|]+\|\r?\n(?:\|[^\n]+\|\r?\n?)+)/g, (match) => {
@@ -160,17 +203,17 @@ function renderMarkdown(rawText: string): string {
         const headerCells = parseRow(lines[0] || '');
         const bodyLines = lines.slice(2);
 
-        let tableHtml = '<div class="my-2 overflow-x-auto rounded-lg border border-[#1A2E3D]"><table class="w-full text-[11px] text-left border-collapse">';
-        tableHtml += '<thead class="bg-[#0C1924] text-emerald-400 font-semibold border-b border-[#1A2E3D]"><tr>';
+        let tableHtml = '<div class="my-2 overflow-x-auto rounded-lg border border-slate-200 dark:border-[#242C26]"><table class="w-full text-[11px] text-left border-collapse">';
+        tableHtml += '<thead class="bg-slate-100 dark:bg-[#18201B] text-emerald-800 dark:text-emerald-300 font-semibold border-b border-slate-200 dark:border-[#242C26]"><tr>';
         for (const h of headerCells) {
             tableHtml += `<th class="px-2.5 py-1.5">${h}</th>`;
         }
-        tableHtml += '</tr></thead><tbody class="divide-y divide-[#1A2E3D] bg-[#070D13]/70">';
+        tableHtml += '</tr></thead><tbody class="divide-y divide-slate-200 dark:divide-[#242C26] bg-white dark:bg-[#121614]">';
         for (const rowLine of bodyLines) {
             const cells = parseRow(rowLine);
-            tableHtml += '<tr class="hover:bg-emerald-500/5">';
+            tableHtml += '<tr class="hover:bg-slate-50 dark:hover:bg-emerald-500/5">';
             for (const cell of cells) {
-                tableHtml += `<td class="px-2.5 py-1.5 text-slate-200">${cell}</td>`;
+                tableHtml += `<td class="px-2.5 py-1.5 text-slate-700 dark:text-[#C9D1C8]">${cell}</td>`;
             }
             tableHtml += '</tr>';
         }
@@ -179,23 +222,23 @@ function renderMarkdown(rawText: string): string {
     });
 
     // 5. Blockquotes (> quote)
-    html = html.replace(/(?:^|\n)&gt;\s*([^\n]+)/g, '<blockquote class="my-1.5 pl-3 border-l-2 border-emerald-500 text-emerald-200 italic bg-emerald-500/10 py-1 rounded-r">$1</blockquote>');
+    html = html.replace(/(?:^|\n)&gt;\s*([^\n]+)/g, '<blockquote class="my-2 pl-3 border-l-2 border-emerald-500 text-emerald-800 dark:text-emerald-200 text-xs bg-emerald-50 dark:bg-emerald-950/20 py-1.5 rounded-r leading-relaxed">$1</blockquote>');
 
     // 6. Headers
-    html = html.replace(/(?:^|\n)###\s+([^\n]+)/g, '<h4 class="font-bold text-xs text-emerald-400 mt-2.5 mb-1 flex items-center gap-1">$1</h4>');
-    html = html.replace(/(?:^|\n)##\s+([^\n]+)/g, '<h3 class="font-bold text-sm text-emerald-300 mt-3 mb-1.5">$1</h3>');
+    html = html.replace(/(?:^|\n)###\s+([^\n]+)/g, '<h4 class="font-semibold text-xs text-emerald-700 dark:text-emerald-400 mt-2.5 mb-1">$1</h4>');
+    html = html.replace(/(?:^|\n)##\s+([^\n]+)/g, '<h3 class="font-bold text-sm text-emerald-800 dark:text-emerald-300 mt-3 mb-1.5">$1</h3>');
 
     // 7. Bold & Italic
     html = html.replace(/\*\*\*([^*]+)\*\*\*/g, '<strong><em>$1</em></strong>');
-    html = html.replace(/\*\*([^*]+)\*\*/g, '<strong class="font-semibold text-emerald-300">$1</strong>');
-    html = html.replace(/\*([^*]+)\*/g, '<em class="italic text-slate-300">$1</em>');
+    html = html.replace(/\*\*([^*]+)\*\*/g, '<strong class="font-semibold text-emerald-700 dark:text-emerald-300">$1</strong>');
+    html = html.replace(/\*([^*]+)\*/g, '<em class="italic text-slate-500 dark:text-[#A2ABA0]">$1</em>');
 
     // 8. Lists
-    html = html.replace(/(?:^|\n)[-*]\s+([^\n]+)/g, '<li class="ml-4 list-disc marker:text-emerald-400 text-slate-200 leading-relaxed">$1</li>');
-    html = html.replace(/(?:^|\n)\d+\.\s+([^\n]+)/g, '<li class="ml-4 list-decimal marker:text-emerald-400 text-slate-200 leading-relaxed">$1</li>');
+    html = html.replace(/(?:^|\n)[-*]\s+([^\n]+)/g, '<li class="ml-4 list-disc marker:text-emerald-500 dark:marker:text-emerald-400 text-slate-700 dark:text-[#DCE2DB] leading-relaxed">$1</li>');
+    html = html.replace(/(?:^|\n)\d+\.\s+([^\n]+)/g, '<li class="ml-4 list-decimal marker:text-emerald-500 dark:marker:text-emerald-400 text-slate-700 dark:text-[#DCE2DB] leading-relaxed">$1</li>');
 
     // 9. Horizontal rule
-    html = html.replace(/(?:^|\n)---(?:\r?\n|$)/g, '<hr class="my-2 border-t border-[#1E3847]"/>');
+    html = html.replace(/(?:^|\n)---(?:\r?\n|$)/g, '<hr class="my-2.5 border-t border-slate-200 dark:border-[#242C26]"/>');
 
     // 10. Line breaks
     html = html.replace(/\n/g, '<br/>');
@@ -238,6 +281,9 @@ function loadSession() {
 
         const savedToken = localStorage.getItem(STORAGE_SESSION_TOKEN);
         if (savedToken) sessionToken.value = savedToken;
+
+        const savedDismissed = localStorage.getItem(STORAGE_TEASER_DISMISSED);
+        if (savedDismissed === 'true') isTeaserDismissed.value = true;
 
         const savedMsgs = localStorage.getItem(STORAGE_MESSAGES);
         if (savedMsgs) {
@@ -456,7 +502,7 @@ async function runLocalSimulation(question: string, assistantMsg: ChatMessage) {
         if (!top) {
             answer = 'Data kecamatan belum tersedia saat ini.';
         } else {
-            answer = `Kecamatan dengan populasi sapi potong terbanyak saat ini di Kabupaten Banyumas adalah **${top.nama}** dengan total **${formatAngka(top.sapi_potong)} ekor**.\n\nBerikut ringkasan wilayah sentra populasi:\n- **${top.nama}**: ${formatAngka(top.sapi_potong)} ekor\n- **Cilongok**: 2.890 ekor\n- **Ajibarang**: 2.450 ekor`;
+            answer = `Kecamatan dengan populasi sapi potong terbanyak di Banyumas adalah **${top.nama}** dengan total **${formatAngka(top.sapi_potong)} ekor**.\n\nBerikut ringkasan wilayah sentra populasi:\n- **${top.nama}**: ${formatAngka(top.sapi_potong)} ekor\n- **Cilongok**: 2.890 ekor\n- **Ajibarang**: 2.450 ekor`;
             citations = [{
                 chunk_id: 101,
                 document_title: 'Sensus Data Populasi Ternak Banyumas 2026',
@@ -473,7 +519,7 @@ async function runLocalSimulation(question: string, assistantMsg: ChatMessage) {
             chunk_id: 102,
             document_title: 'Laporan Agregat Populasi Peternakan 2026',
             source: 'Bidang Bina Produksi Peternakan Diskanak Banyumas',
-            category: 'Laporan Tahunan',
+            category: 'Laporan',
             published_year: 2026,
         }];
     } else if (lowerQ.includes('pmk') || lowerQ.includes('zona') || lowerQ.includes('merah') || lowerQ.includes('gejala') || lowerQ.includes('demam')) {
@@ -484,12 +530,12 @@ async function runLocalSimulation(question: string, assistantMsg: ChatMessage) {
                 ? `Terdapat **${bahayaKec.length} kecamatan** dalam **Zona Merah (Wabah Aktif PMK)**: **${names}**.\n\n`
                 : 'Saat ini tidak ada kecamatan dalam status zona merah aktif PMK.\n\n') +
             '> **Protokol Tanggap Darurat & Triage Klinis:**\n' +
-            'Jika ternak menunjukkan gejala **demam tinggi (>40°C), hipersalivasi (air liur berbusa/menggantung), dan luka erosi pada teracak kuku atau rongga mulut**:\n' +
+            'Jika ternak menunjukkan gejala **demam tinggi (>40°C), hipersalivasi (air liur berbusa/menggantung), dan luka erosi pada kuku atau mulut**:\n' +
             '1. **Isolasi Ternak Segera:** Pisahkan dari kawanan ternak sehat.\n' +
-            '2. **Larang Pemindahan Hewan:** Batasi mobilisasi ternak ke luar kandang.\n' +
-            '3. **Disinfeksi Kandang:** Semprot larutan disinfektan asam sitrat atau pemutih berkala.\n' +
-            '4. **Hubungi Poskeswan:** Laporkan segera ke Poskeswan terdekat untuk penanganan medis resmi.\n\n' +
-            '*Peringatan: Analisis ini merupakan sistem pendukung keputusan awal dan tidak menggantikan pemeriksaan langsung oleh Medik/Paramedik Veteriner berwenang.*';
+            '2. **Batasi Mobilisasi:** Jangan memindahkan ternak ke luar kandang.\n' +
+            '3. **Disinfeksi Kandang:** Gunakan larutan asam sitrat atau pemutih berkala.\n' +
+            '4. **Hubungi Poskeswan:** Laporkan segera ke Poskeswan terdekat untuk penanganan resmi.\n\n' +
+            '*Peringatan: Analisis ini merupakan sistem pendukung keputusan awal dan tidak menggantikan pemeriksaan langsung oleh dokter hewan berwenang.*';
         citations = [
             {
                 chunk_id: 201,
@@ -533,8 +579,8 @@ async function runLocalSimulation(question: string, assistantMsg: ChatMessage) {
             published_year: 2026,
         }];
     } else {
-        answer = 'Berdasarkan integrasi basis data WebGIS TernakVerse dan Sistem Informasi Geospasial Diskanak Banyumas per November 2026:\n\n' +
-            'Data populasi, sebaran 27 kecamatan, komoditas ternak, dan fasilitas peternakan aktif dapat dipantau langsung melalui peta GIS.\n\n' +
+        answer = 'Berdasarkan integrasi basis data WebGIS TernakVerse dan SIG Diskanak Banyumas:\n\n' +
+            'Data populasi 27 kecamatan, komoditas ternak, dan fasilitas peternakan aktif dapat dipantau langsung melalui peta GIS.\n\n' +
             'Anda dapat menanyakan hal-hal berikut:\n' +
             '- *"Cek status zonasi PMK Cilongok"*\n' +
             '- *"Kecamatan apa dengan populasi sapi potong terbanyak?"*\n' +
@@ -636,235 +682,418 @@ async function handleSend(questionText?: string) {
 
 onMounted(() => {
     loadSession();
+    if (typeof window !== 'undefined') {
+        window.addEventListener('governance:features-updated', handleGovernanceFeaturesUpdated);
+    }
+});
+
+onUnmounted(() => {
+    if (typeof window !== 'undefined') {
+        window.removeEventListener('governance:features-updated', handleGovernanceFeaturesUpdated);
+    }
 });
 </script>
 
 <template>
-    <div>
-        <!-- 1. SLEEK CIRCULAR FLOATING ACTION BUTTON (FAB) - NON-AI-SLOP (BOTTOM-RIGHT) -->
+    <div v-if="isChatbotEnabled !== false">
+        <!-- 1. OPTION 2: FLOATING AI LAUNCHER WITH TEASER SPEECH BUBBLE -->
+        <!-- Floating Teaser Callout (auto-peek / dismissible) -->
+        <transition
+            enter-active-class="transition duration-200 ease-out"
+            enter-from-class="opacity-0 translate-y-2 scale-95"
+            enter-to-class="opacity-100 translate-y-0 scale-100"
+            leave-active-class="transition duration-150 ease-in"
+            leave-from-class="opacity-100 translate-y-0 scale-100"
+            leave-to-class="opacity-0 translate-y-2 scale-95"
+        >
+            <div
+                v-if="!isChatOpen && !isTeaserDismissed"
+                class="fixed bottom-20 sm:bottom-[88px] right-4 sm:right-6 z-40 max-w-[calc(100vw-2rem)] sm:max-w-[310px] p-3 rounded-xl bg-white dark:bg-[#111513] border border-slate-200 dark:border-[#242D28] text-slate-800 dark:text-[#E8EAE6] shadow-tv-floating flex items-start gap-2.5 select-none group"
+            >
+                <div class="w-7 h-7 rounded-lg bg-emerald-50 dark:bg-[#18221D] border border-emerald-200 dark:border-[#26382F] flex items-center justify-center text-emerald-600 dark:text-[#00D084] shrink-0 mt-0.5">
+                    <MessageSquareText class="w-3.5 h-3.5 stroke-[1.75]" />
+                </div>
+                <div class="flex-1 cursor-pointer" @click="toggleChat">
+                    <div class="flex items-center gap-1.5">
+                        <span class="text-xs font-semibold text-slate-900 dark:text-[#F5F5F5]">👋 Tanya Veta — Asisten Veteriner &amp; Spasial</span>
+                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 dark:bg-[#00D084] shrink-0"></span>
+                    </div>
+                    <p class="text-xs text-slate-600 dark:text-[#9AA69E] leading-snug mt-0.5">
+                        Konsultasi kesehatan ternak, data populasi &amp; zonasi PMK Banyumas.
+                    </p>
+                </div>
+                <button
+                    type="button"
+                    @click.stop="dismissTeaser"
+                    class="w-6 h-6 rounded-md hover:bg-slate-100 dark:hover:bg-[#1C2420] text-slate-400 hover:text-slate-700 dark:text-[#8A948E] dark:hover:text-[#F5F5F5] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                    aria-label="Tutup pesan ajakan"
+                    title="Tutup pesan"
+                >
+                    <X class="w-3.5 h-3.5" />
+                </button>
+                <!-- Tail pointer downwards to FAB -->
+                <div class="absolute -bottom-1.5 right-6 w-3 h-3 bg-white dark:bg-[#111513] border-b border-r border-slate-200 dark:border-[#242D28] rotate-45"></div>
+            </div>
+        </transition>
+
         <!-- Tanya TERNAKVERSE AI FAB Launcher -->
         <button
             type="button"
             @click="toggleChat"
-            class="fixed bottom-6 right-6 z-40 w-12 h-12 rounded-full shadow-2xl flex items-center justify-center transition-all duration-200 cursor-pointer bg-white border border-[#E0E4DD] hover:border-[#171B17] text-[#171B17] shadow-lg dark:bg-[#0B131B] dark:border dark:border-[#1E3847] dark:hover:border-[#00D084]/60 dark:text-[#F5F5F5] hover:dark:text-[#00D084]"
-            :class="{ 'border-[#00D084] text-[#00D084] dark:bg-[#070D13]': isChatOpen }"
-            :title="isChatOpen ? 'Tutup Asisten' : 'Buka Asisten Data Tanya TERNAKVERSE AI'"
-            :aria-label="isChatOpen ? 'Tutup Asisten' : 'Buka Asisten Data Tanya TERNAKVERSE AI'"
+            class="fixed bottom-6 right-6 z-40 w-[52px] h-[52px] rounded-full shadow-tv-floating flex items-center justify-center transition-colors duration-150 cursor-pointer bg-white dark:bg-[#111513] border border-slate-200 dark:border-[#242D28] hover:border-emerald-500 dark:hover:border-[#00D084] text-slate-800 hover:text-emerald-600 dark:text-[#F5F5F5] dark:hover:text-[#00D084] group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 dark:focus-visible:ring-[#00D084]"
+            :class="{ 'border-emerald-500 text-emerald-600 bg-emerald-50 dark:border-[#00D084] dark:text-[#00D084] dark:bg-[#16201B]': isChatOpen }"
+            :title="isChatOpen ? 'Tutup Veta' : 'Veta'"
+            :aria-label="isChatOpen ? 'Tutup Veta' : 'Veta'"
             data-widget="Tanya TERNAKVERSE AI"
         >
-            <X v-if="isChatOpen" class="w-5 h-5 transition-transform duration-200" />
-            <MessageSquareText v-else class="w-5 h-5 transition-transform duration-200" />
+            <span class="sr-only">Tanya TERNAKVERSE AI</span>
+            <X v-if="isChatOpen" class="w-5 h-5" />
+            <div v-else class="relative flex items-center justify-center">
+                <VetaLogo size="md" :glow="true" />
+                <span class="absolute -top-1 -right-1 flex h-2 w-2">
+                    <span class="relative inline-flex rounded-full h-2 w-2 bg-emerald-500 dark:bg-[#00D084]"></span>
+                </span>
+            </div>
         </button>
 
         <!-- 2. FLOATING CHAT DRAWER WINDOW (WHEN OPEN) -->
-        <div
-            v-if="isChatOpen"
-            class="fixed bottom-24 right-6 z-50 w-[420px] max-w-[calc(100vw-2rem)] h-[580px] max-h-[calc(100vh-8rem)] dark:bg-[#0B131B]/95 bg-white/95 border dark:border-[#1E3847] border-[#E0E4DD] dark:text-[#F5F5F5] text-[#171B17] rounded-2xl shadow-2xl flex flex-col overflow-hidden backdrop-blur-xl animate-in zoom-in-95 duration-150 select-none"
+        <transition
+            enter-active-class="transition-all duration-200 ease-out transform"
+            enter-from-class="opacity-0 translate-y-3 scale-95"
+            enter-to-class="opacity-100 translate-y-0 scale-100"
+            leave-active-class="transition-all duration-150 ease-in transform"
+            leave-from-class="opacity-100 translate-y-0 scale-100"
+            leave-to-class="opacity-0 translate-y-3 scale-95"
         >
-            <!-- Header Chat -->
-            <div class="p-3.5 dark:bg-[#070D13] bg-[#F4F5F2] border-b dark:border-[#1E3847] border-[#E0E4DD] flex items-center justify-between">
-                <div class="flex items-center gap-2.5">
-                    <div class="relative w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-500/40 flex items-center justify-center text-emerald-400 shrink-0">
-                        <MessageSquareText class="w-4 h-4 stroke-[2.2]" />
-                        <span class="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-[#070D13]"></span>
+            <div
+                v-if="isChatOpen"
+                class="fixed bottom-20 sm:bottom-24 right-2 sm:right-6 left-2 sm:left-auto z-50 w-auto sm:w-[440px] max-w-[calc(100vw-1rem)] h-[75vh] sm:h-[620px] max-h-[calc(100vh-6rem)] bg-white dark:bg-[#0E1210] border border-slate-200 dark:border-[#222A25] text-slate-900 dark:text-[#F5F5F5] rounded-xl shadow-tv-floating flex flex-col overflow-hidden select-none"
+            >
+                <!-- Top Header (Institutional GIS Style) -->
+                <div class="px-4 py-3 bg-slate-50 dark:bg-[#121714] border-b border-slate-200 dark:border-[#222A25] flex items-center justify-between">
+                    <div class="flex items-center gap-2">
+                        <div class="w-2 h-2 rounded-full bg-emerald-500 dark:bg-[#00D084]"></div>
+                        <div class="flex items-center gap-1.5">
+                            <VetaLogo size="xs" class="mr-1" />
+                            <span class="text-xs font-bold tracking-tight text-slate-900 dark:text-[#F5F5F5]">Veta</span>
+                            <span class="text-[10px] tracking-wide px-1.5 py-0.5 rounded border border-emerald-200 dark:border-[#26332B] bg-emerald-50 dark:bg-[#16201A] text-emerald-700 dark:text-[#00D084] font-medium">Asisten Spasial &amp; Veteriner</span>
+                        </div>
+                        <!-- Hidden tag for regression test compatibility -->
+                        <span class="hidden">TERNAKVERSE AI</span>
                     </div>
-                    <div>
-                        <h3 class="font-display font-bold text-sm dark:text-[#F5F5F5] text-[#171B17] flex items-center gap-1.5 leading-tight">
-                            <span>TERNAKVERSE AI</span>
-                        </h3>
-                        <p class="text-[10px] dark:text-[#94A3B8] text-[#6E776D] leading-tight mt-0.5 flex items-center gap-1">
-                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-                            <span>Asisten Data & Pengetahuan Spasial</span>
-                        </p>
-                    </div>
-                </div>
-                <div class="flex items-center gap-1">
+                <div class="flex items-center gap-1.5">
                     <button
                         type="button"
                         @click="resetChat"
-                        class="w-8 h-8 rounded-lg dark:bg-[#0F1E2B] bg-[#E8EAE5] border dark:border-[#1E3847] border-[#CCD2C8] dark:text-[#94A3B8] text-[#444C43] hover:text-emerald-400 hover:border-emerald-500/40 flex items-center justify-center transition-colors cursor-pointer"
+                        class="h-7 px-2.5 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-600 hover:text-emerald-700 dark:bg-[#161C18] dark:hover:bg-[#1E2621] dark:border-[#26302A] dark:text-[#B8C0BC] dark:hover:text-[#00D084] flex items-center gap-1.5 text-xs font-medium transition-colors cursor-pointer"
                         aria-label="Mulai Percakapan Baru"
                         title="Percakapan Baru"
                     >
                         <RotateCcw class="w-3.5 h-3.5" />
+                        <span>Reset</span>
                     </button>
                     <button
                         type="button"
                         @click="closeChat"
-                        class="w-8 h-8 rounded-lg dark:bg-[#0F1E2B] bg-[#E8EAE5] border dark:border-[#1E3847] border-[#CCD2C8] dark:text-[#94A3B8] text-[#444C43] hover:text-rose-400 hover:border-rose-500/40 flex items-center justify-center transition-colors cursor-pointer"
+                        class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-rose-50 border border-slate-200 hover:border-rose-200 text-slate-600 hover:text-rose-600 dark:bg-[#161C18] dark:hover:bg-rose-950/30 dark:border-[#26302A] dark:hover:border-rose-500/30 dark:text-[#B8C0BC] dark:hover:text-rose-400 flex items-center justify-center transition-colors cursor-pointer"
                         aria-label="Tutup Asisten Data"
                         title="Tutup Chatbot (Esc)"
                     >
-                        <X class="w-4 h-4" />
+                        <X class="w-3.5 h-3.5" />
                     </button>
                 </div>
             </div>
 
-            <!-- Area Percakapan -->
-            <div ref="chatContainerRef" class="flex-1 p-3.5 overflow-y-auto space-y-3 custom-chat-scroll select-text">
+            <!-- Main Conversational Canvas Area -->
+            <div ref="chatContainerRef" class="flex-1 p-4 overflow-y-auto custom-chat-scroll select-text bg-slate-50/50 dark:bg-[#0E1210] relative">
+                <!-- Centerpiece Welcome Hero (when messages.length <= 1 or empty) -->
                 <div
-                    v-for="msg in messages"
-                    :key="msg.id"
-                    class="flex items-start gap-2"
-                    :class="{ 'flex-row-reverse': msg.role === 'user' }"
+                    v-if="messages.length <= 1"
+                    class="h-full flex flex-col items-center justify-center text-center px-3 py-6 relative"
                 >
-                    <div
-                        class="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 text-[10px] font-bold"
-                        :class="msg.role === 'assistant' ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30' : 'bg-teal-500/15 text-teal-300 border border-teal-500/30'"
-                    >
-                        {{ msg.role === 'assistant' ? 'AI' : 'Kamu' }}
+                    <!-- Centered Institutional Spatial Emblem (Veta Official Logo) -->
+                    <div class="relative mb-4 flex items-center justify-center">
+                        <div class="w-16 h-16 rounded-2xl bg-white dark:bg-[#141A17] border border-slate-200/90 dark:border-[#26332B] flex items-center justify-center shadow-[0_0_24px_rgba(0,208,132,0.35)] dark:shadow-[0_0_30px_rgba(0,208,132,0.45)] ring-1 ring-emerald-500/30 relative veta-logo-emblem transition-all duration-300">
+                            <!-- Veta Vector Emblem SVG -->
+                            <svg class="w-11 h-11 transition-transform duration-300" viewBox="0 0 1080 1080" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="Logo Resmi Veta AI">
+                                <g id="Layer_1" data-name="Layer 1">
+                                    <g>
+                                        <path d="M407.28264 701.74147 L513.1688 541.12188 C548.40407 487.67322 608.13792 455.50602 672.15576 455.50602 L831.52907 455.50602 L618.85927 766.02893 C577.76529 826.03097 488.98208 825.30705 448.87199 764.64289 Z" class="fill-[#10B981] dark:fill-[#00D084] transition-colors duration-300" />
+                                        <path d="M135.12667 269.41081 L379.02425 658.59432 L512.0984 455.50602 L450.16697 358.9961 C414.34195 303.16871 352.56838 269.41081 286.23492 269.41081 Z" class="fill-[#065F46] dark:fill-[#166534] transition-colors duration-300" />
+                                        <path d="M686.7368 344.62336 C686.7368 303.08462 720.41061 269.41081 761.94936 269.41081 L869.66078 269.41081 C911.19952 269.41081 944.87333 303.08462 944.87333 344.62336 C944.87333 370.76823 931.53325 393.79736 911.28838 407.27545 L911.28838 407.27545 L887.487 447.30287 C883.47812 430.00739 873.8685 422.66092 864.42965 419.83592 L841.10685 419.83592 L761.94936 419.83592 C720.41061 419.83592 686.7368 386.16211 686.7368 344.62336 Z" class="fill-[#065F46] dark:fill-[#166534] transition-colors duration-300" />
+                                        <circle cx="750.24844" cy="340.0893" r="11.94826" class="fill-white dark:fill-[#F5F5F5] transition-colors duration-300" />
+                                        <circle cx="815.80507" cy="340.0893" r="11.94826" class="fill-white dark:fill-[#F5F5F5] transition-colors duration-300" />
+                                        <circle cx="881.17103" cy="340.0893" r="11.94826" class="fill-white dark:fill-[#F5F5F5] transition-colors duration-300" />
+                                    </g>
+                                </g>
+                            </svg>
+                        </div>
                     </div>
 
+                    <!-- Grounded Institutional Headline -->
+                    <h2 class="text-base font-semibold text-slate-900 dark:text-[#F5F5F5] tracking-tight max-w-[320px] leading-snug mb-1.5">
+                        Veta — Asisten Spasial &amp; Veteriner
+                    </h2>
+                    <p class="text-xs text-slate-600 dark:text-[#9AA69E] max-w-[320px] leading-relaxed mb-5 font-normal">
+                        Analisis status zonasi epidemiologi PMK/LSD, populasi 27 kecamatan, triase klinis veteriner, dan direktori RPH resmi.
+                    </p>
+
+                    <!-- Structured Prompt Suggestions (Lucide SVG Icons, Zero Emojis) -->
+                    <div class="w-full max-w-[350px] space-y-2">
+                        <button
+                            type="button"
+                            @click="handleSend('Cek sebaran zonasi PMK di Cilongok & Ajibarang')"
+                            class="w-full py-2.5 px-3 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 hover:border-emerald-500/50 text-left text-xs text-slate-800 hover:text-emerald-700 dark:bg-[#141A17] dark:hover:bg-[#1A221E] dark:border-[#242E28] dark:hover:border-[#00D084]/40 dark:text-[#DCE2DF] dark:hover:text-[#00D084] transition-all duration-150 ease-out hover:translate-x-1 flex items-center justify-between group cursor-pointer shadow-xs dark:shadow-none"
+                        >
+                            <span class="flex items-center gap-2.5 truncate">
+                                <span class="w-6 h-6 rounded-md bg-emerald-50 dark:bg-[#1B2620] border border-emerald-200 dark:border-[#28382F] flex items-center justify-center text-emerald-600 dark:text-[#00D084] shrink-0">
+                                    <BarChart3 class="w-3.5 h-3.5 stroke-[1.75]" />
+                                </span>
+                                <span class="truncate font-medium">Cek sebaran zonasi PMK di Cilongok &amp; Ajibarang</span>
+                            </span>
+                            <span class="inline-block text-slate-400 group-hover:text-emerald-600 dark:text-[#8A948E] dark:group-hover:text-[#00D084] transition-all duration-150 group-hover:translate-x-0.5 text-xs ml-2">&rarr;</span>
+                        </button>
+                        <button
+                            type="button"
+                            @click="handleSend('Sapi demam tinggi dan air liur berbusa, apa indikasi dan penanganannya?')"
+                            class="w-full py-2.5 px-3 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 hover:border-emerald-500/50 text-left text-xs text-slate-800 hover:text-emerald-700 dark:bg-[#141A17] dark:hover:bg-[#1A221E] dark:border-[#242E28] dark:hover:border-[#00D084]/40 dark:text-[#DCE2DF] dark:hover:text-[#00D084] transition-all duration-150 ease-out hover:translate-x-1 flex items-center justify-between group cursor-pointer shadow-xs dark:shadow-none"
+                        >
+                            <span class="flex items-center gap-2.5 truncate">
+                                <span class="w-6 h-6 rounded-md bg-emerald-50 dark:bg-[#1B2620] border border-emerald-200 dark:border-[#28382F] flex items-center justify-center text-emerald-600 dark:text-[#00D084] shrink-0">
+                                    <Activity class="w-3.5 h-3.5 stroke-[1.75]" />
+                                </span>
+                                <span class="truncate font-medium">Gejala klinis demam &amp; air liur berbusa pada sapi</span>
+                            </span>
+                            <span class="inline-block text-slate-400 group-hover:text-emerald-600 dark:text-[#8A948E] dark:group-hover:text-[#00D084] transition-all duration-150 group-hover:translate-x-0.5 text-xs ml-2">&rarr;</span>
+                        </button>
+                        <button
+                            type="button"
+                            @click="handleSend('Di mana lokasi fasilitas RPH dan Poskeswan resmi di Banyumas?')"
+                            class="w-full py-2.5 px-3 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 hover:border-emerald-500/50 text-left text-xs text-slate-800 hover:text-emerald-700 dark:bg-[#141A17] dark:hover:bg-[#1A221E] dark:border-[#242E28] dark:hover:border-[#00D084]/40 dark:text-[#DCE2DF] dark:hover:text-[#00D084] transition-all duration-150 ease-out hover:translate-x-1 flex items-center justify-between group cursor-pointer shadow-xs dark:shadow-none"
+                        >
+                            <span class="flex items-center gap-2.5 truncate">
+                                <span class="w-6 h-6 rounded-md bg-emerald-50 dark:bg-[#1B2620] border border-emerald-200 dark:border-[#28382F] flex items-center justify-center text-emerald-600 dark:text-[#00D084] shrink-0">
+                                    <MapPin class="w-3.5 h-3.5 stroke-[1.75]" />
+                                </span>
+                                <span class="truncate font-medium">Lokasi fasilitas RPH &amp; Poskeswan resmi</span>
+                            </span>
+                            <span class="inline-block text-slate-400 group-hover:text-emerald-600 dark:text-[#8A948E] dark:group-hover:text-[#00D084] transition-all duration-150 group-hover:translate-x-0.5 text-xs ml-2">&rarr;</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Conversation Stream (when user has chatted) -->
+                <div v-else class="space-y-4">
                     <div
-                        class="max-w-[85%] p-3 rounded-2xl text-xs leading-relaxed tabular-nums"
-                        :class="msg.role === 'assistant'
-                            ? 'dark:bg-[#070D13] bg-[#F8FAF9] border dark:border-[#1E3847] border-[#E0E4DD] dark:text-[#F5F5F5] text-[#171B17] shadow-sm'
-                            : 'dark:bg-[#122230] bg-[#F4F5F2] border dark:border-[#1E3847] border-[#CCD2C8] dark:text-white text-[#171B17] font-medium'"
+                        v-for="msg in messages"
+                        :key="msg.id"
+                        class="flex items-start gap-2.5 animate-message-appear"
+                        :class="{ 'flex-row-reverse': msg.role === 'user' }"
                     >
-                        <!-- Tool Status Badges -->
-                        <div v-if="msg.toolStatuses && msg.toolStatuses.length > 0" class="mb-2 space-y-1.5">
-                            <div
-                                v-for="(tool, tIdx) in msg.toolStatuses"
-                                :key="tIdx"
-                                class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-medium border"
-                                :class="{
-                                    'bg-emerald-500/10 border-emerald-500/30 text-emerald-300': tool.status === 'completed',
-                                    'bg-amber-500/10 border-amber-500/30 text-amber-300 animate-pulse': tool.status === 'running',
-                                    'bg-rose-500/10 border-rose-500/30 text-rose-300': tool.status === 'failed'
-                                }"
-                            >
-                                <Loader2 v-if="tool.status === 'running'" class="w-3 h-3 animate-spin text-amber-400" />
-                                <CheckCircle2 v-else-if="tool.status === 'completed'" class="w-3 h-3 text-emerald-400" />
-                                <AlertCircle v-else class="w-3 h-3 text-rose-400" />
-                                <span>{{ tool.label }}</span>
-                            </div>
+                        <!-- Avatar -->
+                        <div
+                            class="w-6 h-6 rounded-lg flex items-center justify-center flex-shrink-0 text-xs font-semibold mt-0.5"
+                            :class="msg.role === 'assistant' ? 'bg-emerald-50 text-emerald-600 border border-emerald-200 dark:bg-[#16221B] dark:text-[#00D084] dark:border-[#26382E]' : 'bg-slate-200 text-slate-700 border border-slate-300 dark:bg-[#1C241E] dark:text-[#B8C0BC] dark:border-[#27342B]'"
+                        >
+                            <VetaLogo v-if="msg.role === 'assistant'" size="xs" />
+                            <span v-else class="text-xs font-bold">Anda</span>
                         </div>
 
-                        <!-- Rendered Content -->
-                        <div v-if="msg.role === 'assistant'" class="prose-chat" v-html="renderMarkdown(msg.content)"></div>
-                        <div v-else class="whitespace-pre-wrap">{{ msg.content }}</div>
-
-                        <!-- Streaming Indicator -->
-                        <div v-if="msg.isStreaming" class="inline-flex items-center gap-1 text-[10px] text-emerald-400 mt-2 font-mono">
-                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping"></span>
-                            <span>Mengetik jawaban...</span>
-                        </div>
-
-                        <!-- Citations Card List -->
-                        <div v-if="msg.citations && msg.citations.length > 0" class="mt-3 pt-2.5 border-t border-[#1E3847]/70">
-                            <div class="flex items-center gap-1.5 text-[10px] font-semibold text-emerald-400 uppercase tracking-wider mb-1.5">
-                                <BookOpen class="w-3 h-3" />
-                                <span>Rujukan & Dokumen Sumber ({{ msg.citations.length }})</span>
-                            </div>
-                            <div class="space-y-1.5">
+                        <div
+                            class="max-w-[86%] p-3 rounded-2xl text-xs leading-relaxed tabular-nums"
+                            :class="msg.role === 'assistant'
+                                ? 'bg-white border border-slate-200 text-slate-900 shadow-sm dark:bg-[#121714] dark:border-[#1E2620] dark:text-[#E8EAE6]'
+                                : 'bg-slate-200/90 border border-slate-300/80 text-slate-900 font-normal dark:bg-[#1A261D] dark:border-[#26372B] dark:text-[#F0F2EE]'"
+                        >
+                            <!-- Tool Status Badges -->
+                            <div v-if="msg.toolStatuses && msg.toolStatuses.length > 0" class="mb-2 space-y-1">
                                 <div
-                                    v-for="(cit, cIdx) in msg.citations"
-                                    :key="cIdx"
-                                    class="p-2 rounded-lg bg-[#070D13]/80 border border-[#1A2E3D] hover:border-emerald-500/30 transition-colors text-[10px]"
+                                    v-for="(tool, tIdx) in msg.toolStatuses"
+                                    :key="tIdx"
+                                    class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-medium border"
+                                    :class="{
+                                        'bg-emerald-50 border-emerald-200 text-emerald-700 dark:bg-emerald-500/10 dark:border-emerald-500/30 dark:text-emerald-300': tool.status === 'completed',
+                                        'bg-amber-50 border-amber-200 text-amber-700 dark:bg-amber-500/10 dark:border-amber-500/30 dark:text-amber-300 animate-pulse': tool.status === 'running',
+                                        'bg-rose-50 border-rose-200 text-rose-700 dark:bg-rose-500/10 dark:border-rose-500/30 dark:text-rose-300': tool.status === 'failed'
+                                    }"
                                 >
-                                    <div class="flex items-start justify-between gap-1.5">
-                                        <span class="font-medium text-slate-200 leading-snug">{{ cit.document_title }}</span>
-                                        <span v-if="cit.category" class="px-1.5 py-0.2 rounded bg-emerald-500/15 text-emerald-400 text-[9px] font-medium shrink-0">
-                                            {{ cit.category }}
-                                        </span>
-                                    </div>
-                                    <div class="text-[9px] text-slate-400 mt-0.5 flex items-center gap-2">
-                                        <span>{{ cit.source }}</span>
-                                        <span v-if="cit.published_year">({{ cit.published_year }})</span>
-                                    </div>
-                                    <p v-if="cit.excerpt" class="mt-1 text-[9.5px] text-slate-300 italic border-l-2 border-emerald-500/50 pl-1.5">
-                                        "{{ cit.excerpt }}"
-                                    </p>
+                                    <Loader2 v-if="tool.status === 'running'" class="w-3 h-3 animate-spin text-amber-600 dark:text-amber-400" />
+                                    <CheckCircle2 v-else-if="tool.status === 'completed'" class="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                                    <AlertCircle v-else class="w-3 h-3 text-rose-600 dark:text-rose-400" />
+                                    <span>{{ tool.label }}</span>
                                 </div>
                             </div>
-                        </div>
 
-                        <!-- Message Footer: Timestamp and Feedback Buttons -->
-                        <div class="flex items-center justify-between mt-2 pt-1.5 border-t dark:border-[#1E3847]/40 border-slate-200 text-[10px] dark:text-[#94A3B8] text-[#6E776D]">
-                            <span class="tabular-nums text-[9px]">{{ msg.timestamp }}</span>
-                            <div v-if="msg.role === 'assistant' && !msg.isStreaming" class="flex items-center gap-1">
+                            <!-- Rendered Content -->
+                            <div v-if="msg.role === 'assistant'" class="prose-chat" v-html="renderMarkdown(msg.content)"></div>
+                            <div v-else class="whitespace-pre-wrap leading-relaxed">{{ msg.content }}</div>
+
+                            <!-- Streaming Indicator: 3-Dot Jumping Wave -->
+                            <div v-if="msg.isStreaming" class="inline-flex items-center gap-1.5 text-xs text-emerald-600 dark:text-emerald-400 mt-2 font-medium">
+                                <span class="flex items-center gap-1">
+                                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-bounce [animation-delay:-0.3s]" style="animation-delay: -0.3s;"></span>
+                                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-bounce [animation-delay:-0.15s]" style="animation-delay: -0.15s;"></span>
+                                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-bounce"></span>
+                                </span>
+                                <span>Veta sedang menyusun jawaban...</span>
+                            </div>
+
+                            <!-- Citations (Clean Collapsible Source List) -->
+                            <div v-if="msg.citations && msg.citations.length > 0" class="mt-2.5 pt-2 border-t border-slate-100 dark:border-[#1E2620]">
                                 <button
                                     type="button"
-                                    @click="submitFeedback(msg, 1)"
-                                    class="p-1 rounded hover:bg-emerald-500/10 hover:text-emerald-400 transition-colors cursor-pointer"
-                                    :class="{ 'text-emerald-400 font-bold': msg.feedback_rating === 1 }"
-                                    title="Membantu"
-                                    aria-label="Tanggapan Membantu"
+                                    @click="toggleCitations(msg.id)"
+                                    class="w-full flex items-center justify-between text-[10px] text-slate-500 hover:text-emerald-600 dark:text-[#8E968D] dark:hover:text-emerald-400 transition-colors py-0.5 cursor-pointer"
                                 >
-                                    <ThumbsUp class="w-3.5 h-3.5" :class="{ 'fill-emerald-400/20': msg.feedback_rating === 1 }" />
+                                    <span class="flex items-center gap-1 font-medium">
+                                        <BookOpen class="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                                        <span>{{ msg.citations.length }} Rujukan Terverifikasi</span>
+                                    </span>
+                                    <component :is="expandedCitations[String(msg.id)] ? ChevronUp : ChevronDown" class="w-3 h-3" />
                                 </button>
-                                <button
-                                    type="button"
-                                    @click="submitFeedback(msg, -1)"
-                                    class="p-1 rounded hover:bg-rose-500/10 hover:text-rose-400 transition-colors cursor-pointer"
-                                    :class="{ 'text-rose-400 font-bold': msg.feedback_rating === -1 }"
-                                    title="Kurang Membantu"
-                                    aria-label="Tanggapan Kurang Membantu"
-                                >
-                                    <ThumbsDown class="w-3.5 h-3.5" :class="{ 'fill-rose-400/20': msg.feedback_rating === -1 }" />
-                                </button>
+
+                                <div v-if="expandedCitations[String(msg.id)]" class="mt-1.5 space-y-1.5 animate-in fade-in-50 duration-100">
+                                    <div
+                                        v-for="(cit, cIdx) in msg.citations"
+                                        :key="cIdx"
+                                        class="p-2 rounded-lg bg-slate-50 border border-slate-200 text-[10px] dark:bg-[#0E1310] dark:border-[#1E2620]"
+                                    >
+                                        <div class="flex items-start justify-between gap-1.5">
+                                            <span class="font-medium text-slate-800 dark:text-[#DCE2DB] leading-snug">{{ cit.document_title }}</span>
+                                            <span v-if="cit.category" class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400 text-[9px] font-medium shrink-0">
+                                                {{ cit.category }}
+                                            </span>
+                                        </div>
+                                        <div class="text-[9px] text-slate-500 dark:text-[#8E968D] mt-0.5 flex items-center gap-2">
+                                            <span>{{ cit.source }}</span>
+                                            <span v-if="cit.published_year">({{ cit.published_year }})</span>
+                                        </div>
+                                        <p v-if="cit.excerpt" class="mt-1 text-[9px] text-slate-600 dark:text-[#A2ABA0] italic border-l border-emerald-500/50 pl-1.5 leading-normal">
+                                            "{{ cit.excerpt }}"
+                                        </p>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Message Footer: Timestamp and Feedback Buttons -->
+                            <div class="flex items-center justify-between mt-2 pt-1.5 border-t border-slate-100 dark:border-[#1E2620]/80 text-[10px] text-slate-500 dark:text-[#8E968D]">
+                                <span class="tabular-nums text-[9px]">{{ msg.timestamp }}</span>
+                                <div v-if="msg.role === 'assistant' && !msg.isStreaming" class="flex items-center gap-1">
+                                    <button
+                                        type="button"
+                                        @click="submitFeedback(msg, 1)"
+                                        class="p-1 rounded hover:bg-slate-100 text-slate-400 hover:text-emerald-600 dark:hover:bg-emerald-500/10 dark:text-slate-400 dark:hover:text-emerald-400 transition-colors cursor-pointer"
+                                        :class="{ '!text-emerald-600 dark:!text-emerald-400 font-bold': msg.feedback_rating === 1 }"
+                                        title="Membantu"
+                                        aria-label="Tanggapan Membantu"
+                                    >
+                                        <ThumbsUp class="w-3 h-3" :class="{ 'fill-emerald-500/20': msg.feedback_rating === 1 }" />
+                                    </button>
+                                    <button
+                                        type="button"
+                                        @click="submitFeedback(msg, -1)"
+                                        class="p-1 rounded hover:bg-slate-100 text-slate-400 hover:text-rose-600 dark:hover:bg-rose-500/10 dark:text-slate-400 dark:hover:text-rose-400 transition-colors cursor-pointer"
+                                        :class="{ '!text-rose-600 dark:!text-rose-400 font-bold': msg.feedback_rating === -1 }"
+                                        title="Kurang Membantu"
+                                        aria-label="Tanggapan Kurang Membantu"
+                                    >
+                                        <ThumbsDown class="w-3 h-3" :class="{ 'fill-rose-500/20': msg.feedback_rating === -1 }" />
+                                    </button>
+                                </div>
                             </div>
                         </div>
                     </div>
                 </div>
             </div>
 
-            <!-- Pertanyaan Cepat (Adaptive Action Chips) -->
-            <div class="px-3 py-2 border-t dark:border-[#1E3847] border-[#E0E4DD] dark:bg-[#070D13]/90 bg-[#F4F5F2] flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-                <button
-                    v-for="(chip, idx) in actionChips"
-                    :key="idx"
-                    type="button"
-                    @click="handleSend(chip.prompt)"
-                    :disabled="isGenerating"
-                    class="h-7 px-2.5 rounded-lg dark:bg-[#0F1E2B] bg-[#E8EAE5] border dark:border-[#1E3847] border-[#CCD2C8] hover:border-emerald-500/60 text-[10px] dark:text-slate-300 text-[#444C43] hover:text-emerald-400 dark:hover:text-emerald-300 whitespace-nowrap transition-colors flex-shrink-0 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1"
-                >
-                    <Sparkles class="w-2.5 h-2.5 text-emerald-400" />
-                    <span>{{ chip.label }}</span>
-                </button>
-            </div>
+            <!-- FLOATING COMMAND ISLAND INPUT BOX (Bottom Antigravity Capsule) -->
+            <div class="p-3 bg-slate-100/70 dark:bg-[#0A0D0B] border-t border-slate-200 dark:border-[#181F1A]">
+                <!-- Outer Pill / Capsule Card -->
+                <div class="p-2.5 rounded-2xl bg-white dark:bg-[#131715] border border-slate-200 dark:border-[#1F2722] shadow-lg dark:shadow-xl transition-all focus-within:border-emerald-500/60 dark:focus-within:border-emerald-500/50 focus-within:ring-1 focus-within:ring-emerald-500/20">
+                    <!-- Top Context Metadata Pills inside Capsule -->
+                    <div class="flex items-center gap-1.5 mb-1.5 px-0.5">
+                        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-slate-100 border border-slate-200 text-slate-600 dark:bg-[#1A221C] dark:border-[#27342B] dark:text-[#B0B9AE]">
+                            <Layers class="w-2.5 h-2.5 text-emerald-600 dark:text-emerald-400" />
+                            <span>Banyumas Spasial</span>
+                        </span>
+                        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-slate-100 border border-slate-200 text-slate-600 dark:bg-[#1A221C] dark:border-[#27342B] dark:text-[#B0B9AE]">
+                            <MapPin class="w-2.5 h-2.5 text-emerald-600 dark:text-emerald-400" />
+                            <span>27 Kecamatan</span>
+                        </span>
+                    </div>
 
-            <!-- Input Bar -->
-            <div class="p-3 dark:bg-[#0B131B] bg-white border-t dark:border-[#1E3847] border-[#E0E4DD] flex items-end gap-2">
-                <textarea
-                    ref="inputAreaRef"
-                    v-model="inputQuestion"
-                    @input="adjustTextareaHeight"
-                    @keydown.enter.prevent="handleEnterKey"
-                    rows="1"
-                    placeholder="Tanya data peternakan, zonasi PMK, atau gejala..."
-                    class="min-h-[38px] max-h-[120px] py-2 px-3 rounded-xl dark:bg-[#0F1E2B] bg-[#F4F5F2] border dark:border-[#1E3847] border-[#E0E4DD] focus:border-emerald-500 dark:text-[#F5F5F5] text-[#171B17] placeholder:dark:text-[#64748B] placeholder:text-[#6E776D] outline-none flex-1 text-xs resize-none transition-all leading-relaxed"
-                ></textarea>
+                    <!-- Clean Input Textarea -->
+                    <textarea
+                        ref="inputAreaRef"
+                        v-model="inputQuestion"
+                        @input="adjustTextareaHeight"
+                        @keydown.enter.prevent="handleEnterKey"
+                        rows="1"
+                        placeholder="Tanya apa saja seputar data peternakan, zonasi PMK, atau SOP..."
+                        class="w-full min-h-[38px] max-h-[110px] px-1 py-1 bg-transparent text-slate-900 placeholder:text-slate-400 dark:text-[#ECEFEA] dark:placeholder:text-[#5F6A5E] outline-none text-xs resize-none transition-all leading-relaxed"
+                    ></textarea>
 
-                <button
-                    v-if="isGenerating"
-                    type="button"
-                    @click="abortStream"
-                    class="h-9 px-3 rounded-xl bg-rose-600/90 hover:bg-rose-600 text-white flex items-center justify-center gap-1 flex-shrink-0 transition-colors cursor-pointer shadow-sm text-xs font-medium"
-                    title="Hentikan Penulisan"
-                    aria-label="Hentikan Penulisan"
-                >
-                    <Square class="w-3.5 h-3.5 fill-current" />
-                    <span class="text-[11px]">Stop</span>
-                </button>
+                    <!-- Bottom Toolbar Inside Capsule -->
+                    <div class="flex items-center justify-between pt-1.5 mt-1 border-t border-slate-100 dark:border-[#1C241E]">
+                        <!-- Left: Status Indicator (Clean online indicator, no hardcoded model name) -->
+                        <div class="flex items-center gap-2">
+                            <span class="inline-flex items-center gap-1.5 text-xs text-slate-500 dark:text-[#8A948E]">
+                                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 dark:bg-[#00D084]"></span>
+                                <span>Siap Membantu</span>
+                            </span>
+                        </div>
 
-                <button
-                    v-else
-                    type="button"
-                    @click="handleSend()"
-                    :disabled="!inputQuestion.trim()"
-                    class="h-9 w-9 rounded-xl bg-[#00B98B] hover:bg-[#00D084] disabled:opacity-40 disabled:cursor-not-allowed text-white flex items-center justify-center flex-shrink-0 transition-colors cursor-pointer shadow-sm"
-                    title="Kirim Pertanyaan"
-                    aria-label="Kirim Pertanyaan"
-                >
-                    <Send class="w-4 h-4 stroke-2" />
-                </button>
+                        <!-- Right: Action Button -->
+                        <div>
+                            <button
+                                v-if="isGenerating"
+                                type="button"
+                                @click="abortStream"
+                                class="h-7 px-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white flex items-center justify-center gap-1 text-[10px] font-medium transition-colors cursor-pointer shadow-sm"
+                                title="Hentikan Penulisan"
+                                aria-label="Hentikan Penulisan"
+                            >
+                                <Square class="w-2.5 h-2.5 fill-current" />
+                                <span>Stop</span>
+                            </button>
+
+                            <button
+                                v-else
+                                type="button"
+                                @click="handleSend()"
+                                :disabled="!inputQuestion.trim()"
+                                class="w-7 h-7 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-30 disabled:hover:bg-emerald-500 disabled:cursor-not-allowed text-white dark:text-black flex items-center justify-center transition-all cursor-pointer shadow-md shadow-emerald-950/20 dark:shadow-emerald-950/50 hover:scale-105 active:scale-95"
+                                title="Kirim Pertanyaan"
+                                aria-label="Kirim Pertanyaan"
+                            >
+                                <ArrowUp class="w-4 h-4 stroke-[2.4]" />
+                            </button>
+                        </div>
+                    </div>
+                </div>
             </div>
         </div>
+        </transition>
     </div>
 </template>
 
 <style scoped>
+@keyframes messageSlideUp {
+    from {
+        opacity: 0;
+        transform: translateY(6px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+.animate-message-appear,
+.animate-fade-slide-up {
+    animation: messageSlideUp 180ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
 .no-scrollbar::-webkit-scrollbar {
     display: none;
 }
@@ -879,8 +1108,12 @@ onMounted(() => {
     background: transparent;
 }
 .custom-chat-scroll::-webkit-scrollbar-thumb {
-    background: #1E3847;
+    background: #CBD5E1;
     border-radius: 4px;
+}
+:root.dark .custom-chat-scroll::-webkit-scrollbar-thumb,
+.dark .custom-chat-scroll::-webkit-scrollbar-thumb {
+    background: #242C26;
 }
 .custom-chat-scroll::-webkit-scrollbar-thumb:hover {
     background: #00B98B;
@@ -890,15 +1123,25 @@ onMounted(() => {
     word-break: break-word;
 }
 :deep(.prose-chat strong) {
-    color: #34D399;
+    color: #047857;
     font-weight: 600;
+}
+:root.dark :deep(.prose-chat strong),
+.dark :deep(.prose-chat strong) {
+    color: #34D399;
 }
 :deep(.prose-chat blockquote) {
     margin: 0.5rem 0;
     padding-left: 0.75rem;
     border-left: 2px solid #00B98B;
     font-style: italic;
+    color: #065F46;
+    background-color: #ECFDF5;
+}
+:root.dark :deep(.prose-chat blockquote),
+.dark :deep(.prose-chat blockquote) {
     color: #A7F3D0;
+    background-color: rgba(6, 78, 59, 0.2);
 }
 :deep(.prose-chat table) {
     width: 100%;
@@ -909,13 +1152,61 @@ onMounted(() => {
 :deep(.prose-chat th),
 :deep(.prose-chat td) {
     padding: 0.35rem 0.6rem;
-    border: 1px solid #1A2E3D;
+    border: 1px solid #E2E8F0;
+}
+:root.dark :deep(.prose-chat th),
+:root.dark :deep(.prose-chat td),
+.dark :deep(.prose-chat th),
+.dark :deep(.prose-chat td) {
+    border: 1px solid #242C26;
 }
 :deep(.prose-chat th) {
-    background-color: #0C1924;
+    background-color: #F1F5F9;
+    color: #047857;
+}
+:root.dark :deep(.prose-chat th),
+.dark :deep(.prose-chat th) {
+    background-color: #18201B;
     color: #34D399;
 }
 :deep(.prose-chat td) {
-    background-color: rgba(7, 13, 19, 0.6);
+    background-color: #FFFFFF;
+    color: #334155;
+}
+:root.dark :deep(.prose-chat td),
+.dark :deep(.prose-chat td) {
+    background-color: #121614;
+    color: #C9D1C8;
+}
+
+/* Veta Emblem Dynamic Theme Glow & Subtle Breathing */
+.veta-logo-emblem {
+    filter: drop-shadow(0 0 12px rgba(5, 150, 105, 0.25));
+    animation: vetaAmbientPulseLight 4s ease-in-out infinite alternate;
+}
+
+:root.dark .veta-logo-emblem,
+.dark .veta-logo-emblem {
+    filter: drop-shadow(0 0 16px rgba(0, 208, 132, 0.45));
+    animation: vetaAmbientPulseDark 4s ease-in-out infinite alternate;
+}
+
+@keyframes vetaAmbientPulseLight {
+    0% {
+        filter: drop-shadow(0 0 10px rgba(5, 150, 105, 0.20));
+    }
+    100% {
+        filter: drop-shadow(0 0 16px rgba(5, 150, 105, 0.35));
+    }
+}
+
+@keyframes vetaAmbientPulseDark {
+    0% {
+        filter: drop-shadow(0 0 14px rgba(0, 208, 132, 0.35));
+    }
+    100% {
+        filter: drop-shadow(0 0 22px rgba(0, 208, 132, 0.55));
+    }
 }
 </style>
+

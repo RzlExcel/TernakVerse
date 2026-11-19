@@ -2,7 +2,10 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\User;
+use App\Services\SystemGovernanceService;
 use Illuminate\Http\Request;
+use Inertia\Inertia;
 use Inertia\Middleware;
 
 class HandleInertiaRequests extends Middleware
@@ -36,6 +39,22 @@ class HandleInertiaRequests extends Middleware
     public function share(Request $request): array
     {
         $user = $request->user();
+
+        if (! $user && $request->hasSession() && $request->session()->has('authenticated_user_id')) {
+            try {
+                $userId = (int) $request->session()->get('authenticated_user_id');
+                if ($userId > 0) {
+                    $user = User::where('id', $userId)->where('aktif', true)->first();
+                }
+            } catch (\Throwable) {
+                $user = null;
+            }
+        }
+
+        if ($user && $user->aktif === false) {
+            $user = null;
+        }
+
         $userData = null;
 
         if ($user) {
@@ -51,33 +70,36 @@ class HandleInertiaRequests extends Middleware
                 'is_superadmin' => ($user->role === 'superadmin'),
                 'is_stakeholder' => $user->role === 'stakeholder',
             ];
-        } elseif ($request->hasSession() && $request->session()->has('authenticated_role')) {
-            $sessionRole = (string) $request->session()->get('authenticated_role');
-            $sessionUserId = (int) $request->session()->get('authenticated_user_id', $sessionRole === 'admin' ? 1 : 2);
-            $sessionName = (string) $request->session()->get('authenticated_name', $sessionRole === 'admin' ? 'Satrio Wibowo' : 'drh. Sulistyo');
-            $sessionEmail = (string) $request->session()->get('authenticated_email', $sessionRole === 'admin' ? 'admin.diskanak@banyumaskab.go.id' : 'drh.sulistyo@banyumaskab.go.id');
-
-            $userData = [
-                'id' => $sessionUserId,
-                'name' => $sessionName,
-                'nama' => $sessionName,
-                'email' => $sessionEmail,
-                'role' => $sessionRole,
-                'roles' => [$sessionRole],
-                'permissions' => [],
-                'is_admin' => in_array($sessionRole, ['superadmin', 'admin_dinas', 'admin'], true),
-                'is_superadmin' => ($sessionRole === 'superadmin'),
-                'is_stakeholder' => $sessionRole === 'stakeholder',
-            ];
         }
 
         return array_merge(parent::share($request), [
+            'csrf_token' => Inertia::always(fn () => csrf_token()),
             'name' => config('app.name', 'TERNAKVERSE WebGIS Banyumas'),
             'appName' => config('app.name', 'TERNAKVERSE WebGIS Banyumas'),
             'auth' => [
                 'user' => $userData,
             ],
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
+            'features' => fn () => app(SystemGovernanceService::class)->getAllFeatures(),
+            'emergency_banner' => fn () => [
+                'enabled' => (bool) app(SystemGovernanceService::class)->get('banner.enabled', false) || (bool) app(SystemGovernanceService::class)->isFeatureEnabled('maintenance_banner'),
+                'message' => (function () {
+                    $msg = (string) app(SystemGovernanceService::class)->get('banner.message', '');
+                    if (trim($msg) === '') {
+                        return 'Pemberitahuan: Sistem sedang dalam pemeliharaan berkala atau pemantauan operasional.';
+                    }
+
+                    return $msg;
+                })(),
+                'level' => (function () {
+                    $lvl = (string) app(SystemGovernanceService::class)->get('banner.level', '');
+                    if (trim($lvl) === '') {
+                        return app(SystemGovernanceService::class)->isFeatureEnabled('maintenance_banner') ? 'warning' : 'info';
+                    }
+
+                    return $lvl;
+                })(),
+            ],
             'flash' => [
                 'success' => fn () => $request->session()->get('success'),
                 'error' => fn () => $request->session()->get('error'),

@@ -166,9 +166,9 @@ function getSymbolRadius(val: number): number {
 <template>
     <div class="relative w-full h-[620px] lg:h-[720px] bg-[#090D16] border border-slate-800 rounded-2xl overflow-hidden select-none flex flex-col shadow-xl">
         <!-- HEADER DI ATAS PETA (Judul & Subjudul Bab 4.1 & 9) -->
-        <div class="p-4 sm:p-5 pb-2 z-10 bg-gradient-to-b from-[#090D16] via-[#090D16]/90 to-transparent flex items-start justify-between">
+        <div class="p-4 sm:p-5 pb-3 z-10 bg-[#090D16]/95 border-b border-slate-800/80 flex items-start justify-between">
             <div>
-                <h1 class="font-display font-extrabold text-2xl sm:text-3xl text-slate-50 tracking-tight">
+                <h1 class="font-display font-bold text-2xl sm:text-3xl text-slate-50 tracking-tight">
                     Peta Persebaran {{ selectedMetric.label }}
                 </h1>
                 <p class="text-xs sm:text-sm text-slate-400 mt-1">

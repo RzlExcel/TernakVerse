@@ -3,22 +3,25 @@
 namespace App\Http\Controllers\Internal;
 
 use App\Http\Controllers\Controller;
-use Illuminate\Http\Request;
-use Illuminate\Http\JsonResponse;
-use Illuminate\Support\Facades\DB;
-use Symfony\Component\HttpFoundation\Response;
-use App\Models\PopulasiTernak;
-use App\Models\ProduksiTernak;
-use App\Models\KasusPenyakit;
-use App\Models\FasilitasRph;
-use App\Models\ParameterZonasi;
-use App\Models\AuditLog;
+use App\Http\Requests\Internal\FasilitasRphRequest;
+use App\Http\Requests\Internal\KasusPenyakitRequest;
 use App\Http\Requests\Internal\PopulasiTernakRequest;
 use App\Http\Requests\Internal\ProduksiTernakRequest;
-use App\Http\Requests\Internal\KasusPenyakitRequest;
-use App\Http\Requests\Internal\FasilitasRphRequest;
-use App\Services\ZoningEngineService;
+use App\Models\AuditLog;
+use App\Models\FasilitasRph;
+use App\Models\KasusPenyakit;
+use App\Models\ParameterZonasi;
+use App\Models\PopulasiTernak;
+use App\Models\ProduksiTernak;
 use App\Services\IsoMetadataGeneratorService;
+use App\Services\ZoningEngineService;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpFoundation\Response;
 
 class AdminDataController extends Controller
 {
@@ -65,6 +68,7 @@ class AdminDataController extends Controller
     public function showPopulasi(int $id): JsonResponse
     {
         $record = PopulasiTernak::with(['desa.kecamatan', 'komoditas'])->findOrFail($id);
+
         return response()->json(['status' => 'success', 'data' => $record]);
     }
 
@@ -138,6 +142,7 @@ class AdminDataController extends Controller
     public function showProduksi(int $id): JsonResponse
     {
         $record = ProduksiTernak::with(['desa.kecamatan', 'komoditas', 'kategoriProduksi'])->findOrFail($id);
+
         return response()->json(['status' => 'success', 'data' => $record]);
     }
 
@@ -210,6 +215,7 @@ class AdminDataController extends Controller
     public function showKasus(int $id): JsonResponse
     {
         $record = KasusPenyakit::with(['desa.kecamatan', 'penyakit', 'komoditas'])->findOrFail($id);
+
         return response()->json(['status' => 'success', 'data' => $record]);
     }
 
@@ -259,64 +265,129 @@ class AdminDataController extends Controller
     public function indexRph(): JsonResponse
     {
         $rphs = FasilitasRph::with('kecamatan')->withGeoJson('geom_titik')->get();
+
         return response()->json(['status' => 'success', 'data' => $rphs]);
     }
 
     public function storeRph(FasilitasRphRequest $request): JsonResponse
     {
-        $val = $request->validated();
+        try {
+            $val = $request->validated();
+            $lng = (float) $val['longitude'];
+            $lat = (float) $val['latitude'];
 
-        $rph = new FasilitasRph();
-        $rph->kecamatan_id = $val['kecamatan_id'];
-        $rph->nama_rph = $val['nama_rph'];
-        $rph->alamat_lengkap = $val['alamat_lengkap'];
-        $rph->jenis_pengelola = $val['jenis_pengelola'];
-        $rph->jenis_hewan_potong = $val['jenis_hewan_potong'];
-        $rph->kapasitas_potong_ekor_hari = $val['kapasitas_potong_ekor_hari'];
-        $rph->status_operasional = $val['status_operasional'];
-        $rph->nomor_kontak = $val['nomor_kontak'] ?? null;
-        $rph->geom_titik = DB::raw("ST_SetSRID(ST_MakePoint({$val['longitude']}, {$val['latitude']}), 4326)");
-        $rph->save();
+            $rph = new FasilitasRph;
+            $rph->kecamatan_id = $val['kecamatan_id'];
+            $rph->nama_rph = $val['nama_rph'];
+            $rph->alamat_lengkap = $val['alamat_lengkap'];
+            $rph->jenis_pengelola = $val['jenis_pengelola'];
+            $rph->jenis_hewan_potong = $val['jenis_hewan_potong'];
+            $rph->kapasitas_potong_ekor_hari = $val['kapasitas_potong_ekor_hari'];
+            $rph->status_operasional = $val['status_operasional'];
+            $rph->nomor_kontak = $val['nomor_kontak'] ?? null;
 
-        AuditLog::catat('CREATE', 'fasilitas_rph', $rph->id, null, $val);
+            if (DB::getDriverName() === 'pgsql') {
+                $rph->geom_titik = [
+                    'type' => 'Point',
+                    'coordinates' => [$lng, $lat],
+                ];
+                $rph->save();
+                DB::statement(
+                    'UPDATE fasilitas_rph SET geom_titik = ST_SetSRID(ST_MakePoint(?, ?), 4326) WHERE id = ?',
+                    [$lng, $lat, $rph->id]
+                );
+            } else {
+                $rph->geom_titik = [
+                    'type' => 'Point',
+                    'coordinates' => [$lng, $lat],
+                ];
+                $rph->save();
+            }
 
-        return response()->json([
-            'status' => 'success',
-            'message' => 'Fasilitas RPH baru berhasil ditambahkan.',
-            'data' => $rph->load('kecamatan'),
-        ], Response::HTTP_CREATED);
+            AuditLog::catat('CREATE', 'fasilitas_rph', $rph->id, null, $val);
+
+            return response()->json([
+                'status' => 'success',
+                'message' => 'Fasilitas RPH baru berhasil ditambahkan.',
+                'data' => $rph->load('kecamatan'),
+            ], Response::HTTP_CREATED);
+        } catch (ValidationException $e) {
+            throw $e;
+        } catch (\Throwable $e) {
+            Log::error('Gagal menambahkan fasilitas RPH: '.$e->getMessage(), [
+                'exception' => $e,
+            ]);
+
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Terjadi kesalahan sistem saat menyimpan data fasilitas RPH.',
+            ], Response::HTTP_INTERNAL_SERVER_ERROR);
+        }
     }
 
     public function showRph(int $id): JsonResponse
     {
         $rph = FasilitasRph::with('kecamatan')->withGeoJson('geom_titik')->findOrFail($id);
+
         return response()->json(['status' => 'success', 'data' => $rph]);
     }
 
     public function updateRph(FasilitasRphRequest $request, int $id): JsonResponse
     {
-        $rph = FasilitasRph::findOrFail($id);
-        $old = $rph->toArray();
-        $val = $request->validated();
+        try {
+            $rph = FasilitasRph::findOrFail($id);
+            $old = $rph->toArray();
+            $val = $request->validated();
+            $lng = (float) $val['longitude'];
+            $lat = (float) $val['latitude'];
 
-        $rph->kecamatan_id = $val['kecamatan_id'];
-        $rph->nama_rph = $val['nama_rph'];
-        $rph->alamat_lengkap = $val['alamat_lengkap'];
-        $rph->jenis_pengelola = $val['jenis_pengelola'];
-        $rph->jenis_hewan_potong = $val['jenis_hewan_potong'];
-        $rph->kapasitas_potong_ekor_hari = $val['kapasitas_potong_ekor_hari'];
-        $rph->status_operasional = $val['status_operasional'];
-        $rph->nomor_kontak = $val['nomor_kontak'] ?? null;
-        $rph->geom_titik = DB::raw("ST_SetSRID(ST_MakePoint({$val['longitude']}, {$val['latitude']}), 4326)");
-        $rph->save();
+            $rph->kecamatan_id = $val['kecamatan_id'];
+            $rph->nama_rph = $val['nama_rph'];
+            $rph->alamat_lengkap = $val['alamat_lengkap'];
+            $rph->jenis_pengelola = $val['jenis_pengelola'];
+            $rph->jenis_hewan_potong = $val['jenis_hewan_potong'];
+            $rph->kapasitas_potong_ekor_hari = $val['kapasitas_potong_ekor_hari'];
+            $rph->status_operasional = $val['status_operasional'];
+            $rph->nomor_kontak = $val['nomor_kontak'] ?? null;
 
-        AuditLog::catat('UPDATE', 'fasilitas_rph', $rph->id, $old, $val);
+            if (DB::getDriverName() === 'pgsql') {
+                $rph->geom_titik = [
+                    'type' => 'Point',
+                    'coordinates' => [$lng, $lat],
+                ];
+                $rph->save();
+                DB::statement(
+                    'UPDATE fasilitas_rph SET geom_titik = ST_SetSRID(ST_MakePoint(?, ?), 4326) WHERE id = ?',
+                    [$lng, $lat, $rph->id]
+                );
+            } else {
+                $rph->geom_titik = [
+                    'type' => 'Point',
+                    'coordinates' => [$lng, $lat],
+                ];
+                $rph->save();
+            }
 
-        return response()->json([
-            'status' => 'success',
-            'message' => 'Data fasilitas RPH berhasil diperbarui.',
-            'data' => $rph->fresh('kecamatan'),
-        ]);
+            AuditLog::catat('UPDATE', 'fasilitas_rph', $rph->id, $old, $val);
+
+            return response()->json([
+                'status' => 'success',
+                'message' => 'Data fasilitas RPH berhasil diperbarui.',
+                'data' => $rph->fresh('kecamatan'),
+            ]);
+        } catch (ValidationException|ModelNotFoundException $e) {
+            throw $e;
+        } catch (\Throwable $e) {
+            Log::error('Gagal memperbarui fasilitas RPH: '.$e->getMessage(), [
+                'id' => $id,
+                'exception' => $e,
+            ]);
+
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Terjadi kesalahan sistem saat memperbarui data fasilitas RPH.',
+            ], Response::HTTP_INTERNAL_SERVER_ERROR);
+        }
     }
 
     public function destroyRph(int $id): JsonResponse
@@ -340,6 +411,7 @@ class AdminDataController extends Controller
     public function getParameters(): JsonResponse
     {
         $params = ParameterZonasi::with('penyakit')->get();
+
         return response()->json(['status' => 'success', 'data' => $params]);
     }
 
@@ -371,13 +443,13 @@ class AdminDataController extends Controller
                     'id' => $paramId,
                     'ambang_kuning_maks' => $kuning,
                     'jendela_hari_aktif' => $val['jendela_hari_aktif'] ?? 30,
-                ]
+                ],
             ];
         }
 
         foreach ($items as $item) {
             $updateData = ['ambang_kuning_maks' => $item['ambang_kuning_maks']];
-            if (!empty($item['jendela_hari_aktif'])) {
+            if (! empty($item['jendela_hari_aktif'])) {
                 $updateData['jendela_hari_aktif'] = $item['jendela_hari_aktif'];
             }
             ParameterZonasi::where('id', $item['id'])->update($updateData);
@@ -401,59 +473,113 @@ class AdminDataController extends Controller
 
     public function eksporKugi(): JsonResponse
     {
-        $rows = DB::table('v_kugi_administrasi_ar_peternakan')
-            ->select(
-                'objectid', 'wadmkc', 'kdcpum',
-                'pop_sapipotong', 'pop_sapiperah', 'pop_kambing', 'pop_domba',
-                'pop_ayampotong', 'pop_ayamtelur', 'pop_total',
-                'fcode', 'metadata', 'shape', 'srs_id', 'remark',
-                DB::raw('ST_AsGeoJSON(geom) as geojson')
-            )
-            ->get();
+        try {
+            if (DB::getDriverName() === 'pgsql') {
+                $rows = DB::table('v_kugi_administrasi_ar_peternakan')
+                    ->select(
+                        'objectid', 'wadmkc', 'kdcpum',
+                        'pop_sapipotong', 'pop_sapiperah', 'pop_kambing', 'pop_domba',
+                        'pop_ayampotong', 'pop_ayamtelur', 'pop_total',
+                        'fcode', 'metadata', 'shape', 'srs_id', 'remark',
+                        DB::raw('ST_AsGeoJSON(geom) as geojson')
+                    )
+                    ->get();
+            } else {
+                $rows = DB::table('v_kugi_administrasi_ar_peternakan')
+                    ->select(
+                        'objectid', 'wadmkc', 'kdcpum',
+                        'pop_sapipotong', 'pop_sapiperah', 'pop_kambing', 'pop_domba',
+                        'pop_ayampotong', 'pop_ayamtelur', 'pop_total',
+                        'fcode', 'metadata', 'shape', 'srs_id', 'remark',
+                        'geom as geojson'
+                    )
+                    ->get();
+            }
 
-        $features = $rows->map(function ($r) {
-            return [
-                'type' => 'Feature',
-                'id' => $r->objectid,
-                'geometry' => json_decode($r->geojson, true),
-                'properties' => [
-                    'OBJECTID' => $r->objectid,
-                    'WADMKC' => $r->wadmkc,
-                    'KDCPUM' => $r->kdcpum,
-                    'POP_SAPIPOTONG' => (int) $r->pop_sapipotong,
-                    'POP_SAPIPERAH' => (int) $r->pop_sapiperah,
-                    'POP_KAMBING' => (int) $r->pop_kambing,
-                    'POP_DOMBA' => (int) $r->pop_domba,
-                    'POP_AYAMPOTONG' => (int) $r->pop_ayampotong,
-                    'POP_AYAMTELUR' => (int) $r->pop_ayamtelur,
-                    'POP_TOTAL' => (int) $r->pop_total,
-                    'FCODE' => $r->fcode,
-                    'METADATA' => $r->metadata,
-                    'SRS_ID' => $r->srs_id,
-                    'REMARK' => $r->remark,
+            $features = $rows->map(function ($r) {
+                return [
+                    'type' => 'Feature',
+                    'id' => $r->objectid,
+                    'geometry' => is_string($r->geojson) ? json_decode($r->geojson, true) : $r->geojson,
+                    'properties' => [
+                        'OBJECTID' => $r->objectid,
+                        'WADMKC' => $r->wadmkc,
+                        'KDCPUM' => $r->kdcpum,
+                        'POP_SAPIPOTONG' => (int) $r->pop_sapipotong,
+                        'POP_SAPIPERAH' => (int) $r->pop_sapiperah,
+                        'POP_KAMBING' => (int) $r->pop_kambing,
+                        'POP_DOMBA' => (int) $r->pop_domba,
+                        'POP_AYAMPOTONG' => (int) $r->pop_ayampotong,
+                        'POP_AYAMTELUR' => (int) $r->pop_ayamtelur,
+                        'POP_TOTAL' => (int) $r->pop_total,
+                        'FCODE' => $r->fcode,
+                        'METADATA' => $r->metadata,
+                        'SRS_ID' => $r->srs_id,
+                        'REMARK' => $r->remark,
+                    ],
+                ];
+            });
+
+            return response()->json([
+                'type' => 'FeatureCollection',
+                'name' => 'ADMINISTRASI_AR_PETERNAKAN_BMS_2026',
+                'crs' => [
+                    'type' => 'name',
+                    'properties' => ['name' => 'urn:ogc:def:crs:OGC:1.3:CRS84'],
                 ],
-            ];
-        });
+                'features' => $features,
+            ]);
+        } catch (\Throwable $e) {
+            Log::error('Gagal mengekspor data KUGI: '.$e->getMessage(), [
+                'exception' => $e,
+            ]);
 
-        return response()->json([
-            'type' => 'FeatureCollection',
-            'name' => 'ADMINISTRASI_AR_PETERNAKAN_BMS_2026',
-            'crs' => [
-                'type' => 'name',
-                'properties' => ['name' => 'urn:ogc:def:crs:OGC:1.3:CRS84'],
-            ],
-            'features' => $features,
-        ]);
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Terjadi kesalahan sistem saat mengekspor data geospasial KUGI.',
+            ], Response::HTTP_INTERNAL_SERVER_ERROR);
+        }
     }
 
-    public function eksporIsoXml(Request $request, IsoMetadataGeneratorService $iso): Response
+    public function eksporIsoXml(Request $request, IsoMetadataGeneratorService $iso): Response|JsonResponse
     {
-        $type = $request->query('tipe', 'PETERNAKAN');
-        $xml = $iso->generateIso19115Xml($type);
+        try {
+            $rawType = (string) $request->query('tipe', 'PETERNAKAN');
+            $normalizedType = strtolower(trim($rawType));
 
-        return response($xml, 200, [
-            'Content-Type' => 'application/xml; charset=utf-8',
-            'Content-Disposition' => 'attachment; filename="ISO-19115-' . $type . '-BANYUMAS.xml"',
-        ]);
+            $allowedTypes = [
+                'peternakan' => 'PETERNAKAN',
+                'penyakit' => 'PENYAKIT',
+                'fasilitas' => 'FASILITAS',
+                'populasi' => 'POPULASI',
+                'kasus' => 'KASUS',
+                'komoditas' => 'KOMODITAS',
+            ];
+
+            if (! array_key_exists($normalizedType, $allowedTypes)) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => "Tipe metadata ISO XML '{$rawType}' tidak valid. Tipe yang diizinkan: ".implode(', ', array_keys($allowedTypes)).'.',
+                ], Response::HTTP_UNPROCESSABLE_ENTITY);
+            }
+
+            $type = $allowedTypes[$normalizedType];
+            $xml = $iso->generateIso19115Xml($type);
+            $safeFilenameType = preg_replace('/[^A-Za-z0-9_-]/', '', $type);
+
+            return response($xml, 200, [
+                'Content-Type' => 'application/xml; charset=utf-8',
+                'Content-Disposition' => 'attachment; filename="ISO-19115-'.$safeFilenameType.'-BANYUMAS.xml"',
+            ]);
+        } catch (\Throwable $e) {
+            Log::error('Gagal mengekspor metadata ISO XML: '.$e->getMessage(), [
+                'exception' => $e,
+            ]);
+
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Terjadi kesalahan sistem saat mengekspor metadata ISO 19115 XML.',
+            ], Response::HTTP_INTERNAL_SERVER_ERROR);
+        }
     }
 }

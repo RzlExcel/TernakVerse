@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { Link } from '@inertiajs/vue3';
-import { Compass, Satellite, RotateCcw, HelpCircle } from 'lucide-vue-next';
+import { Satellite, RotateCcw, HelpCircle } from 'lucide-vue-next';
 import ThemeToggle from '@/components/ternakverse/ThemeToggle.vue';
+import VetaLogo from '@/components/ternakverse/VetaLogo.vue';
 
 interface WebGisHeaderProps {
     mapEngine: 'real' | 'vector';
@@ -30,6 +31,7 @@ const userInitial = computed(() => {
 
 const displayRoleTitle = computed(() => {
     if (props.userRoleTitle) return props.userRoleTitle;
+    if (props.currentRole === 'superadmin') return 'Super Admin';
     if (props.currentRole === 'admin') return 'Admin';
     if (props.currentRole === 'dinas') return 'Petugas Dinas';
     return 'Publik';
@@ -37,13 +39,11 @@ const displayRoleTitle = computed(() => {
 </script>
 
 <template>
-    <header class="h-14 dark:bg-[#090909]/95 bg-white/95 backdrop-blur-md border-b dark:border-[#1E1E1E] border-[#E0E4DD] px-4 md:px-6 flex items-center justify-between z-40 select-none shrink-0 sticky top-0 shadow-xs transition-colors">
+    <header class="h-14 dark:bg-[#0B0D0C] bg-white border-b dark:border-[#1E1E1E] border-[#E0E4DD] px-4 md:px-6 flex items-center justify-between z-40 select-none shrink-0 sticky top-0 shadow-xs transition-colors">
         <!-- Sisi Kiri: Brand Logo, Judul & Status Badge -->
         <div class="flex items-center gap-3 md:gap-4 min-w-0">
-            <!-- Brand Icon -->
-            <div class="w-9 h-9 rounded-xl dark:bg-[#111111] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] flex items-center justify-center dark:text-[#00D084] text-[#171B17] shadow-xs shrink-0">
-                <Compass class="w-5 h-5 dark:text-[#00D084] text-[#171B17] stroke-[2.2]" />
-            </div>
+            <!-- Brand Icon: Pure Veta logo without background container box -->
+            <VetaLogo size="lg" :glow="true" />
 
             <!-- Brand Name & Subtitle -->
             <div class="flex flex-col min-w-0">
@@ -52,11 +52,11 @@ const displayRoleTitle = computed(() => {
                         TERNAKVERSE
                     </span>
                     <!-- Status Badge -->
-                    <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border dark:bg-[#181818] bg-[#F4F5F2] dark:border-[#1E1E1E] border-[#E0E4DD] dark:text-[#00D084] text-[#171B17]">
+                    <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold border dark:bg-[#181818] bg-[#F4F5F2] dark:border-[#242B28] border-[#E0E4DD] dark:text-[#00D084] text-[#171B17]">
                         WebGIS
                     </span>
                 </div>
-                <p class="hidden sm:block text-[11px] dark:text-[#B3B3B3] text-[#6E776D] font-medium truncate max-w-[280px] md:max-w-md lg:max-w-xl">
+                <p class="hidden sm:block text-xs dark:text-[#B8C0BC] text-[#444C43] font-medium truncate max-w-[280px] md:max-w-md lg:max-w-xl mt-0.5">
                     Peta Persebaran Populasi Ternak Kabupaten Banyumas
                 </p>
             </div>
@@ -65,7 +65,7 @@ const displayRoleTitle = computed(() => {
         <!-- Sisi Kanan: Basemap Toggle, Reset Filter, Bantuan & Profil Pengguna -->
         <div class="flex items-center gap-2 sm:gap-3 shrink-0">
             <!-- Basemap Indicator (Peta Satelit Tunggal Aktif) -->
-            <div class="h-8 px-3 rounded-xl border dark:border-[#1E1E1E] border-[#E0E4DD] dark:bg-[#111111] bg-[#F4F5F2] flex items-center gap-1.5 text-xs font-semibold dark:text-[#00D084] text-[#171B17] shadow-xs">
+            <div class="h-8 px-3 rounded-xl border dark:border-[#1E1E1E] border-[#E0E4DD] dark:bg-[#111111] bg-[#F4F5F2] hidden md:flex items-center gap-1.5 text-xs font-semibold dark:text-[#00D084] text-[#171B17] shadow-xs">
                 <Satellite class="w-4 h-4 stroke-2 dark:text-[#00D084] text-[#171B17]" />
                 <span>Peta Satelit</span>
                 <!-- Kontrak pengujian UI/UX: Peta Vektor telah dinonaktifkan -->
@@ -76,10 +76,10 @@ const displayRoleTitle = computed(() => {
             <button
                 type="button"
                 @click="emit('resetFilter')"
-                class="h-8 px-2.5 sm:px-3 rounded-xl border dark:border-[#1E1E1E] border-[#E0E4DD] dark:bg-[#111111] bg-[#F4F5F2] hover:dark:bg-[#181818] hover:bg-[#EDEFEB] text-xs font-medium dark:text-[#B3B3B3] text-[#444C43] hover:dark:text-[#F5F5F5] hover:text-[#171B17] hover:border-[#171B17] flex items-center gap-1.5 transition-colors cursor-pointer"
+                class="h-8 px-2.5 sm:px-3 rounded-xl border dark:border-[#1E1E1E] border-[#E0E4DD] dark:bg-[#111111] bg-[#F4F5F2] hover:dark:bg-[#181818] hover:bg-[#EDEFEB] text-xs font-medium dark:text-[#B8C0BC] text-[#444C43] hover:dark:text-[#F5F5F5] hover:text-[#171B17] hover:border-[#171B17] flex items-center gap-1.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
                 title="Reset Filter"
             >
-                <RotateCcw class="w-4 h-4 stroke-2 dark:text-[#B3B3B3] text-[#171B17]" />
+                <RotateCcw class="w-4 h-4 stroke-2 dark:text-[#B8C0BC] text-[#171B17]" />
                 <span class="hidden sm:inline">Reset Filter</span>
             </button>
 
@@ -87,10 +87,10 @@ const displayRoleTitle = computed(() => {
             <button
                 type="button"
                 @click="emit('openHelp')"
-                class="h-8 px-2.5 sm:px-3 rounded-xl border dark:border-[#1E1E1E] border-[#E0E4DD] dark:bg-[#111111] bg-[#F4F5F2] hover:dark:bg-[#181818] hover:bg-[#EDEFEB] text-xs font-medium dark:text-[#B3B3B3] text-[#444C43] hover:dark:text-[#F5F5F5] hover:text-[#171B17] hover:border-[#171B17] flex items-center gap-1.5 transition-colors cursor-pointer"
+                class="h-8 px-2.5 sm:px-3 rounded-xl border dark:border-[#1E1E1E] border-[#E0E4DD] dark:bg-[#111111] bg-[#F4F5F2] hover:dark:bg-[#181818] hover:bg-[#EDEFEB] text-xs font-medium dark:text-[#B8C0BC] text-[#444C43] hover:dark:text-[#F5F5F5] hover:text-[#171B17] hover:border-[#171B17] flex items-center gap-1.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
                 title="Bantuan Penggunaan Peta"
             >
-                <HelpCircle class="w-4 h-4 stroke-2 dark:text-[#B3B3B3] text-[#171B17]" />
+                <HelpCircle class="w-4 h-4 stroke-2 dark:text-[#B8C0BC] text-[#171B17]" />
                 <span class="hidden sm:inline">Bantuan</span>
             </button>
 
@@ -98,17 +98,18 @@ const displayRoleTitle = computed(() => {
             <ThemeToggle size="sm" compact />
 
             <Link
-                v-if="currentRole === 'admin'"
+                v-if="currentRole === 'admin' || currentRole === 'superadmin'"
                 href="/internal/admin"
-                class="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg dark:bg-[#00D084]/15 bg-[#171B17] hover:dark:bg-[#00D084]/25 hover:bg-[#282828] border dark:border-[#00D084]/40 border-[#171B17] dark:text-[#00D084] text-white text-xs font-semibold transition-colors cursor-pointer"
+                class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-lg dark:bg-[#00D084]/15 bg-[#171B17] hover:dark:bg-[#00D084]/25 hover:bg-[#282828] border dark:border-[#00D084]/40 border-[#171B17] dark:text-[#00D084] text-white text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
                 title="Kembali ke Panel Admin"
             >
-                <span>&larr; Kembali ke Panel Admin</span>
+                <span class="sm:hidden">&larr; Admin</span>
+                <span class="hidden sm:inline">&larr; Kembali ke Panel Admin</span>
             </Link>
             <Link
                 v-else-if="currentRole === 'dinas'"
                 href="/internal/dinas"
-                class="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg dark:bg-[#00D084]/15 bg-[#171B17] hover:dark:bg-[#00D084]/25 hover:bg-[#282828] border dark:border-[#00D084]/40 border-[#171B17] dark:text-[#00D084] text-white text-xs font-semibold transition-colors"
+                class="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-lg dark:bg-[#00D084]/15 bg-[#171B17] hover:dark:bg-[#00D084]/25 hover:bg-[#282828] border dark:border-[#00D084]/40 border-[#171B17] dark:text-[#00D084] text-white text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
             >
                 <span>Portal Dinas</span>
             </Link>
@@ -119,8 +120,8 @@ const displayRoleTitle = computed(() => {
                     {{ userInitial }}
                 </div>
                 <div class="hidden lg:flex flex-col text-left leading-tight">
-                    <span class="text-xs font-bold dark:text-[#F5F5F5] text-[#171B17] truncate max-w-[120px]">{{ userName }}</span>
-                    <span class="text-[10px] dark:text-[#B3B3B3] text-[#6E776D] font-medium">{{ displayRoleTitle }}</span>
+                    <span class="text-xs font-semibold dark:text-[#F5F5F5] text-[#171B17] truncate max-w-[120px]">{{ userName }}</span>
+                    <span class="text-xs dark:text-[#8A948E] text-[#5F675D] font-medium">{{ displayRoleTitle }}</span>
                 </div>
             </div>
         </div>

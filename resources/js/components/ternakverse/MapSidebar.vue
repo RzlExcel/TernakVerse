@@ -310,13 +310,13 @@ function selectMetric(metric: MetricDefinition) {
 <template>
     <aside class="w-full max-w-full shrink-0 flex flex-col gap-3 overflow-x-hidden select-none box-border">
         <!-- KARTU A: DATA PETA -->
-        <section class="w-full max-w-full box-border dark:bg-[#111111] bg-[#FFFFFF] rounded-2xl p-4 border dark:border-[#1E1E1E] border-[#E0E4DD] shadow-sm flex flex-col gap-3">
+        <section class="w-full max-w-full box-border dark:bg-[#111111] bg-[#FFFFFF] rounded-xl p-4 border dark:border-[#1E1E1E] border-[#E0E4DD] shadow-tv-sm flex flex-col gap-3">
             <div class="flex items-center justify-between">
-                <h3 class="font-display font-bold text-sm dark:text-[#F5F5F5] text-[#171B17] flex items-center gap-2">
+                <h3 class="font-display font-semibold text-sm dark:text-[#F5F5F5] text-[#171B17] flex items-center gap-2">
                     Data Peta
                 </h3>
             </div>
-            <p class="text-[11px] dark:text-[#B3B3B3] text-[#6E776D] -mt-1">
+            <p class="text-xs dark:text-[#B8C0BC] text-[#5F675D] -mt-1">
                 Pilih komoditas dan atur tampilan data peta.
             </p>
 
@@ -327,13 +327,13 @@ function selectMetric(metric: MetricDefinition) {
                     :key="cat.id"
                     type="button"
                     @click="changeCategory(cat.id)"
-                    class="h-12 px-1 rounded-lg text-center flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer"
+                    class="h-12 px-1 rounded-lg text-center flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
                     :class="activeKategori === cat.id
-                        ? 'bg-[#171B17] text-white font-bold shadow-sm border border-[#171B17] dark:bg-[#181818] dark:text-[#00D084] dark:border-[#00D084]/40'
-                        : 'bg-white text-[#444C43] border border-[#E0E4DD] hover:bg-[#EDEFEB] hover:text-[#171B17] dark:bg-transparent dark:border-transparent dark:text-[#B3B3B3] dark:hover:text-[#F5F5F5] dark:hover:bg-[#181818]'"
+                        ? 'bg-[#171B17] text-white font-semibold shadow-sm border border-[#171B17] dark:bg-[#181818] dark:text-[#00D084] dark:border-[#00D084]/40'
+                        : 'bg-white text-[#444C43] border border-[#E0E4DD] hover:bg-[#EDEFEB] hover:text-[#171B17] dark:bg-transparent dark:border-transparent dark:text-[#B8C0BC] dark:hover:text-[#F5F5F5] dark:hover:bg-[#181818]'"
                 >
                     <component :is="cat.icon" class="w-4 h-4 shrink-0" />
-                    <span class="text-[11px] leading-none truncate">{{ cat.label }}</span>
+                    <span class="text-xs leading-none truncate">{{ cat.label }}</span>
                 </button>
             </div>
 
@@ -403,14 +403,14 @@ function selectMetric(metric: MetricDefinition) {
         </section>
 
         <!-- KARTU B: LAYER PETA -->
-        <section class="w-full max-w-full box-border dark:bg-[#111111] bg-[#FFFFFF] rounded-2xl p-4 border dark:border-[#1E1E1E] border-[#E0E4DD] shadow-sm flex flex-col gap-2.5">
+        <section class="w-full max-w-full box-border dark:bg-[#111111] bg-[#FFFFFF] rounded-xl p-4 border dark:border-[#1E1E1E] border-[#E0E4DD] shadow-tv-sm flex flex-col gap-2.5">
             <div class="flex items-center justify-between">
-                <h3 class="font-display font-bold text-sm dark:text-[#F5F5F5] text-[#171B17] flex items-center gap-2">
+                <h3 class="font-display font-semibold text-sm dark:text-[#F5F5F5] text-[#171B17] flex items-center gap-2">
                     <Layers class="w-4 h-4 dark:text-[#00D084] text-[#171B17]" />
                     Layer Peta
                 </h3>
             </div>
-            <p class="text-[11px] dark:text-[#B3B3B3] text-[#6E776D] -mt-1">
+            <p class="text-xs dark:text-[#B8C0BC] text-[#5F675D] -mt-1">
                 Aktifkan layer sesuai kebutuhan.
             </p>
 
@@ -418,11 +418,11 @@ function selectMetric(metric: MetricDefinition) {
                 <template v-for="layer in LAYER_DEFINITIONS" :key="layer.id">
                     <div
                         @click="toggleLayer(layer.id)"
-                        class="flex items-center justify-between p-2 rounded-xl dark:hover:bg-[#181818] hover:bg-[#F4F5F2] transition-colors cursor-pointer select-none border border-transparent dark:hover:border-[#1E1E1E] hover:border-[#E0E4DD]"
+                        class="flex items-center justify-between p-2 rounded-lg dark:hover:bg-[#181818] hover:bg-[#F4F5F2] transition-colors cursor-pointer select-none border border-transparent dark:hover:border-[#1E1E1E] hover:border-[#E0E4DD]"
                     >
                         <div class="flex flex-col text-left">
                             <span class="text-xs font-semibold dark:text-[#F5F5F5] text-[#171B17]">{{ layer.label }}</span>
-                            <span class="text-[10px] dark:text-[#B3B3B3] text-[#6E776D]">{{ layer.sublabel }}</span>
+                            <span class="text-xs dark:text-[#8A948E] text-[#5F675D]">{{ layer.sublabel }}</span>
                         </div>
                         <!-- Accessible Switch Button -->
                         <button
@@ -444,9 +444,9 @@ function selectMetric(metric: MetricDefinition) {
                     <div
                         v-if="layer.id === 'fasilitasPeternakan'"
                         v-show="internalLayers.fasilitasPeternakan"
-                        class="ml-3 pl-3 pr-2 py-2 mb-1 border-l-2 border-emerald-500/40 dark:border-[#00D084]/40 flex flex-col gap-1.5 bg-[#F9FAF8] dark:bg-[#141414] rounded-r-xl transition-all"
+                        class="ml-3 pl-3 pr-2 py-2 mb-1 border-l-2 border-emerald-500/40 dark:border-[#00D084]/40 flex flex-col gap-1.5 bg-[#F9FAF8] dark:bg-[#141414] rounded-r-xl transition-colors"
                     >
-                        <span class="text-[10px] font-semibold tracking-wider uppercase text-[#6E776D] dark:text-[#858585]">
+                        <span class="text-xs font-semibold tracking-wider uppercase text-[#5F675D] dark:text-[#8A948E]">
                             Sub-Kategori Fasilitas:
                         </span>
                         <div class="flex flex-col gap-1">
@@ -479,19 +479,19 @@ function selectMetric(metric: MetricDefinition) {
         </section>
 
         <!-- KARTU C: LEGENDA -->
-        <section class="w-full max-w-full box-border dark:bg-[#111111] bg-[#FFFFFF] rounded-2xl p-4 border dark:border-[#1E1E1E] border-[#E0E4DD] shadow-sm flex flex-col gap-2.5">
+        <section class="w-full max-w-full box-border dark:bg-[#111111] bg-[#FFFFFF] rounded-xl p-4 border dark:border-[#1E1E1E] border-[#E0E4DD] shadow-tv-sm flex flex-col gap-2.5">
             <div
                 class="flex items-center justify-between cursor-pointer select-none"
                 @click="isLegendaCollapsed = !isLegendaCollapsed"
             >
                 <div class="flex flex-col text-left">
                     <div class="flex items-center gap-2">
-                        <h3 class="font-display font-bold text-sm dark:text-[#F5F5F5] text-[#171B17]">Legenda</h3>
-                        <span class="text-[10px] font-semibold dark:text-[#00D084] text-[#171B17] px-2 py-0.5 rounded-full dark:bg-[#00D084]/15 dark:border-[#00D084]/30 bg-[#F4F5F2] border dark:border-[#00D084]/30 border-[#E0E4DD]">
+                        <h3 class="font-display font-semibold text-sm dark:text-[#F5F5F5] text-[#171B17]">Legenda</h3>
+                        <span class="text-xs font-semibold dark:text-[#00D084] text-[#171B17] px-2 py-0.5 rounded-md dark:bg-[#00D084]/15 dark:border-[#00D084]/30 bg-[#F4F5F2] border border-[#E0E4DD]">
                             {{ selectedMetric.kategori === 'Penyakit' ? 'Kasus & Zona' : '5 Kelas Kuantil' }}
                         </span>
                     </div>
-                    <p class="text-[11px] dark:text-[#B3B3B3] text-[#6E776D] mt-0.5">
+                    <p class="text-xs dark:text-[#B8C0BC] text-[#5F675D] mt-0.5">
                         {{ selectedMetric.kategori === 'Penyakit' ? 'Status risiko wilayah & sebaran kasus.' : `Klasifikasi kuantitatif ${selectedMetric.label.toLowerCase()} (${selectedMetric.satuan}).` }}
                     </p>
                 </div>
@@ -612,12 +612,12 @@ function selectMetric(metric: MetricDefinition) {
         </section>
 
         <!-- KARTU D: PERINGKAT KECAMATAN -->
-        <section class="w-full max-w-full box-border dark:bg-[#111111] bg-[#FFFFFF] rounded-2xl p-4 border dark:border-[#1E1E1E] border-[#E0E4DD] shadow-sm flex flex-col gap-3">
+        <section class="w-full max-w-full box-border dark:bg-[#111111] bg-[#FFFFFF] rounded-xl p-4 border dark:border-[#1E1E1E] border-[#E0E4DD] shadow-tv-sm flex flex-col gap-3">
             <div class="flex items-center justify-between">
                 <div class="flex items-center gap-2">
                     <Trophy class="w-4 h-4 dark:text-[#00D084] text-[#171B17]" />
-                    <h3 class="font-display font-bold text-sm dark:text-[#F5F5F5] text-[#171B17]">Peringkat Kecamatan</h3>
-                    <span class="text-[10px] font-semibold dark:text-[#00D084] text-[#171B17] dark:bg-[#00D084]/15 bg-[#F4F5F2] px-2 py-0.5 rounded-full border dark:border-[#00D084]/30 border-[#E0E4DD] font-mono tabular-nums">
+                    <h3 class="font-display font-semibold text-sm dark:text-[#F5F5F5] text-[#171B17]">Peringkat Kecamatan</h3>
+                    <span class="text-xs font-semibold dark:text-[#00D084] text-[#171B17] dark:bg-[#00D084]/15 bg-[#F4F5F2] px-2 py-0.5 rounded-md border dark:border-[#00D084]/30 border-[#E0E4DD] font-mono tabular-nums">
                         {{ isAllRankingsOpen ? 'Semua' : 'Top 5' }}
                     </span>
                 </div>
@@ -631,7 +631,7 @@ function selectMetric(metric: MetricDefinition) {
             </div>
 
             <!-- Kalimat Ringkasan Ramah -->
-            <p class="text-xs dark:text-[#B3B3B3] text-[#444C43] leading-relaxed dark:bg-[#181818] bg-[#F4F5F2] p-3 rounded-xl border dark:border-[#1E1E1E] border-[#E0E4DD] tabular-nums">
+            <p class="text-xs dark:text-[#B8C0BC] text-[#444C43] leading-relaxed dark:bg-[#181818] bg-[#F4F5F2] p-3 rounded-lg border dark:border-[#1E1E1E] border-[#E0E4DD] tabular-nums">
                 {{ summaryText }}
             </p>
 
@@ -641,7 +641,7 @@ function selectMetric(metric: MetricDefinition) {
                     v-for="(kec, idx) in displayedRankings"
                     :key="kec.id"
                     @click="emit('selectKecamatan', kec.id)"
-                    class="p-2.5 rounded-xl border flex flex-col gap-1.5 cursor-pointer transition-colors"
+                    class="p-2.5 rounded-lg border flex flex-col gap-1.5 cursor-pointer transition-colors"
                     :class="selectedKecamatanId === kec.id 
                         ? 'border-2 border-[#171B17] bg-white dark:bg-[#181818] dark:border-[#00D084] shadow-xs' 
                         : 'dark:bg-[#181818] bg-[#F4F5F2] dark:border-[#1E1E1E] border-[#E0E4DD] dark:hover:bg-[#1E1E1E] hover:bg-[#EFF2ED]'"
@@ -649,16 +649,16 @@ function selectMetric(metric: MetricDefinition) {
                     <div class="flex items-center justify-between">
                         <div class="flex items-center gap-2.5 min-w-0">
                             <span
-                                class="w-6 h-6 rounded-full text-[11px] font-bold font-mono tabular-nums flex items-center justify-center shrink-0"
+                                class="w-6 h-6 rounded-md text-xs font-bold font-mono tabular-nums flex items-center justify-center shrink-0"
                                 :class="idx === 0
                                     ? 'dark:bg-[#00D084] dark:text-[#062117] bg-[#171B17] text-white shadow-sm font-bold tabular-nums'
-                                    : 'dark:bg-[#1E1E1E] bg-[#E0E4DD] dark:text-[#B3B3B3] text-[#6E776D] border dark:border-[#282828] border-[#CCD2C8]'"
+                                    : 'dark:bg-[#1E1E1E] bg-[#E0E4DD] dark:text-[#B8C0BC] text-[#5F675D] border dark:border-[#282828] border-[#CCD2C8]'"
                             >
                                 {{ idx + 1 }}
                             </span>
                             <div class="flex flex-col text-left min-w-0">
-                                <span class="text-xs font-bold dark:text-[#F5F5F5] text-[#171B17] truncate leading-tight">{{ kec.nama }}</span>
-                                <span class="text-[10px] dark:text-[#B3B3B3] text-[#6E776D] font-mono tabular-nums leading-tight">{{ getDesaByKecamatan(kec.id).length }} Desa</span>
+                                <span class="text-xs font-semibold dark:text-[#F5F5F5] text-[#171B17] truncate leading-tight">{{ kec.nama }}</span>
+                                <span class="text-xs dark:text-[#8A948E] text-[#5F675D] font-mono tabular-nums leading-tight">{{ getDesaByKecamatan(kec.id).length }} Desa</span>
                             </div>
                         </div>
 
@@ -666,15 +666,15 @@ function selectMetric(metric: MetricDefinition) {
                             <span class="font-bold dark:text-[#00D084] text-[#171B17] font-mono text-xs tabular-nums">
                                 {{ formatAngka(Number(kec[selectedMetric.id as keyof KecamatanData])) }}
                             </span>
-                            <span class="text-[10px] dark:text-[#B3B3B3] text-[#6E776D] font-normal ml-1">{{ selectedMetric.satuan }}</span>
+                            <span class="text-xs dark:text-[#8A948E] text-[#5F675D] font-normal ml-1">{{ selectedMetric.satuan }}</span>
                         </div>
                     </div>
 
                     <!-- Relative Progress Bar -->
                     <div class="w-full h-1.5 dark:bg-[#090909] bg-[#E0E4DD] rounded-full overflow-hidden">
                         <div
-                            class="h-full rounded-full transition-all duration-300"
-                            :class="idx === 0 ? 'dark:bg-[#00D084] bg-[#171B17]' : 'dark:bg-[#252525] bg-[#CBD2C8]'"
+                            class="h-full rounded-full transition-[width] duration-300"
+                            :class="idx === 0 ? 'dark:bg-[#00D084] bg-[#171B17]' : 'dark:bg-[#2E3833] bg-[#CBD2C8]'"
                             :style="{ width: `${getProgressPercent(kec)}%` }"
                         />
                     </div>

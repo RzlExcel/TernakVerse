@@ -1,4 +1,6 @@
 import { ref } from 'vue';
+import { getCsrfToken, refreshCsrfToken } from '@/lib/csrf';
+export { getCsrfToken, refreshCsrfToken };
 
 // =============================================================================
 // TYPES & INTERFACES FOR ALL 6 GOVERNANCE DOMAINS
@@ -232,16 +234,6 @@ export interface SystemLogFilters {
     search?: string;
 }
 
-// Helper to extract CSRF token safely
-export function getCsrfToken(): string {
-    if (typeof document === 'undefined') return '';
-    const meta = document.querySelector('meta[name="csrf-token"]') as HTMLMetaElement | null;
-    if (meta?.content) return meta.content;
-    const cookieMatch = document.cookie.match(/XSRF-TOKEN=([^;]+)/);
-    if (cookieMatch && cookieMatch[1]) return decodeURIComponent(cookieMatch[1]);
-    return '';
-}
-
 // =============================================================================
 // MAIN COMPOSABLE: useAdminGovernance
 // =============================================================================
@@ -338,7 +330,7 @@ export function useAdminGovernance() {
         },
     });
 
-    // Internal fetch wrapper with CSRF injection and JSON validation
+    // Internal fetch wrapper with CSRF injection, credentials and JSON validation
     async function apiRequest<T>(
         url: string,
         method: 'GET' | 'POST' | 'PUT' | 'DELETE' = 'GET',
@@ -353,11 +345,13 @@ export function useAdminGovernance() {
         const csrf = getCsrfToken();
         if (csrf) {
             headers['X-CSRF-TOKEN'] = csrf;
+            headers['X-XSRF-TOKEN'] = csrf;
         }
 
         const options: RequestInit = {
             method,
             headers,
+            credentials: 'include',
         };
 
         if (payload !== undefined && method !== 'GET') {
@@ -365,7 +359,19 @@ export function useAdminGovernance() {
             options.body = JSON.stringify(payload);
         }
 
-        const res = await fetch(url, options);
+        let res = await fetch(url, options);
+
+        // If CSRF token expired or mismatched (HTTP 419), refresh token and retry once
+        if (res.status === 419 && typeof document !== 'undefined') {
+            const freshCsrf = await refreshCsrfToken();
+            if (freshCsrf) {
+                headers['X-CSRF-TOKEN'] = freshCsrf;
+                headers['X-XSRF-TOKEN'] = freshCsrf;
+                options.headers = headers;
+                res = await fetch(url, options);
+            }
+        }
+
         let resJson: Record<string, unknown> = {};
 
         try {
@@ -545,6 +551,9 @@ export function useAdminGovernance() {
 
             if (res.data) {
                 systemState.value.emergency_banner = res.data;
+                if (typeof window !== 'undefined') {
+                    window.dispatchEvent(new CustomEvent('governance:banner-updated', { detail: res.data }));
+                }
             }
             return res.message || 'Banner pengumuman darurat berhasil diperbarui.';
         } finally {
@@ -552,17 +561,91 @@ export function useAdminGovernance() {
         }
     }
 
-    async function updateFeatureFlags(features: Record<string, boolean>): Promise<string> {
+    async function updateFeatureFlags(
+        featuresOrKey: Record<string, boolean> | string,
+        singleEnabled?: boolean
+    ): Promise<string> {
         setActionLoading('update_features', true);
         try {
+            let payload: { features?: Record<string, boolean>; feature?: string; enabled?: boolean };
+            const maintenanceBannerSpecified =
+                typeof featuresOrKey === 'string'
+                    ? featuresOrKey === 'maintenance_banner'
+                    : Object.prototype.hasOwnProperty.call(featuresOrKey, 'maintenance_banner');
+
+            if (!systemState.value.features) {
+                systemState.value.features = {};
+            }
+
+            if (typeof featuresOrKey === 'string') {
+                const isEnabled = Boolean(singleEnabled);
+                systemState.value.features = {
+                    ...systemState.value.features,
+                    [featuresOrKey]: isEnabled,
+                };
+                payload = { feature: featuresOrKey, enabled: isEnabled };
+            } else {
+                systemState.value.features = {
+                    ...systemState.value.features,
+                    ...featuresOrKey,
+                };
+                payload = { features: featuresOrKey };
+            }
+
             const res = await apiRequest<{
                 status: string;
                 message?: string;
                 data: Record<string, boolean>;
-            }>('/admin/api/governance/features', 'PUT', { features });
+            }>('/admin/api/governance/features', 'PUT', payload);
 
-            if (res.data) {
-                systemState.value.features = res.data;
+            if (res.data && typeof res.data === 'object') {
+                systemState.value.features = {
+                    ...systemState.value.features,
+                    ...res.data,
+                };
+
+                if (maintenanceBannerSpecified && typeof res.data.maintenance_banner === 'boolean') {
+                    const isMaintenanceEnabled = res.data.maintenance_banner;
+                    const isEmergencyBroadcast =
+                        Boolean(systemState.value.emergency_banner.enabled) &&
+                        (systemState.value.emergency_banner.level === 'danger' ||
+                            systemState.value.emergency_banner.level === 'alert');
+
+                    // Do not overwrite an active emergency broadcast when unrelated feature flags or maintenance_banner is toggled off
+                    if (!isEmergencyBroadcast || isMaintenanceEnabled) {
+                        systemState.value.emergency_banner.enabled = isMaintenanceEnabled;
+                        if (typeof window !== 'undefined') {
+                            window.dispatchEvent(
+                                new CustomEvent('governance:banner-updated', {
+                                    detail: {
+                                        enabled: isMaintenanceEnabled,
+                                        message:
+                                            systemState.value.emergency_banner.message ||
+                                            'Pemberitahuan: Sistem sedang dalam pemeliharaan berkala atau pemantauan operasional.',
+                                        level: systemState.value.emergency_banner.level || 'warning',
+                                    },
+                                })
+                            );
+                        }
+                    }
+                }
+
+                if (typeof window !== 'undefined') {
+                    const featuresDetail: Record<string, unknown> = { ...res.data };
+                    if (!maintenanceBannerSpecified) {
+                        delete featuresDetail.maintenance_banner;
+                    }
+
+                    window.dispatchEvent(new CustomEvent('governance:features-updated', { detail: featuresDetail }));
+                    if (res.data.dark_mode_forced === true) {
+                        document.documentElement.classList.add('dark');
+                    } else if (res.data.dark_mode_forced === false) {
+                        const saved = localStorage.getItem('appearance') || 'system';
+                        if (saved === 'light') {
+                            document.documentElement.classList.remove('dark');
+                        }
+                    }
+                }
             }
             return res.message || 'Feature flags berhasil disimpan.';
         } finally {

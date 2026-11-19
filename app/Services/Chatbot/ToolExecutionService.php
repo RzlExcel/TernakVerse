@@ -25,7 +25,7 @@ class ToolExecutionService
     /**
      * Create a new ToolExecutionService instance and register tools.
      *
-     * @param array<int|string, ChatbotToolInterface> $tools
+     * @param  array<int|string, ChatbotToolInterface>  $tools
      */
     public function __construct(array $tools = [])
     {
@@ -80,7 +80,7 @@ class ToolExecutionService
      * Get definitions formatted for LLM Function Calling.
      * Supports 'openai' (standard function spec) and 'gemini' (declarations format).
      *
-     * @param string $format 'openai' | 'gemini'
+     * @param  string  $format  'openai' | 'gemini'
      * @return array<int, array<string, mixed>>
      */
     public function getToolsSchema(string $format = 'openai'): array
@@ -110,9 +110,7 @@ class ToolExecutionService
     /**
      * Safely execute a registered tool by name with arguments and RBAC PII protection.
      *
-     * @param string $name
-     * @param array<string, mixed> $arguments
-     * @param User|null $user
+     * @param  array<string, mixed>  $arguments
      * @return array<string, mixed>
      */
     public function executeTool(string $name, array $arguments, ?User $user = null): array
@@ -139,7 +137,7 @@ class ToolExecutionService
         if (! empty($missingFields)) {
             return [
                 'status' => 'error',
-                'message' => "Parameter wajib tidak lengkap untuk '{$name}': " . implode(', ', $missingFields),
+                'message' => "Parameter wajib tidak lengkap untuk '{$name}': ".implode(', ', $missingFields),
             ];
         }
 
@@ -148,7 +146,7 @@ class ToolExecutionService
 
             return $this->applyRbacAndMaskPii($rawResult, $user);
         } catch (\Throwable $e) {
-            Log::error("Chatbot tool execution failed for '{$name}': " . $e->getMessage(), [
+            Log::error("Chatbot tool execution failed for '{$name}': ".$e->getMessage(), [
                 'tool' => $name,
                 'arguments' => $arguments,
                 'user_id' => $user?->id,
@@ -157,7 +155,7 @@ class ToolExecutionService
 
             return [
                 'status' => 'error',
-                'message' => "Terjadi kesalahan internal saat mengeksekusi tool '{$name}': " . $e->getMessage(),
+                'message' => 'Terjadi kendala saat mengambil data dari alat sistem.',
             ];
         }
     }
@@ -165,8 +163,7 @@ class ToolExecutionService
     /**
      * Apply Role-Based Access Control (RBAC) and mask sensitive Personally Identifiable Information (PII).
      *
-     * @param array<string, mixed> $data
-     * @param User|null $user
+     * @param  array<string, mixed>  $data
      * @return array<string, mixed>
      */
     protected function applyRbacAndMaskPii(array $data, ?User $user): array

@@ -26,8 +26,8 @@ class IsoMetadataGeneratorService
         $pubDate = '2026-09-30';
 
         // Bounding Box Geospasial Kabupaten Banyumas
-        $west  = '108.8893';
-        $east  = '109.4464';
+        $west = '108.8893';
+        $east = '109.4464';
         $south = '-7.6658';
         $north = '-7.2463';
 

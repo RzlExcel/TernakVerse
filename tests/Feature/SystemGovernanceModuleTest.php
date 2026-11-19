@@ -12,6 +12,7 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 final class SystemGovernanceModuleTest extends TestCase
@@ -96,6 +97,10 @@ final class SystemGovernanceModuleTest extends TestCase
 
         // Ensure maintenance mode is off at start of each test
         app(SystemGovernanceService::class)->setMaintenance(false);
+        app(SystemGovernanceService::class)->set('banner.enabled', false);
+        app(SystemGovernanceService::class)->set('banner.message', '');
+        app(SystemGovernanceService::class)->set('banner.level', '');
+        app(SystemGovernanceService::class)->setFeature('maintenance_banner', false);
     }
 
     protected function tearDown(): void
@@ -109,6 +114,10 @@ final class SystemGovernanceModuleTest extends TestCase
 
         // Ensure maintenance mode is clean
         app(SystemGovernanceService::class)->setMaintenance(false);
+        app(SystemGovernanceService::class)->set('banner.enabled', false);
+        app(SystemGovernanceService::class)->set('banner.message', '');
+        app(SystemGovernanceService::class)->set('banner.level', '');
+        app(SystemGovernanceService::class)->setFeature('maintenance_banner', false);
 
         parent::tearDown();
     }
@@ -481,6 +490,77 @@ final class SystemGovernanceModuleTest extends TestCase
         $this->assertTrue((bool) $service->get('banner.enabled'));
         $this->assertSame('Waspada Wabah PMK di Banyumas Barat.', $service->get('banner.message'));
         $this->assertSame('alert', $service->get('banner.level'));
+    }
+
+    public function test_submodule2_handle_inertia_requests_shares_emergency_banner_when_configured(): void
+    {
+        $service = app(SystemGovernanceService::class);
+        $service->set('banner.enabled', true, 'boolean');
+        $service->set('banner.message', 'Peringatan Darurat: Pemadaman Listrik Terjadwal.', 'string');
+        $service->set('banner.level', 'danger', 'string');
+
+        $response = $this->get('/welcome');
+
+        $response->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Welcome', false)
+                ->where('emergency_banner.enabled', true)
+                ->where('emergency_banner.message', 'Peringatan Darurat: Pemadaman Listrik Terjadwal.')
+                ->where('emergency_banner.level', 'danger')
+            );
+    }
+
+    public function test_submodule2_handle_inertia_requests_shares_fallback_message_and_info_level(): void
+    {
+        $service = app(SystemGovernanceService::class);
+        $service->set('banner.enabled', true, 'boolean');
+        $service->set('banner.message', '', 'string');
+        $service->set('banner.level', '', 'string');
+        $service->setFeature('maintenance_banner', false);
+
+        $response = $this->get('/welcome');
+
+        $response->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Welcome', false)
+                ->where('emergency_banner.enabled', true)
+                ->where('emergency_banner.message', 'Pemberitahuan: Sistem sedang dalam pemeliharaan berkala atau pemantauan operasional.')
+                ->where('emergency_banner.level', 'info')
+            );
+    }
+
+    public function test_submodule2_handle_inertia_requests_shares_fallback_when_maintenance_banner_feature_active(): void
+    {
+        $service = app(SystemGovernanceService::class);
+        $service->set('banner.enabled', false, 'boolean');
+        $service->set('banner.message', '', 'string');
+        $service->set('banner.level', '', 'string');
+        $service->setFeature('maintenance_banner', true);
+
+        $response = $this->get('/welcome');
+
+        $response->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Welcome', false)
+                ->where('emergency_banner.enabled', true)
+                ->where('emergency_banner.message', 'Pemberitahuan: Sistem sedang dalam pemeliharaan berkala atau pemantauan operasional.')
+                ->where('emergency_banner.level', 'warning')
+            );
+    }
+
+    public function test_submodule2_handle_inertia_requests_shares_disabled_banner_when_inactive(): void
+    {
+        $service = app(SystemGovernanceService::class);
+        $service->set('banner.enabled', false, 'boolean');
+        $service->setFeature('maintenance_banner', false);
+
+        $response = $this->get('/welcome');
+
+        $response->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Welcome', false)
+                ->where('emergency_banner.enabled', false)
+            );
     }
 
     public function test_submodule2_update_feature_flags(): void
@@ -1007,5 +1087,37 @@ final class SystemGovernanceModuleTest extends TestCase
         ]);
         $invalidTierResponse->assertStatus(422)
             ->assertJsonValidationErrors(['intervals.0.tier']);
+    }
+
+    public function test_csrf_token_endpoint_returns_token_with_no_store_headers_and_bypasses_maintenance(): void
+    {
+        $service = app(SystemGovernanceService::class);
+        $service->setMaintenance(false);
+
+        // 1. GET /csrf-token returns HTTP 200 with JSON structure ['csrf_token'] and Cache-Control: no-store
+        $response = $this->get('/csrf-token');
+        $response->assertOk()
+            ->assertJsonStructure(['csrf_token']);
+
+        $token = $response->json('csrf_token');
+        $this->assertIsString($token);
+        $this->assertNotEmpty($token);
+
+        $cacheControl = (string) $response->headers->get('Cache-Control');
+        $this->assertStringContainsString('no-store', $cacheControl);
+
+        // 2. When maintenance mode is active, GET /csrf-token still returns HTTP 200 (not 503)
+        $service->setMaintenance(true, 'Sistem sedang dalam masa pemeliharaan.');
+        $this->assertTrue($service->isMaintenanceActive());
+
+        $maintenanceResponse = $this->get('/csrf-token');
+        $maintenanceResponse->assertOk()
+            ->assertJsonStructure(['csrf_token']);
+
+        $maintCacheControl = (string) $maintenanceResponse->headers->get('Cache-Control');
+        $this->assertStringContainsString('no-store', $maintCacheControl);
+
+        // Cleanup
+        $service->setMaintenance(false);
     }
 }

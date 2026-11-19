@@ -2,9 +2,9 @@
 
 namespace Database\Seeders;
 
+use App\Models\Kecamatan;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Artisan;
-use App\Models\Kecamatan;
 
 class DatabaseSeeder extends Seeder
 {

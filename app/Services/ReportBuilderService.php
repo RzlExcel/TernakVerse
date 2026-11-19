@@ -2,16 +2,17 @@
 
 namespace App\Services;
 
+use App\Models\FasilitasRph;
+use App\Models\Kecamatan;
+use Dompdf\Dompdf;
+use Dompdf\Options;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
-use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use PhpOffice\PhpSpreadsheet\Style\Alignment;
 use PhpOffice\PhpSpreadsheet\Style\Border;
 use PhpOffice\PhpSpreadsheet\Style\Fill;
-use Dompdf\Dompdf;
-use Dompdf\Options;
-use App\Models\Kecamatan;
-use App\Models\FasilitasRph;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 
 class ReportBuilderService
 {
@@ -27,7 +28,7 @@ class ReportBuilderService
      */
     public function exportExcel(int $tahun, ?int $triwulan = null): string
     {
-        $spreadsheet = new Spreadsheet();
+        $spreadsheet = new Spreadsheet;
         $spreadsheet->removeSheetByIndex(0); // Hapus sheet default kosong
 
         // 1. Sheet 1: Ringkasan Eksekutif
@@ -45,14 +46,13 @@ class ReportBuilderService
         // 5. Sheet 5: Sebaran Fasilitas RPH
         $this->buildSheetRph($spreadsheet);
 
-        // Simpan ke direktori storage/app/public/reports
-        $dir = storage_path('app/public/reports');
-        if (!is_dir($dir)) {
+        // Simpan ke direktori storage/app/private/reports
+        $dir = storage_path('app/private/reports');
+        if (! is_dir($dir)) {
             mkdir($dir, 0755, true);
         }
 
-        $twLabel = $triwulan ? "TW{$triwulan}" : "Tahunan";
-        $fileName = "Laporan_Peternakan_Banyumas_{$tahun}_{$twLabel}_" . date('Ymd_His') . ".xlsx";
+        $fileName = (string) Str::uuid().'.xlsx';
         $filePath = "{$dir}/{$fileName}";
 
         $writer = new Xlsx($spreadsheet);
@@ -78,9 +78,9 @@ class ReportBuilderService
 
         $html = $this->renderPdfTemplate($tahun, $periodeLabel, $metrics, $kecData);
 
-        $options = new Options();
+        $options = new Options;
         $options->set('isHtml5ParserEnabled', true);
-        $options->set('isRemoteEnabled', true);
+        $options->set('isRemoteEnabled', false);
         $options->set('defaultFont', 'Helvetica');
 
         $dompdf = new Dompdf($options);
@@ -88,13 +88,12 @@ class ReportBuilderService
         $dompdf->setPaper('A4', 'landscape');
         $dompdf->render();
 
-        $dir = storage_path('app/public/reports');
-        if (!is_dir($dir)) {
+        $dir = storage_path('app/private/reports');
+        if (! is_dir($dir)) {
             mkdir($dir, 0755, true);
         }
 
-        $twLabel = $triwulan ? "TW{$triwulan}" : "Tahunan";
-        $fileName = "Laporan_Resmi_Peternakan_Banyumas_{$tahun}_{$twLabel}_" . date('Ymd_His') . ".pdf";
+        $fileName = (string) Str::uuid().'.pdf';
         $filePath = "{$dir}/{$fileName}";
 
         file_put_contents($filePath, $dompdf->output());
@@ -116,7 +115,7 @@ class ReportBuilderService
         $sheet->setCellValue('A1', 'PEMERINTAH KABUPATEN BANYUMAS');
         $sheet->setCellValue('A2', 'DINAS PERTANIAN DAN KETAHANAN PANGAN');
         $sheet->setCellValue('A3', 'RINGKASAN EKSEKUTIF STATISTIK PETERNAKAN & KESEHATAN HEWAN');
-        $sheet->setCellValue('A4', 'Periode: ' . ($triwulan ? "Triwulan {$triwulan} Tahun {$tahun}" : "Tahun {$tahun}"));
+        $sheet->setCellValue('A4', 'Periode: '.($triwulan ? "Triwulan {$triwulan} Tahun {$tahun}" : "Tahun {$tahun}"));
 
         $sheet->getStyle('A1:A4')->getFont()->setBold(true);
         $sheet->getStyle('A1:A3')->getFont()->setSize(12);
@@ -136,7 +135,7 @@ class ReportBuilderService
             ['Total Produksi Telur', $metrics['kpi']['produksi']['telur_kg'], 'Kg', 'Berasal dari ayam ras petelur (layer)'],
             ['Kasus Aktif PMK', $metrics['kpi']['kesehatan_hewan']['pmk']['aktif'], 'Kasus', 'Dalam penanganan surveilans ketat'],
             ['Kasus Aktif LSD', $metrics['kpi']['kesehatan_hewan']['lsd']['aktif'], 'Kasus', 'Vaksinasi berkala dan biosekuriti kandang'],
-            ['Jumlah Fasilitas RPH Aktif', $metrics['kpi']['fasilitas_rph']['total_aktif'], 'Unit', 'Kapasitas total ' . $metrics['kpi']['fasilitas_rph']['kapasitas_harian_ekor'] . ' ekor/hari'],
+            ['Jumlah Fasilitas RPH Aktif', $metrics['kpi']['fasilitas_rph']['total_aktif'], 'Unit', 'Kapasitas total '.$metrics['kpi']['fasilitas_rph']['kapasitas_harian_ekor'].' ekor/hari'],
         ];
 
         $r = 7;
@@ -149,7 +148,7 @@ class ReportBuilderService
         }
 
         $this->styleTableHeader($sheet, 'A6:D6');
-        $this->styleTableBorder($sheet, "A6:D" . ($r - 1));
+        $this->styleTableBorder($sheet, 'A6:D'.($r - 1));
         $this->autoFitColumns($sheet, ['A', 'B', 'C', 'D']);
     }
 
@@ -159,14 +158,14 @@ class ReportBuilderService
         $sheet->setTitle('Populasi Ternak');
 
         $sheet->setCellValue('A1', 'REKAPITULASI POPULASI TERNAK 27 KECAMATAN');
-        $sheet->setCellValue('A2', 'Tahun: ' . $tahun . ($triwulan ? " (Triwulan {$triwulan})" : ""));
+        $sheet->setCellValue('A2', 'Tahun: '.$tahun.($triwulan ? " (Triwulan {$triwulan})" : ''));
         $sheet->getStyle('A1:A2')->getFont()->setBold(true);
 
         $headers = [
             'No', 'Nama Kecamatan', 'Kode BPS',
             'Sapi Potong (Ekor)', 'Sapi Perah (Ekor)', 'Kambing (Ekor)',
             'Domba (Ekor)', 'Ayam Potong (Ekor)', 'Ayam Telur (Ekor)',
-            'Total Populasi (Ekor)'
+            'Total Populasi (Ekor)',
         ];
 
         $sheet->fromArray($headers, null, 'A4');
@@ -181,8 +180,8 @@ class ReportBuilderService
         $no = 1;
         foreach ($rows as $item) {
             $sheet->setCellValue("A{$r}", $no++);
-            $sheet->setCellValue("B{$r}", $item->wadmkc);
-            $sheet->setCellValue("C{$r}", $item->kdcpum);
+            $sheet->setCellValue("B{$r}", $this->sanitizeCellValue($item->wadmkc));
+            $sheet->setCellValue("C{$r}", $this->sanitizeCellValue($item->kdcpum));
             $sheet->setCellValue("D{$r}", $item->pop_sapipotong);
             $sheet->setCellValue("E{$r}", $item->pop_sapiperah);
             $sheet->setCellValue("F{$r}", $item->pop_kambing);
@@ -196,7 +195,7 @@ class ReportBuilderService
         // Total Row
         $sheet->setCellValue("B{$r}", 'TOTAL KAB. BANYUMAS');
         for ($col = 'D'; $col <= 'J'; $col++) {
-            $sheet->setCellValue("{$col}{$r}", "=SUM({$col}5:{$col}" . ($r - 1) . ")");
+            $sheet->setCellValue("{$col}{$r}", "=SUM({$col}5:{$col}".($r - 1).')');
         }
         $sheet->getStyle("A{$r}:J{$r}")->getFont()->setBold(true);
 
@@ -210,44 +209,45 @@ class ReportBuilderService
         $sheet->setTitle('Produksi Peternakan');
 
         $sheet->setCellValue('A1', 'REKAPITULASI HASIL PRODUKSI PETERNAKAN 27 KECAMATAN');
-        $sheet->setCellValue('A2', 'Tahun: ' . $tahun . ($triwulan ? " (Triwulan {$triwulan})" : ""));
+        $sheet->setCellValue('A2', 'Tahun: '.$tahun.($triwulan ? " (Triwulan {$triwulan})" : ''));
         $sheet->getStyle('A1:A2')->getFont()->setBold(true);
 
         $headers = ['No', 'Nama Kecamatan', 'Kode BPS', 'Produksi Daging (Kg)', 'Produksi Susu (Liter)', 'Produksi Telur (Kg/Butir)'];
         $sheet->fromArray($headers, null, 'A4');
         $this->styleTableHeader($sheet, 'A4:F4');
 
+        $prodQuery = DB::table('produksi_ternak as pt')
+            ->join('desa as d', 'd.id', '=', 'pt.desa_id')
+            ->join('kategori_produksi as kp', 'kp.id', '=', 'pt.kategori_produksi_id')
+            ->where('pt.tahun', '=', $tahun);
+
+        if ($triwulan !== null) {
+            $prodQuery->where('pt.triwulan', '=', $triwulan);
+        }
+
+        $produksiMap = $prodQuery->groupBy('d.kecamatan_id')
+            ->select(
+                'd.kecamatan_id',
+                DB::raw("COALESCE(SUM(CASE WHEN LOWER(kp.nama) = 'daging' THEN pt.jumlah_produksi ELSE 0 END), 0) as prod_daging"),
+                DB::raw("COALESCE(SUM(CASE WHEN LOWER(kp.nama) = 'susu' THEN pt.jumlah_produksi ELSE 0 END), 0) as prod_susu"),
+                DB::raw("COALESCE(SUM(CASE WHEN LOWER(kp.nama) = 'telur' THEN pt.jumlah_produksi ELSE 0 END), 0) as prod_telur")
+            )
+            ->get()
+            ->keyBy('kecamatan_id');
+
         $kecamatans = Kecamatan::orderBy('nama_kecamatan')->get();
         $r = 5;
         $no = 1;
 
         foreach ($kecamatans as $kec) {
-            $desaIds = $kec->desa()->pluck('id');
-
-            $daging = (float) DB::table('produksi_ternak')
-                ->join('kategori_produksi', 'kategori_produksi.id', '=', 'produksi_ternak.kategori_produksi_id')
-                ->whereIn('desa_id', $desaIds)
-                ->where('kategori_produksi.nama', 'Daging')
-                ->where('tahun', $tahun)
-                ->sum('jumlah_produksi');
-
-            $susu = (float) DB::table('produksi_ternak')
-                ->join('kategori_produksi', 'kategori_produksi.id', '=', 'produksi_ternak.kategori_produksi_id')
-                ->whereIn('desa_id', $desaIds)
-                ->where('kategori_produksi.nama', 'Susu')
-                ->where('tahun', $tahun)
-                ->sum('jumlah_produksi');
-
-            $telur = (float) DB::table('produksi_ternak')
-                ->join('kategori_produksi', 'kategori_produksi.id', '=', 'produksi_ternak.kategori_produksi_id')
-                ->whereIn('desa_id', $desaIds)
-                ->where('kategori_produksi.nama', 'Telur')
-                ->where('tahun', $tahun)
-                ->sum('jumlah_produksi');
+            $prodInfo = $produksiMap->get($kec->id);
+            $daging = (float) ($prodInfo->prod_daging ?? 0);
+            $susu = (float) ($prodInfo->prod_susu ?? 0);
+            $telur = (float) ($prodInfo->prod_telur ?? 0);
 
             $sheet->setCellValue("A{$r}", $no++);
-            $sheet->setCellValue("B{$r}", $kec->nama_kecamatan);
-            $sheet->setCellValue("C{$r}", $kec->kode_kecamatan);
+            $sheet->setCellValue("B{$r}", $this->sanitizeCellValue($kec->nama_kecamatan));
+            $sheet->setCellValue("C{$r}", $this->sanitizeCellValue($kec->kode_kecamatan));
             $sheet->setCellValue("D{$r}", round($daging, 2));
             $sheet->setCellValue("E{$r}", round($susu, 2));
             $sheet->setCellValue("F{$r}", round($telur, 2));
@@ -256,7 +256,7 @@ class ReportBuilderService
 
         $sheet->setCellValue("B{$r}", 'TOTAL BANYUMAS');
         for ($col = 'D'; $col <= 'F'; $col++) {
-            $sheet->setCellValue("{$col}{$r}", "=SUM({$col}5:{$col}" . ($r - 1) . ")");
+            $sheet->setCellValue("{$col}{$r}", "=SUM({$col}5:{$col}".($r - 1).')');
         }
         $sheet->getStyle("A{$r}:F{$r}")->getFont()->setBold(true);
 
@@ -270,7 +270,7 @@ class ReportBuilderService
         $sheet->setTitle('Kesehatan Hewan & EWS');
 
         $sheet->setCellValue('A1', 'REKAPITULASI SURVEILANS KESEHATAN HEWAN & STATUS ZONASI EWS');
-        $sheet->setCellValue('A2', 'Tahun: ' . $tahun . ($triwulan ? " (Triwulan {$triwulan})" : ""));
+        $sheet->setCellValue('A2', 'Tahun: '.$tahun.($triwulan ? " (Triwulan {$triwulan})" : ''));
         $sheet->getStyle('A1:A2')->getFont()->setBold(true);
 
         $headers = ['No', 'Nama Kecamatan', 'Kode BPS', 'Kasus PMK (Kasus)', 'Kasus LSD (Kasus)', 'Total Kasus', 'Kasus Aktif', 'Status Zonasi EWS'];
@@ -280,7 +280,7 @@ class ReportBuilderService
         $rows = DB::table('v_kugi_administrasi_ar_penyakithewan as k')
             ->leftJoin('zona_snapshot_kecamatan as z', function ($join) use ($tahun, $triwulan) {
                 $join->on('z.kecamatan_id', '=', 'k.objectid')
-                     ->where('z.tahun', '=', $tahun);
+                    ->where('z.tahun', '=', $tahun);
                 if ($triwulan !== null) {
                     $join->where('z.triwulan', '=', $triwulan);
                 }
@@ -294,19 +294,19 @@ class ReportBuilderService
         foreach ($rows as $item) {
             $status = $item->status_zona ?? ($item->kasus_aktif > 5 ? 'MERAH' : ($item->kasus_aktif > 0 ? 'KUNING' : 'HIJAU'));
             $sheet->setCellValue("A{$r}", $no++);
-            $sheet->setCellValue("B{$r}", $item->wadmkc);
-            $sheet->setCellValue("C{$r}", $item->kdcpum);
+            $sheet->setCellValue("B{$r}", $this->sanitizeCellValue($item->wadmkc));
+            $sheet->setCellValue("C{$r}", $this->sanitizeCellValue($item->kdcpum));
             $sheet->setCellValue("D{$r}", $item->kasus_pmk);
             $sheet->setCellValue("E{$r}", $item->kasus_lsd);
             $sheet->setCellValue("F{$r}", $item->kasus_total);
             $sheet->setCellValue("G{$r}", $item->kasus_aktif);
-            $sheet->setCellValue("H{$r}", $status);
+            $sheet->setCellValue("H{$r}", $this->sanitizeCellValue($status));
             $r++;
         }
 
         $sheet->setCellValue("B{$r}", 'TOTAL BANYUMAS');
         for ($col = 'D'; $col <= 'G'; $col++) {
-            $sheet->setCellValue("{$col}{$r}", "=SUM({$col}5:{$col}" . ($r - 1) . ")");
+            $sheet->setCellValue("{$col}{$r}", "=SUM({$col}5:{$col}".($r - 1).')');
         }
         $sheet->getStyle("A{$r}:H{$r}")->getFont()->setBold(true);
 
@@ -331,18 +331,18 @@ class ReportBuilderService
         $no = 1;
         foreach ($rphs as $rph) {
             $sheet->setCellValue("A{$r}", $no++);
-            $sheet->setCellValue("B{$r}", $rph->nama_rph);
-            $sheet->setCellValue("C{$r}", $rph->kecamatan->nama_kecamatan ?? '-');
-            $sheet->setCellValue("D{$r}", $rph->alamat_lengkap);
-            $sheet->setCellValue("E{$r}", $rph->jenis_pengelola);
-            $sheet->setCellValue("F{$r}", $rph->jenis_hewan_potong);
+            $sheet->setCellValue("B{$r}", $this->sanitizeCellValue($rph->nama_rph));
+            $sheet->setCellValue("C{$r}", $this->sanitizeCellValue($rph->kecamatan->nama_kecamatan ?? '-'));
+            $sheet->setCellValue("D{$r}", $this->sanitizeCellValue($rph->alamat_lengkap));
+            $sheet->setCellValue("E{$r}", $this->sanitizeCellValue($rph->jenis_pengelola));
+            $sheet->setCellValue("F{$r}", $this->sanitizeCellValue($rph->jenis_hewan_potong));
             $sheet->setCellValue("G{$r}", $rph->kapasitas_potong_ekor_hari);
-            $sheet->setCellValue("H{$r}", $rph->status_operasional);
-            $sheet->setCellValue("I{$r}", $rph->nomor_kontak ?? '-');
+            $sheet->setCellValue("H{$r}", $this->sanitizeCellValue($rph->status_operasional));
+            $sheet->setCellValue("I{$r}", $this->sanitizeCellValue($rph->nomor_kontak ?? '-'));
             $r++;
         }
 
-        $this->styleTableBorder($sheet, "A3:I" . ($r - 1));
+        $this->styleTableBorder($sheet, 'A3:I'.($r - 1));
         $this->autoFitColumns($sheet, range('A', 'I'));
     }
 
@@ -362,23 +362,33 @@ class ReportBuilderService
                 default => '#06D6A0',
             };
 
+            $escapedWadmkc = e($row->wadmkc);
+            $escapedKdcpum = e((string) $row->kdcpum);
+            $escapedStatus = e($status);
+
             $tableRows .= "
             <tr>
                 <td style='text-align: center;'>{$no}</td>
-                <td><strong>{$row->wadmkc}</strong></td>
-                <td style='text-align: center;'>{$row->kdcpum}</td>
-                <td style='text-align: right;'>" . number_format($row->pop_sapipotong) . "</td>
-                <td style='text-align: right;'>" . number_format($row->pop_sapiperah) . "</td>
-                <td style='text-align: right;'>" . number_format($row->pop_kambing) . "</td>
-                <td style='text-align: right;'>" . number_format($row->pop_ayampotong) . "</td>
-                <td style='text-align: right; font-weight: bold;'>" . number_format($row->pop_total) . "</td>
-                <td style='text-align: center; color: #D00;'>" . $row->kasus_pmk . "</td>
-                <td style='text-align: center; color: #D00;'>" . $row->kasus_lsd . "</td>
-                <td style='text-align: center; font-weight: bold;'>" . $row->kasus_aktif . "</td>
-                <td style='text-align: center; background-color: {$statusBg}; font-weight: bold; color: #000;'>{$status}</td>
+                <td><strong>{$escapedWadmkc}</strong></td>
+                <td style='text-align: center;'>{$escapedKdcpum}</td>
+                <td style='text-align: right;'>".number_format((float) $row->pop_sapipotong)."</td>
+                <td style='text-align: right;'>".number_format((float) $row->pop_sapiperah)."</td>
+                <td style='text-align: right;'>".number_format((float) $row->pop_kambing)."</td>
+                <td style='text-align: right;'>".number_format((float) $row->pop_ayampotong)."</td>
+                <td style='text-align: right; font-weight: bold;'>".number_format((float) $row->pop_total).'</td>
+                <td style=\'text-align: center; color: #D00;\'>'.(int) $row->kasus_pmk.'</td>
+                <td style=\'text-align: center; color: #D00;\'>'.(int) $row->kasus_lsd.'</td>
+                <td style=\'text-align: center; font-weight: bold;\'>'.(int) $row->kasus_aktif."</td>
+                <td style='text-align: center; background-color: {$statusBg}; font-weight: bold; color: #000;'>{$escapedStatus}</td>
             </tr>";
             $no++;
         }
+
+        $escapedPeriode = e($periode);
+        $valTernakBesar = e((string) ($metrics['kpi']['populasi']['ternak_besar'] ?? 0));
+        $valTernakKecil = e((string) ($metrics['kpi']['populasi']['ternak_kecil'] ?? 0));
+        $valDagingKg = e((string) ($metrics['kpi']['produksi']['daging_kg'] ?? 0));
+        $valKasusAktif = e((string) ($metrics['kpi']['kesehatan_hewan']['total_kasus_aktif'] ?? 0));
 
         return <<<HTML
 <!DOCTYPE html>
@@ -425,25 +435,25 @@ class ReportBuilderService
 
     <div class="judul-laporan">
         <h4>Laporan Rekapitulasi Statistik Peternakan dan Peringatan Dini Kesehatan Hewan</h4>
-        <span>Periode Pelaporan: {$periode}</span>
+        <span>Periode Pelaporan: {$escapedPeriode}</span>
     </div>
 
     <div class="kpi-container">
         <div class="kpi-box">
             <div class="kpi-title">Ternak Besar (Sapi)</div>
-            <div class="kpi-val">{$metrics['kpi']['populasi']['ternak_besar']} Ekor</div>
+            <div class="kpi-val">{$valTernakBesar} Ekor</div>
         </div>
         <div class="kpi-box">
             <div class="kpi-title">Ternak Kecil (Kambing/Domba)</div>
-            <div class="kpi-val">{$metrics['kpi']['populasi']['ternak_kecil']} Ekor</div>
+            <div class="kpi-val">{$valTernakKecil} Ekor</div>
         </div>
         <div class="kpi-box">
             <div class="kpi-title">Produksi Daging</div>
-            <div class="kpi-val">{$metrics['kpi']['produksi']['daging_kg']} Kg</div>
+            <div class="kpi-val">{$valDagingKg} Kg</div>
         </div>
         <div class="kpi-box">
             <div class="kpi-title">Kasus Aktif PMK & LSD</div>
-            <div class="kpi-val" style="color: #D00;">{$metrics['kpi']['kesehatan_hewan']['total_kasus_aktif']} Kasus</div>
+            <div class="kpi-val" style="color: #D00;">{$valKasusAktif} Kasus</div>
         </div>
     </div>
 
@@ -477,7 +487,7 @@ class ReportBuilderService
         <tr>
             <td style="width: 60%;"></td>
             <td style="width: 40%; text-align: center;">
-                Purwokerto, {$periode}<br>
+                Purwokerto, {$escapedPeriode}<br>
                 <strong>Kepala Bidang Peternakan, Keswan dan Kesmavet</strong><br>
                 Dinas Pertanian Kab. Banyumas<br><br><br><br><br>
                 <strong><u>Kusbiono Jumadi Rahman, S.Pt., M.Pt.</u></strong><br>
@@ -488,6 +498,23 @@ class ReportBuilderService
 </body>
 </html>
 HTML;
+    }
+
+    /**
+     * Prevent CSV / Excel formula injection (CWE-1236).
+     * Prefix any cell string starting with =, +, -, @, \t, \r with a single quote.
+     */
+    public function sanitizeCellValue(mixed $value): mixed
+    {
+        if (! is_string($value)) {
+            return $value;
+        }
+
+        if ($value !== '' && in_array($value[0], ['=', '+', '-', '@', "\t", "\r"], true)) {
+            return "'".$value;
+        }
+
+        return $value;
     }
 
     // -------------------------------------------------------------

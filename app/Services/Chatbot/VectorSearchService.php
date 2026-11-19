@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace App\Services\Chatbot;
 
 use App\Models\KnowledgeChunk;
-use App\Models\KnowledgeDocument;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
@@ -27,15 +27,16 @@ class VectorSearchService
     /**
      * Search relevant knowledge chunks using vector cosine distance and adaptive fallback.
      *
-     * @param string $query User query text to search
-     * @param int $limit Maximum number of results to retrieve
-     * @param array<string, mixed> $filters Metadata filter criteria (e.g. kategori_penyakit, sumber, spesies_terkait)
+     * @param  string  $query  User query text to search
+     * @param  int  $limit  Maximum number of results to retrieve
+     * @param  array<string, mixed>  $filters  Metadata filter criteria (e.g. kategori_penyakit, sumber, spesies_terkait)
      * @return Collection<int, array<string, mixed>>
      */
     public function search(string $query, int $limit = 5, array $filters = []): Collection
     {
-        if (!Schema::hasTable('knowledge_chunks')) {
+        if (! $this->hasTableReady()) {
             Log::info('VectorSearchService: knowledge_chunks table does not exist.');
+
             return collect();
         }
 
@@ -55,22 +56,56 @@ class VectorSearchService
     }
 
     /**
+     * Check if the knowledge_chunks table is ready.
+     * Caches true result for 300 seconds to prevent repeated schema checks.
+     */
+    protected function hasTableReady(): bool
+    {
+        $cacheKey = 'chatbot:schema:knowledge_chunks_ready';
+        if (Cache::get($cacheKey) === true) {
+            return true;
+        }
+
+        try {
+            $ready = Schema::hasTable('knowledge_chunks');
+            if ($ready) {
+                Cache::put($cacheKey, true, 300);
+            }
+
+            return $ready;
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    /**
      * Check if PostgreSQL pgvector extension and vector column are active.
+     * Caches true result for 300 seconds to avoid repeating pg_extension queries.
      */
     protected function isPgVectorAvailable(): bool
     {
+        $cacheKey = 'chatbot:pgvector_available';
+        if (Cache::get($cacheKey) === true) {
+            return true;
+        }
+
         try {
             if (DB::connection()->getDriverName() !== 'pgsql') {
                 return false;
             }
 
-            if (!Schema::hasTable('knowledge_chunks') || !Schema::hasColumn('knowledge_chunks', 'embedding')) {
+            if (! $this->hasTableReady() || ! Schema::hasColumn('knowledge_chunks', 'embedding')) {
                 return false;
             }
 
-            $extension = DB::select("SELECT 1 FROM pg_extension WHERE extname = 'vector' LIMIT 1");
-            return !empty($extension);
-        } catch (\Throwable $e) {
+            $extension = DB::select('SELECT 1 FROM pg_extension WHERE extname = ? LIMIT 1', ['vector']);
+            $available = ! empty($extension);
+            if ($available) {
+                Cache::put($cacheKey, true, 300);
+            }
+
+            return $available;
+        } catch (\Throwable) {
             return false;
         }
     }
@@ -78,14 +113,13 @@ class VectorSearchService
     /**
      * Perform pgvector cosine distance search using the <=> operator.
      *
-     * @param array<int, float> $queryEmbedding
-     * @param int $limit
-     * @param array<string, mixed> $filters
+     * @param  array<int, float>  $queryEmbedding
+     * @param  array<string, mixed>  $filters
      * @return Collection<int, array<string, mixed>>
      */
     protected function searchWithPgVector(array $queryEmbedding, int $limit, array $filters): Collection
     {
-        $vectorLiteral = '[' . implode(',', $queryEmbedding) . ']';
+        $vectorLiteral = '['.implode(',', $queryEmbedding).']';
 
         if (class_exists(KnowledgeChunk::class)) {
             $queryBuilder = KnowledgeChunk::query();
@@ -105,6 +139,7 @@ class VectorSearchService
                 ->limit($limit);
 
             $records = $queryBuilder->get();
+
             return $this->formatResults($records);
         }
 
@@ -133,22 +168,30 @@ class VectorSearchService
             ->limit($limit);
 
         $records = $queryBuilder->get();
+
         return $this->formatResults($records);
     }
 
     /**
      * Perform adaptive search using PHP cosine similarity calculation or keyword overlap.
      *
-     * @param string $query
-     * @param array<int, float> $queryEmbedding
-     * @param int $limit
-     * @param array<string, mixed> $filters
+     * @param  array<int, float>  $queryEmbedding
+     * @param  array<string, mixed>  $filters
      * @return Collection<int, array<string, mixed>>
      */
     protected function searchAdaptive(string $query, array $queryEmbedding, int $limit, array $filters): Collection
     {
+        $columns = [
+            'knowledge_chunks.id',
+            'knowledge_chunks.document_id',
+            'knowledge_chunks.chunk_index',
+            'knowledge_chunks.content',
+            'knowledge_chunks.metadata',
+            'knowledge_chunks.embedding',
+        ];
+
         if (class_exists(KnowledgeChunk::class)) {
-            $queryBuilder = KnowledgeChunk::query();
+            $queryBuilder = KnowledgeChunk::query()->select($columns);
             if (method_exists(KnowledgeChunk::class, 'document')) {
                 $queryBuilder->with('document');
             }
@@ -157,11 +200,14 @@ class VectorSearchService
             if (Schema::hasTable('knowledge_documents')) {
                 $queryBuilder->leftJoin('knowledge_documents', 'knowledge_chunks.document_id', '=', 'knowledge_documents.id')
                     ->select(
-                        'knowledge_chunks.*',
-                        'knowledge_documents.title as doc_title',
-                        'knowledge_documents.author as doc_author',
-                        'knowledge_documents.published_year as doc_published_year'
+                        array_merge($columns, [
+                            'knowledge_documents.title as doc_title',
+                            'knowledge_documents.author as doc_author',
+                            'knowledge_documents.published_year as doc_published_year',
+                        ])
                     );
+            } else {
+                $queryBuilder->select($columns);
             }
         }
 
@@ -175,19 +221,20 @@ class VectorSearchService
             // Driver may not support json path query; will filter in PHP below
         }
 
-        $chunks = $queryBuilder->get();
+        $candidateLimit = max(100, $limit * 25);
+        $chunks = $queryBuilder->limit($candidateLimit)->get();
         $scoredChunks = [];
 
         foreach ($chunks as $chunk) {
             $metadata = $this->extractMetadata($chunk);
 
-            if (!$this->matchesFilters($metadata, $filters)) {
+            if (! $this->matchesFilters($metadata, $filters)) {
                 continue;
             }
 
             $chunkEmbedding = $this->extractEmbedding($chunk);
 
-            if (!empty($chunkEmbedding)) {
+            if (! empty($chunkEmbedding)) {
                 $score = $this->embeddingService->cosineSimilarity($queryEmbedding, $chunkEmbedding);
             } else {
                 $score = $this->calculateKeywordScore($query, (string) ($chunk->content ?? ''), $metadata);
@@ -200,7 +247,11 @@ class VectorSearchService
         usort($scoredChunks, function ($a, $b) {
             $scoreA = (float) ($a->search_score ?? 0.0);
             $scoreB = (float) ($b->search_score ?? 0.0);
-            return $scoreB <=> $scoreA;
+            if ($scoreA !== $scoreB) {
+                return $scoreB <=> $scoreA;
+            }
+
+            return ((int) ($a->chunk_index ?? 0)) <=> ((int) ($b->chunk_index ?? 0));
         });
 
         $topChunks = array_slice($scoredChunks, 0, $limit);
@@ -211,7 +262,6 @@ class VectorSearchService
     /**
      * Extract metadata array from chunk model or DB record.
      *
-     * @param mixed $chunk
      * @return array<string, mixed>
      */
     protected function extractMetadata(mixed $chunk): array
@@ -223,6 +273,7 @@ class VectorSearchService
 
         if (is_string($metadata)) {
             $decoded = json_decode($metadata, true);
+
             return is_array($decoded) ? $decoded : [];
         }
 
@@ -232,14 +283,13 @@ class VectorSearchService
     /**
      * Extract embedding float array from chunk model or DB record.
      *
-     * @param mixed $chunk
      * @return array<int, float>|null
      */
     protected function extractEmbedding(mixed $chunk): ?array
     {
         $embedding = $chunk->embedding ?? null;
-        if (is_array($embedding) && !empty($embedding)) {
-            return array_map(fn($v) => (float) $v, $embedding);
+        if (is_array($embedding) && ! empty($embedding)) {
+            return array_map(fn ($v) => (float) $v, $embedding);
         }
 
         if (is_string($embedding)) {
@@ -247,12 +297,13 @@ class VectorSearchService
             if (str_starts_with($trimmed, '[') && str_ends_with($trimmed, ']')) {
                 $decoded = json_decode($trimmed, true);
                 if (is_array($decoded)) {
-                    return array_map(fn($v) => (float) $v, $decoded);
+                    return array_map(fn ($v) => (float) $v, $decoded);
                 }
 
                 $inner = trim($trimmed, '[]');
                 $parts = explode(',', $inner);
-                return array_map(fn($v) => (float) trim($v), $parts);
+
+                return array_map(fn ($v) => (float) trim($v), $parts);
             }
         }
 
@@ -262,9 +313,8 @@ class VectorSearchService
     /**
      * Check if chunk metadata matches all given filter criteria.
      *
-     * @param array<string, mixed> $metadata
-     * @param array<string, mixed> $filters
-     * @return bool
+     * @param  array<string, mixed>  $metadata
+     * @param  array<string, mixed>  $filters
      */
     protected function matchesFilters(array $metadata, array $filters): bool
     {
@@ -293,16 +343,13 @@ class VectorSearchService
     /**
      * Compute fallback keyword overlap score between query and chunk content.
      *
-     * @param string $query
-     * @param string $content
-     * @param array<string, mixed> $metadata
-     * @return float
+     * @param  array<string, mixed>  $metadata
      */
     protected function calculateKeywordScore(string $query, string $content, array $metadata): float
     {
         $tokens = array_filter(
             explode(' ', mb_strtolower((string) preg_replace('/[^\p{L}\p{N}\s]/u', ' ', $query))),
-            fn(string $token) => mb_strlen($token) > 2
+            fn (string $token) => mb_strlen($token) > 2
         );
 
         if (empty($tokens)) {
@@ -312,7 +359,7 @@ class VectorSearchService
         $corpus = mb_strtolower($content);
         foreach ($metadata as $metaValue) {
             if (is_scalar($metaValue)) {
-                $corpus .= ' ' . mb_strtolower((string) $metaValue);
+                $corpus .= ' '.mb_strtolower((string) $metaValue);
             }
         }
 
@@ -329,7 +376,7 @@ class VectorSearchService
     /**
      * Format retrieved chunk records into standardized response collection.
      *
-     * @param iterable<mixed> $chunks
+     * @param  iterable<mixed>  $chunks
      * @return Collection<int, array<string, mixed>>
      */
     protected function formatResults(iterable $chunks): Collection

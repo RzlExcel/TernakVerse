@@ -10,6 +10,12 @@
     {{-- Script deteksi preferensi tema (Light/Dark/System) --}}
     <script>
         (function() {
+            const forcedDark = {{ app(\App\Services\SystemGovernanceService::class)->isFeatureEnabled('dark_mode_forced') ? 'true' : 'false' }};
+            if (forcedDark) {
+                document.documentElement.classList.add('dark');
+                return;
+            }
+
             const appearance = '{{ $appearance ?? "system" }}';
             if (appearance === 'dark' || (appearance === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
                 document.documentElement.classList.add('dark');

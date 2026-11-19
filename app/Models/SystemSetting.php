@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\Log;
 use Throwable;
 
 class SystemSetting extends Model
@@ -26,6 +27,10 @@ class SystemSetting extends Model
         'updated_by',
     ];
 
+    protected $hidden = [
+        'value',
+    ];
+
     protected $casts = [
         'is_encrypted' => 'boolean',
         'updated_by' => 'integer',
@@ -33,9 +38,21 @@ class SystemSetting extends Model
         'updated_at' => 'datetime',
     ];
 
-    protected $appends = [
-        'typed_value',
-    ];
+    /**
+     * Never expose raw ciphertext or decrypted secrets on encrypted settings via serialization.
+     *
+     * @return array<string, mixed>
+     */
+    public function toArray(): array
+    {
+        $array = parent::toArray();
+
+        if ($this->is_encrypted || $this->type === 'encrypted') {
+            unset($array['value'], $array['typed_value']);
+        }
+
+        return $array;
+    }
 
     /**
      * Relationship to the user who last updated this setting.
@@ -63,11 +80,13 @@ class SystemSetting extends Model
         }
 
         $raw = $this->value;
-        if ($this->is_encrypted) {
+        if ($this->is_encrypted || $this->type === 'encrypted') {
             try {
                 $raw = Crypt::decryptString($raw);
-            } catch (Throwable) {
-                return $raw;
+            } catch (Throwable $e) {
+                Log::warning("SystemSetting::getTypedValue decrypt failed for [{$this->key}]: ".$e->getMessage());
+
+                return null;
             }
         }
 
@@ -97,7 +116,7 @@ class SystemSetting extends Model
             default => (string) $value,
         };
 
-        if ($this->is_encrypted) {
+        if ($this->is_encrypted || $this->type === 'encrypted') {
             $this->value = Crypt::encryptString($serialized);
         } else {
             $this->value = $serialized;

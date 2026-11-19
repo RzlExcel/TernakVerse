@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Carbon;
 
 /**
  * Model Master Dokumen Pengetahuan Veteriner & Regulasi TernakVerse.
@@ -21,9 +23,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string $file_hash
  * @property bool $is_active
  * @property int|null $published_year
- * @property \Illuminate\Support\Carbon|null $created_at
- * @property \Illuminate\Support\Carbon|null $updated_at
- * @property-read \Illuminate\Database\Eloquent\Collection<int, KnowledgeChunk> $chunks
+ * @property Carbon|null $created_at
+ * @property Carbon|null $updated_at
+ * @property-read Collection<int, KnowledgeChunk> $chunks
  * @property-read int|null $chunks_count
  *
  * @method static Builder<KnowledgeDocument> active()

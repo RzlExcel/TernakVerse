@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, onMounted, defineAsyncComponent } from 'vue';
 import { Head, usePage } from '@inertiajs/vue3';
 import type { KecamatanData } from '../../data/banyumasData';
 import DiagnosticBox from '../../components/ternakverse/DiagnosticBox.vue';
@@ -7,16 +7,18 @@ import AdminTopBar from '../../components/ternakverse/admin/AdminTopBar.vue';
 import AdminSidebarNav from '../../components/ternakverse/admin/AdminSidebarNav.vue';
 import AdminDashboardTab from '../../components/ternakverse/admin/AdminDashboardTab.vue';
 import AdminWebGisTab from '../../components/ternakverse/admin/webgis/AdminWebGisTab.vue';
-import AdminDataTab from '../../components/ternakverse/admin/AdminDataTab.vue';
-import AdminCreateTab from '../../components/ternakverse/admin/AdminCreateTab.vue';
-import AdminEwsTab from '../../components/ternakverse/admin/AdminEwsTab.vue';
-import AdminRphTab from '../../components/ternakverse/admin/AdminRphTab.vue';
-import AdminLaporanTab from '../../components/ternakverse/admin/AdminLaporanTab.vue';
-import AdminProfileTab from '../../components/ternakverse/admin/AdminProfileTab.vue';
-import AdminRbacTab from '../../components/ternakverse/admin/rbac/AdminRbacTab.vue';
-import AdminMasterDataTab from '../../components/ternakverse/admin/AdminMasterDataTab.vue';
-import AdminMaintenanceTab from '../../components/ternakverse/admin/AdminMaintenanceTab.vue';
-import AdminGovernanceTab from '../../components/ternakverse/admin/governance/AdminGovernanceTab.vue';
+
+const AdminDataTab = defineAsyncComponent(() => import('../../components/ternakverse/admin/AdminDataTab.vue'));
+const AdminCreateTab = defineAsyncComponent(() => import('../../components/ternakverse/admin/AdminCreateTab.vue'));
+const AdminEwsTab = defineAsyncComponent(() => import('../../components/ternakverse/admin/AdminEwsTab.vue'));
+const AdminRphTab = defineAsyncComponent(() => import('../../components/ternakverse/admin/AdminRphTab.vue'));
+const AdminLaporanTab = defineAsyncComponent(() => import('../../components/ternakverse/admin/AdminLaporanTab.vue'));
+const AdminProfileTab = defineAsyncComponent(() => import('../../components/ternakverse/admin/AdminProfileTab.vue'));
+const AdminRbacTab = defineAsyncComponent(() => import('../../components/ternakverse/admin/rbac/AdminRbacTab.vue'));
+const AdminMasterDataTab = defineAsyncComponent(() => import('../../components/ternakverse/admin/AdminMasterDataTab.vue'));
+const AdminMaintenanceTab = defineAsyncComponent(() => import('../../components/ternakverse/admin/AdminMaintenanceTab.vue'));
+const AdminGovernanceTab = defineAsyncComponent(() => import('../../components/ternakverse/admin/governance/AdminGovernanceTab.vue'));
+const AdminUatDashboardTab = defineAsyncComponent(() => import('./Admin/UatDashboard.vue'));
 import AdminModals from '../../components/ternakverse/admin/AdminModals.vue';
 import ChatbotDrawer from '../../components/ternakverse/ChatbotDrawer.vue';
 import AdminEmergencyBanner from '../../components/ternakverse/admin/governance/AdminEmergencyBanner.vue';
@@ -95,7 +97,7 @@ function handleSelectNavTab(tab: ExtendedAdminTab): void {
         isMobileMenuOpen.value = false;
         return;
     }
-    if (tab === 'maintenance' || tab === 'governance') {
+    if (tab === 'maintenance' || tab === 'governance' || tab === 'uat') {
         currentTab.value = tab;
         isMobileMenuOpen.value = false;
     } else {
@@ -103,14 +105,18 @@ function handleSelectNavTab(tab: ExtendedAdminTab): void {
     }
 }
 
-function handleSafeSelectTab(tab: AdminTab): void {
+function handleSafeSelectTab(tab: AdminTab | ExtendedAdminTab): void {
     const superAdminTabs: ExtendedAdminTab[] = ['master_data', 'rbac', 'maintenance', 'governance'];
     if (!isSuperAdmin.value && superAdminTabs.includes(tab as ExtendedAdminTab)) {
         showToast('Modul ini hanya dapat diakses oleh Super Administrator.');
         currentTab.value = 'dashboard';
         return;
     }
-    selectTab(tab);
+    if (tab === 'maintenance' || tab === 'governance' || tab === 'uat') {
+        currentTab.value = tab;
+    } else {
+        selectTab(tab as AdminTab);
+    }
 }
 
 const {
@@ -384,6 +390,13 @@ setKecamatanSource(activeKecamatanList);
                 <!-- 11. TATA KELOLA & KEAMANAN TAB -->
                 <AdminGovernanceTab
                     v-else-if="currentTab === 'governance' && isSuperAdmin"
+                    @showToast="showToast"
+                />
+
+                <!-- 12. EVALUASI UAT DASHBOARD TAB -->
+                <AdminUatDashboardTab
+                    v-else-if="currentTab === 'uat'"
+                    :is-embedded="true"
                     @showToast="showToast"
                 />
 

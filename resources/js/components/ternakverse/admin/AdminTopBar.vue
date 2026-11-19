@@ -13,6 +13,7 @@ import {
     Check,
 } from 'lucide-vue-next';
 import ThemeToggle from '../ThemeToggle.vue';
+import VetaLogo from '../VetaLogo.vue';
 import NotificationPopover, { type NotificationNavigatePayload } from './NotificationPopover.vue';
 import type { AdminTab } from '../../../composables/ternakverse/admin/useAdminPortal';
 
@@ -242,14 +243,14 @@ onUnmounted(() => {
 </script>
 
 <template>
-    <header class="h-16 w-full flex-shrink-0 dark:bg-[#090909] bg-white border-b dark:border-[#1E1E1E] border-[#E0E4DD] px-4 md:px-6 flex items-center justify-between z-40 select-none transition-colors">
+    <header class="h-14 w-full flex-shrink-0 dark:bg-[#0B0D0C] bg-white border-b dark:border-[#1E2622] border-[#E0E4DD] px-4 md:px-6 flex items-center justify-between z-40 select-none transition-colors">
         <!-- Brand Kiri + Hamburger Mobile + Collapse Desktop -->
         <div class="flex items-center gap-3">
             <!-- Mobile Hamburger Drawer Trigger (< 1024px) -->
             <button
                 type="button"
                 @click="emit('update:isMobileMenuOpen', !props.isMobileMenuOpen)"
-                class="lg:hidden w-9 h-9 rounded-lg dark:bg-[#111111] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] dark:text-[#B3B3B3] text-[#444C43] hover:dark:text-[#00D084] hover:text-[#171B17] flex items-center justify-center transition-colors cursor-pointer"
+                class="lg:hidden w-9 h-9 rounded-lg dark:bg-[#111111] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] dark:text-[#B3B3B3] text-[#444C43] hover:dark:text-[#00D084] hover:text-[#171B17] flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
                 aria-label="Buka menu navigasi"
                 title="Menu Navigasi"
             >
@@ -260,7 +261,7 @@ onUnmounted(() => {
             <button
                 type="button"
                 @click="emit('update:isSidebarCollapsed', !props.isSidebarCollapsed)"
-                class="hidden lg:flex w-9 h-9 rounded-lg dark:bg-[#111111] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] dark:text-[#B3B3B3] text-[#444C43] hover:dark:text-[#00D084] hover:text-[#171B17] items-center justify-center transition-colors cursor-pointer"
+                class="hidden lg:flex w-9 h-9 rounded-lg dark:bg-[#111111] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] dark:text-[#B3B3B3] text-[#444C43] hover:dark:text-[#00D084] hover:text-[#171B17] items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
                 :aria-label="props.isSidebarCollapsed ? 'Perluas sidebar' : 'Ciutkan sidebar'"
                 :title="props.isSidebarCollapsed ? 'Perluas Sidebar' : 'Ciutkan Sidebar'"
             >
@@ -268,9 +269,9 @@ onUnmounted(() => {
                 <PanelLeftClose v-else class="w-4 h-4" />
             </button>
 
-            <!-- Brand Icon Compass -->
+            <!-- Brand Icon -->
             <div class="w-9 h-9 rounded-xl dark:bg-[#111111] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] flex items-center justify-center text-[#00D084] shadow-xs shrink-0">
-                <Compass class="w-5 h-5 text-[#00D084] stroke-[2.2]" />
+                <VetaLogo size="sm" />
             </div>
 
             <!-- Brand Title & Subtitle -->
@@ -279,11 +280,11 @@ onUnmounted(() => {
                     <span class="font-display font-bold text-base tracking-normal dark:text-[#F5F5F5] text-[#171B17]">
                         TERNAKVERSE
                     </span>
-                    <span class="dark:bg-[#181818] bg-[#E4E8E1] border dark:border-[#1E1E1E] border-[#CBD2C8] text-[#00D084] text-[10px] font-bold font-mono px-2 py-0.5 rounded">
+                    <span class="dark:bg-[#181818] bg-[#E4E8E1] border dark:border-[#1E1E1E] border-[#CBD2C8] text-[#00D084] text-xs font-bold font-mono px-2 py-0.5 rounded whitespace-nowrap shrink-0">
                         PANEL ADMIN
                     </span>
                 </div>
-                <p class="text-[11px] dark:text-[#858585] text-[#737B71] hidden sm:block leading-none mt-0.5">
+                <p class="text-xs dark:text-[#8A948E] text-[#737B71] hidden sm:block leading-none mt-0.5 truncate max-w-[240px] xl:max-w-none">
                     Sistem Informasi Peternakan Kabupaten Banyumas
                 </p>
             </div>
@@ -303,7 +304,7 @@ onUnmounted(() => {
                     class="w-52 xl:w-64 h-9 dark:bg-[#111111] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] focus:dark:border-[#00D084]/60 focus:border-[#00D084]/60 rounded-lg pl-9 pr-16 text-xs dark:text-[#F5F5F5] text-[#171B17] dark:placeholder:text-[#858585] placeholder:text-[#737B71] outline-none transition-colors"
                 />
                 <div class="absolute right-2 flex items-center pointer-events-none">
-                    <kbd class="px-1.5 py-0.5 text-[10px] font-mono font-medium dark:text-[#B3B3B3] text-[#555E54] dark:bg-[#181818] bg-[#E4E8E1] border dark:border-[#1E1E1E] border-[#CBD2C8] rounded shadow-xs">Ctrl + K</kbd>
+                    <kbd class="px-1.5 py-0.5 text-xs font-mono font-medium dark:text-[#B3B3B3] text-[#555E54] dark:bg-[#181818] bg-[#E4E8E1] border dark:border-[#1E1E1E] border-[#CBD2C8] rounded shadow-xs">Ctrl + K</kbd>
                 </div>
             </div>
 
@@ -312,7 +313,7 @@ onUnmounted(() => {
                 <button
                     type="button"
                     @click="isDateDropdownOpen = !isDateDropdownOpen"
-                    class="flex items-center gap-2 h-9 dark:bg-[#111111] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] hover:dark:border-[#00D084]/40 hover:border-[#171B17]/40 dark:text-[#F5F5F5] text-[#171B17] text-xs px-3 rounded-lg transition-colors cursor-pointer select-none"
+                    class="flex items-center gap-2 h-9 dark:bg-[#111111] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] hover:dark:border-[#00D084]/40 hover:border-[#171B17]/40 dark:text-[#F5F5F5] text-[#171B17] text-xs px-3 rounded-lg transition-colors cursor-pointer select-none whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
                     :title="`Rentang Waktu Data: ${selectedDateRange}`"
                     :aria-expanded="isDateDropdownOpen"
                     aria-haspopup="true"
@@ -418,7 +419,7 @@ onUnmounted(() => {
                             <button
                                 type="button"
                                 @click="applyCustomDateRange"
-                                class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#00D084] hover:bg-[#00B975] text-[#062117] transition-all shadow-xs cursor-pointer flex items-center gap-1 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
+                                class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#00D084] hover:bg-[#00B975] text-[#062117] transition-colors shadow-xs cursor-pointer flex items-center gap-1 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
                             >
                                 <Check class="w-3.5 h-3.5 stroke-[2.5]" />
                                 <span>Terapkan</span>
@@ -432,7 +433,7 @@ onUnmounted(() => {
             <button
                 type="button"
                 @click="emit('goToPublicPortal')"
-                class="h-9 px-2.5 md:px-3 rounded-lg dark:bg-[#111111] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] hover:dark:border-[#00D084]/40 hover:border-[#171B17]/40 text-xs font-medium dark:text-[#B3B3B3] text-[#444C43] hover:dark:text-[#00D084] hover:text-[#171B17] flex items-center gap-1.5 transition-colors cursor-pointer"
+                class="h-9 px-2.5 md:px-3 rounded-lg dark:bg-[#111111] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] hover:dark:border-[#00D084]/40 hover:border-[#171B17]/40 text-xs font-medium dark:text-[#B3B3B3] text-[#444C43] hover:dark:text-[#00D084] hover:text-[#171B17] flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
                 title="Buka Portal Publik (Pratinjau)"
             >
                 <Globe class="w-3.5 h-3.5" />
@@ -443,7 +444,7 @@ onUnmounted(() => {
             <button
                 type="button"
                 @click="emit('goToDinasMap')"
-                class="h-9 px-2.5 md:px-3 rounded-lg dark:bg-[#111111] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] hover:dark:border-[#00D084]/50 hover:border-[#00D084]/50 text-xs font-medium text-[#00D084] flex items-center gap-1.5 transition-colors cursor-pointer"
+                class="h-9 px-2.5 md:px-3 rounded-lg dark:bg-[#111111] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] hover:dark:border-[#00D084]/50 hover:border-[#00D084]/50 text-xs font-medium text-[#00D084] flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
                 title="Buka Peta WebGIS Kuantitatif Dinas"
             >
                 <Compass class="w-3.5 h-3.5 text-[#00D084]" />
@@ -455,7 +456,7 @@ onUnmounted(() => {
                 <button
                     type="button"
                     @click.stop="isNotificationOpen = !isNotificationOpen"
-                    class="relative w-9 h-9 rounded-lg dark:bg-[#111111] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] hover:dark:border-[#00D084]/40 hover:border-[#00D084]/40 flex items-center justify-center dark:text-[#B3B3B3] text-[#444C43] hover:dark:text-[#00D084] hover:text-[#171B17] cursor-pointer transition-colors"
+                    class="relative w-9 h-9 rounded-lg dark:bg-[#111111] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] hover:dark:border-[#00D084]/40 hover:border-[#00D084]/40 flex items-center justify-center dark:text-[#B3B3B3] text-[#444C43] hover:dark:text-[#00D084] hover:text-[#171B17] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
                     :class="{ 'dark:border-[#00D084] border-[#00D084] dark:text-[#00D084] text-[#00D084]': isNotificationOpen }"
                     :aria-expanded="isNotificationOpen"
                     aria-haspopup="true"
@@ -487,7 +488,7 @@ onUnmounted(() => {
             <button
                 type="button"
                 @click="emit('selectTab', 'profile')"
-                class="flex items-center gap-2 pl-2 pr-3 h-9 rounded-lg dark:bg-[#111111] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] hover:dark:border-[#00D084]/50 hover:border-[#00D084]/50 cursor-pointer transition-colors"
+                class="flex items-center gap-2 pl-2 pr-3 h-9 rounded-lg dark:bg-[#111111] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] hover:dark:border-[#00D084]/50 hover:border-[#00D084]/50 cursor-pointer transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
                 :title="`Profil: ${props.userName} (${userRoleBadge.label})`"
             >
                 <div class="w-7 h-7 rounded-full bg-[#00D084] text-[#062117] font-bold text-xs flex items-center justify-center shrink-0 shadow-xs">
@@ -495,7 +496,7 @@ onUnmounted(() => {
                 </div>
                 <div class="hidden sm:flex flex-col text-left leading-tight">
                     <span class="text-xs font-bold dark:text-[#F5F5F5] text-[#171B17] truncate max-w-28">{{ props.userName }}</span>
-                    <span class="text-[10px] font-medium" :class="userRoleBadge.colorClass">{{ userRoleBadge.label }}</span>
+                    <span class="text-xs font-medium" :class="userRoleBadge.colorClass">{{ userRoleBadge.label }}</span>
                 </div>
                 <ChevronDown class="w-3 h-3 dark:text-[#858585] text-[#737B71] hidden sm:inline" />
             </button>

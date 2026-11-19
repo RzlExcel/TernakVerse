@@ -15,9 +15,9 @@ interface LlmDriverInterface
     /**
      * Generate complete chat response and handle tool calls synchronously.
      *
-     * @param array<int, array<string, mixed>> $messages Chat history messages (role, content, tool_calls, etc.)
-     * @param array<int, array<string, mixed>> $tools JSON Schema definitions of available function tools
-     * @param array<string, mixed> $options Provider-specific options (model, temperature, timeout, etc.)
+     * @param  array<int, array<string, mixed>>  $messages  Chat history messages (role, content, tool_calls, etc.)
+     * @param  array<int, array<string, mixed>>  $tools  JSON Schema definitions of available function tools
+     * @param  array<string, mixed>  $options  Provider-specific options (model, temperature, timeout, etc.)
      * @return array{
      *     content: ?string,
      *     tool_calls: array<int, array<string, mixed>>,
@@ -31,9 +31,9 @@ interface LlmDriverInterface
     /**
      * Stream progressive tokens or tool call events via a PHP Generator.
      *
-     * @param array<int, array<string, mixed>> $messages Chat history messages
-     * @param array<int, array<string, mixed>> $tools JSON Schema definitions of available function tools
-     * @param array<string, mixed> $options Provider-specific options
+     * @param  array<int, array<string, mixed>>  $messages  Chat history messages
+     * @param  array<int, array<string, mixed>>  $tools  JSON Schema definitions of available function tools
+     * @param  array<string, mixed>  $options  Provider-specific options
      * @return Generator<int, array{
      *     content?: ?string,
      *     tool_calls?: array<int, array<string, mixed>>,

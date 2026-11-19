@@ -26,12 +26,12 @@ html {
     --color-primary-soft: #E4E8E1;
     --color-primary-text: #FFFFFF;
 
-    /* Typography (Light) */
+    /* Typography (Light — WCAG 2.2 AA Calibrated) */
     --color-text: #171B17;
     --color-text-primary: #171B17;
     --color-text-secondary: #444C43;
-    --color-text-muted: #737B71;
-    --color-text-disabled: #A8AEA5;
+    --color-text-muted: #5F675D;
+    --color-text-disabled: #959C92;
 
     /* Supporting Organic Earth */
     --color-harvest: #F0A52B;
@@ -120,12 +120,12 @@ html {
     --color-lime: #A3D94A;
     --color-moss: #354B35;
 
-    /* Typography (Pure Obsidian High-Contrast Dark) */
+    /* Typography (Pure Obsidian High-Contrast Dark — WCAG 2.2 AA Calibrated >= 4.8:1) */
     --color-text: #F5F5F5;
     --color-text-primary: #F5F5F5;
-    --color-text-secondary: #B3B3B3;
-    --color-text-muted: #737373;
-    --color-text-disabled: #555555;
+    --color-text-secondary: #B8C0BC;
+    --color-text-muted: #8A948E;
+    --color-text-disabled: #5C645F;
 
     /* Choropleth Multicolor 5-class Scale */
     --color-choro-1: #3B82A0;
@@ -159,20 +159,41 @@ html {
 
 /* Solid & High-Contrast Panel Utilities */
 .glass-panel,
-.dark-gis-panel {
+.dark-gis-panel,
+.tv-surface {
     background: var(--color-surface);
     border: 1px solid var(--color-border);
 }
 
 .glass-card,
-.dark-gis-card {
+.dark-gis-card,
+.tv-surface-raised,
+.tv-card {
     background: var(--color-surface-raised);
     border: 1px solid var(--color-border);
-    box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.15);
+    border-radius: 12px;
+    box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.14);
 }
 .dark .glass-card,
-.dark .dark-gis-card {
-    box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.5);
+.dark .dark-gis-card,
+.dark .tv-surface-raised,
+.dark .tv-card {
+    box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.45);
+}
+
+.tv-header {
+    height: 56px;
+    background: var(--color-surface);
+    border-bottom: 1px solid var(--color-border);
+}
+
+.tv-hairline {
+    border-color: var(--color-border);
+}
+
+.tv-focus-ring:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px var(--color-bg), 0 0 0 4px var(--color-primary);
 }
 
 /* Respons Tombol Primer Ergonomis */
@@ -190,13 +211,21 @@ html {
     justify-content: center;
     padding: 0 16px;
     cursor: pointer;
-    transition: all 150ms ease;
+    transition: background-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+        border-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+        color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+        box-shadow 150ms cubic-bezier(0.22, 1, 0.36, 1),
+        transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
     user-select: none;
 }
 .btn-primary-tactile:hover {
     background: #262D26;
     border-color: #3A3A3A;
     box-shadow: 0 2px 4px 0 rgba(0, 0, 0, 0.1);
+}
+.btn-primary-tactile:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px var(--color-bg), 0 0 0 4px var(--color-primary);
 }
 .btn-primary-tactile:active {
     transform: translateY(1px);
@@ -233,13 +262,21 @@ html {
     justify-content: center;
     padding: 0 14px;
     cursor: pointer;
-    transition: all 150ms ease;
+    transition: background-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+        border-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+        color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+        box-shadow 150ms cubic-bezier(0.22, 1, 0.36, 1),
+        transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
     user-select: none;
 }
 .btn-secondary-tactile:hover {
     background: var(--color-surface-hover);
     border-color: var(--color-border-strong);
     color: var(--color-text);
+}
+.btn-secondary-tactile:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px var(--color-bg), 0 0 0 4px var(--color-primary);
 }
 .btn-secondary-tactile:active {
     transform: translateY(1px);
@@ -260,13 +297,21 @@ html {
     justify-content: center;
     padding: 0 14px;
     cursor: pointer;
-    transition: all 150ms ease;
+    transition: background-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+        border-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+        color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+        box-shadow 150ms cubic-bezier(0.22, 1, 0.36, 1),
+        transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
     user-select: none;
 }
 .btn-danger-tactile:hover {
     background: rgba(220, 98, 95, 0.2);
     border-color: #DC625F;
     color: #DC625F;
+}
+.btn-danger-tactile:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px var(--color-bg), 0 0 0 4px #DC625F;
 }
 .dark .btn-danger-tactile:hover {
     color: #FFFFFF;
@@ -284,7 +329,9 @@ html {
     padding: 0 12px;
     font-size: 0.875rem;
     outline: none;
-    transition: all 150ms ease;
+    transition: border-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+        box-shadow 150ms cubic-bezier(0.22, 1, 0.36, 1),
+        background-color 150ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .input-tactile::placeholder {
     color: var(--color-text-muted);
@@ -292,6 +339,17 @@ html {
 .input-tactile:focus {
     border-color: var(--color-primary);
     box-shadow: 0 0 0 2px var(--color-primary-soft);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
 }
 
 /* Pola Zona Penyakit */

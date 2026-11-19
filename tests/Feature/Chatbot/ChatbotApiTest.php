@@ -149,7 +149,7 @@ final class ChatbotApiTest extends TestCase
         $content = $response->streamedContent();
 
         $this->assertStringContainsString('event: metadata', $content);
-        $this->assertStringContainsString('"conversation_id":"' . $convId . '"', $content);
+        $this->assertStringContainsString('"conversation_id":"'.$convId.'"', $content);
         $this->assertStringContainsString('event: chunk', $content);
         $this->assertStringContainsString('Populasi ternak sapi potong', $content);
         $this->assertStringContainsString('event: done', $content);
@@ -172,7 +172,7 @@ final class ChatbotApiTest extends TestCase
         $lastStatus = 200;
         for ($i = 0; $i < 61; $i++) {
             $resp = $this->postJson('/api/v1/chatbot/chat', [
-                'message' => 'Ping ' . $i,
+                'message' => 'Ping '.$i,
             ]);
             $lastStatus = $resp->getStatusCode();
             if ($lastStatus === 429) {
@@ -232,6 +232,7 @@ final class ChatbotApiTest extends TestCase
             'role' => 'peternak',
             'aktif' => true,
         ]);
+        $user->id = 42;
 
         $convId = (string) Str::uuid();
         ChatbotConversation::create([

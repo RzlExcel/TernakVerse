@@ -2,10 +2,10 @@
 
 namespace App\Http\Requests\Internal;
 
-use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Validation\Validator;
 use App\Models\Komoditas;
 use App\Models\Penyakit;
+use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Validator;
 
 class KasusPenyakitRequest extends FormRequest
 {
@@ -53,7 +53,7 @@ class KasusPenyakitRequest extends FormRequest
                     $penyakit = Penyakit::find($penyakitId);
                     $komoditas = Komoditas::find($komoditasId);
 
-                    if (!$penyakit || !$komoditas) {
+                    if (! $penyakit || ! $komoditas) {
                         return;
                     }
 
@@ -63,7 +63,7 @@ class KasusPenyakitRequest extends FormRequest
                     // Aturan 1: PMK hanya menjangkiti hewan berkuku belah (Artiodactyla: Sapi, Kambing, Domba)
                     if ($penyakitKode === 'PMK') {
                         $rentanPmk = ['SAPI_POTONG', 'SAPI_PERAH', 'KAMBING', 'DOMBA'];
-                        if (!in_array($komoditasKode, $rentanPmk)) {
+                        if (! in_array($komoditasKode, $rentanPmk)) {
                             $validator->errors()->add(
                                 'komoditas_id',
                                 "Wabah PMK (Penyakit Mulut dan Kuku) hanya menyerang hewan berkuku belah (Sapi Potong, Sapi Perah, Kambing, Domba). Komoditas {$komoditas->nama} tidak rentan terhadap PMK."
@@ -74,7 +74,7 @@ class KasusPenyakitRequest extends FormRequest
                     // Aturan 2: LSD (Lumpy Skin Disease) secara biologis HANYA menyerang sapi/kerbau (Bovine)
                     if ($penyakitKode === 'LSD') {
                         $rentanLsd = ['SAPI_POTONG', 'SAPI_PERAH'];
-                        if (!in_array($komoditasKode, $rentanLsd)) {
+                        if (! in_array($komoditasKode, $rentanLsd)) {
                             $validator->errors()->add(
                                 'komoditas_id',
                                 "Wabah LSD (Lumpy Skin Disease) secara virologis HANYA menyerang sapi (Sapi Potong dan Sapi Perah). Komoditas {$komoditas->nama} tidak dapat terjangkit LSD."
@@ -82,7 +82,7 @@ class KasusPenyakitRequest extends FormRequest
                         }
                     }
                 }
-            }
+            },
         ];
     }
 

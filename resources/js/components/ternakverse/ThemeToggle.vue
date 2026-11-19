@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref, onMounted, onUnmounted } from 'vue';
+import { usePage } from '@inertiajs/vue3';
 import { Sun, Moon } from 'lucide-vue-next';
 import { useAppearance } from '@/composables/useAppearance';
 
@@ -13,11 +14,44 @@ const props = withDefaults(defineProps<ThemeToggleProps>(), {
     compact: false,
 });
 
+const page = usePage();
+const liveForcedDark = ref<boolean | null>(null);
+
+function handleFeaturesUpdated(e: Event) {
+    const customEvent = e as CustomEvent<{ dark_mode_forced?: boolean }>;
+    if (customEvent?.detail && typeof customEvent.detail.dark_mode_forced !== 'undefined') {
+        liveForcedDark.value = Boolean(customEvent.detail.dark_mode_forced);
+    }
+}
+
+onMounted(() => {
+    if (typeof window !== 'undefined') {
+        window.addEventListener('governance:features-updated', handleFeaturesUpdated);
+    }
+});
+
+onUnmounted(() => {
+    if (typeof window !== 'undefined') {
+        window.removeEventListener('governance:features-updated', handleFeaturesUpdated);
+    }
+});
+
+const isForcedDark = computed<boolean>(() => {
+    if (liveForcedDark.value !== null) {
+        return liveForcedDark.value;
+    }
+    const features = (page?.props as Record<string, any>)?.features;
+    return Boolean(features?.dark_mode_forced);
+});
+
 const { updateAppearance, resolvedAppearance } = useAppearance();
 
-const isDark = computed(() => resolvedAppearance.value === 'dark');
+const isDark = computed(() => isForcedDark.value || resolvedAppearance.value === 'dark');
 
 function toggleTheme(): void {
+    if (isForcedDark.value) {
+        return;
+    }
     const next = isDark.value ? 'light' : 'dark';
     updateAppearance(next);
 }
@@ -59,10 +93,16 @@ const iconSizeClasses = computed(() => {
 });
 
 const titleText = computed(() => {
+    if (isForcedDark.value) {
+        return 'Mode Gelap Diwajibkan oleh Sistem';
+    }
     return isDark.value ? 'Mode Terang' : 'Mode Gelap';
 });
 
 const ariaLabelText = computed(() => {
+    if (isForcedDark.value) {
+        return 'Mode Gelap Diwajibkan oleh Sistem';
+    }
     return isDark.value ? 'Mode Terang' : 'Mode Gelap';
 });
 </script>
@@ -71,9 +111,11 @@ const ariaLabelText = computed(() => {
     <button
         type="button"
         @click="toggleTheme"
+        :disabled="isForcedDark"
         :class="[
             buttonSizeClasses,
-            'inline-flex items-center justify-center font-medium rounded-lg border transition-colors duration-150 cursor-pointer select-none',
+            'inline-flex items-center justify-center font-medium rounded-lg border transition-colors duration-150 select-none',
+            isForcedDark ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer',
             'focus:outline-none focus-visible:ring-2 focus-visible:ring-[#171B17] dark:focus-visible:ring-[#00D084]',
             'dark:bg-[#111111] dark:hover:bg-[#181818] dark:active:bg-[#1E1E1E] dark:border-[#1E1E1E] dark:hover:border-[#282828] dark:text-[#B3B3B3] dark:hover:text-[#F5F5F5]',
             'bg-[#FFFFFF] hover:bg-[#F4F5F2] active:bg-[#E8EBE5] border-[#E0E4DD] hover:border-[#C8CEC4] text-[#444C43] hover:text-[#171B17]',

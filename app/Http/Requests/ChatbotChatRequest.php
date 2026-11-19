@@ -26,7 +26,7 @@ class ChatbotChatRequest extends FormRequest
         return [
             'message' => ['required', 'string', 'max:2000'],
             'conversation_id' => ['nullable', 'string', 'uuid'],
-            'session_token' => ['nullable', 'string', 'max:80'],
+            'session_token' => ['nullable', 'string', 'min:8', 'max:80'],
             'provider' => ['nullable', 'string', 'in:gemini,openai,ollama,mock'],
         ];
     }

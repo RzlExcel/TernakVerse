@@ -2,10 +2,10 @@
 
 namespace Database\Seeders;
 
+use App\Models\FasilitasRph;
+use App\Models\Kecamatan;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
-use App\Models\Kecamatan;
-use App\Models\FasilitasRph;
 
 class FasilitasRphSeeder extends Seeder
 {
@@ -15,7 +15,7 @@ class FasilitasRphSeeder extends Seeder
      */
     public function run(): void
     {
-        $hasPostgis = !empty(DB::select("SELECT 1 FROM pg_extension WHERE extname = 'postgis'"));
+        $hasPostgis = ! empty(DB::select("SELECT 1 FROM pg_extension WHERE extname = 'postgis'"));
 
         $rphList = [
             [
@@ -81,8 +81,8 @@ class FasilitasRphSeeder extends Seeder
         ];
 
         foreach ($rphList as $rph) {
-            $kec = Kecamatan::where('nama_kecamatan', 'ILIKE', '%' . $rph['nama_kecamatan'] . '%')->first();
-            if (!$kec) {
+            $kec = Kecamatan::where('nama_kecamatan', 'ILIKE', '%'.$rph['nama_kecamatan'].'%')->first();
+            if (! $kec) {
                 continue;
             }
 
@@ -95,7 +95,7 @@ class FasilitasRphSeeder extends Seeder
 
             if ($hasPostgis) {
                 if ($existing) {
-                    DB::statement("
+                    DB::statement('
                         UPDATE fasilitas_rph 
                         SET kecamatan_id = ?,
                             alamat_lengkap = ?,
@@ -107,7 +107,7 @@ class FasilitasRphSeeder extends Seeder
                             nomor_kontak = ?,
                             updated_at = NOW()
                         WHERE id = ?
-                    ", [
+                    ', [
                         $kec->id,
                         $rph['alamat_lengkap'],
                         $rph['jenis_pengelola'],
@@ -120,7 +120,7 @@ class FasilitasRphSeeder extends Seeder
                         $existing->id,
                     ]);
                 } else {
-                    DB::statement("
+                    DB::statement('
                         INSERT INTO fasilitas_rph (
                             kecamatan_id, nama_rph, alamat_lengkap, jenis_pengelola,
                             jenis_hewan_potong, kapasitas_potong_ekor_hari, status_operasional,
@@ -130,7 +130,7 @@ class FasilitasRphSeeder extends Seeder
                             ?, ?, ?,
                             ST_SetSRID(ST_MakePoint(?, ?), 4326), ?, NOW(), NOW()
                         )
-                    ", [
+                    ', [
                         $kec->id,
                         $rph['nama_rph'],
                         $rph['alamat_lengkap'],

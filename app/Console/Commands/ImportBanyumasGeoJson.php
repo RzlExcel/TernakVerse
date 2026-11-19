@@ -2,10 +2,10 @@
 
 namespace App\Console\Commands;
 
+use App\Models\Desa;
+use App\Models\Kecamatan;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
-use App\Models\Kecamatan;
-use App\Models\Desa;
 
 class ImportBanyumasGeoJson extends Command
 {
@@ -69,18 +69,20 @@ class ImportBanyumasGeoJson extends Command
             }
         }
 
-        if (!$kecamatanFile) {
-            $this->error("Berkas GeoJSON Kecamatan tidak ditemukan di jalur pencarian.");
+        if (! $kecamatanFile) {
+            $this->error('Berkas GeoJSON Kecamatan tidak ditemukan di jalur pencarian.');
+
             return Command::FAILURE;
         }
 
-        if (!$desaFile) {
-            $this->error("Berkas GeoJSON Desa tidak ditemukan di jalur pencarian.");
+        if (! $desaFile) {
+            $this->error('Berkas GeoJSON Desa tidak ditemukan di jalur pencarian.');
+
             return Command::FAILURE;
         }
 
-        $hasPostgis = !empty(DB::select("SELECT 1 FROM pg_extension WHERE extname = 'postgis'"));
-        $this->info("Status PostGIS Database: " . ($hasPostgis ? "AKTIF (Native Geometry & GiST)" : "FALLBACK (JSONB)"));
+        $hasPostgis = ! empty(DB::select("SELECT 1 FROM pg_extension WHERE extname = 'postgis'"));
+        $this->info('Status PostGIS Database: '.($hasPostgis ? 'AKTIF (Native Geometry & GiST)' : 'FALLBACK (JSONB)'));
 
         // Step 1: Import Kecamatan
         $this->importKecamatan($kecamatanFile, $hasPostgis);
@@ -109,8 +111,9 @@ class ImportBanyumasGeoJson extends Command
         $raw = file_get_contents($filePath);
         $data = json_decode($raw, true);
 
-        if (!isset($data['features']) || !is_array($data['features'])) {
+        if (! isset($data['features']) || ! is_array($data['features'])) {
             $this->error("Struktur GeoJSON kecamatan tidak valid (tidak ada properti 'features').");
+
             return;
         }
 
@@ -128,20 +131,22 @@ class ImportBanyumasGeoJson extends Command
             $props = $feature['properties'] ?? [];
             $geometry = $feature['geometry'] ?? null;
 
-            if (!$geometry) {
+            if (! $geometry) {
                 $bar->advance();
+
                 continue;
             }
 
             // Ekstrak kode dan nama kecamatan
             $kodeKec = $props['kode_kec'] ?? $props['fid'] ?? $props['kdcpum'] ?? null;
             $namaKec = $props['kecamatan'] ?? $props['nama'] ?? $props['wadmkc'] ?? 'Tanpa Nama';
-            
+
             // Bersihkan format "Kecamatan ..." jika ada
             $cleanNama = trim(preg_replace('/^Kecamatan\s+/i', '', $namaKec));
 
-            if (!$kodeKec) {
+            if (! $kodeKec) {
                 $bar->advance();
+
                 continue;
             }
 
@@ -151,7 +156,7 @@ class ImportBanyumasGeoJson extends Command
             $luasKm2 = null;
             if ($hasPostgis) {
                 try {
-                    $calc = DB::select("SELECT ROUND((ST_Area(ST_GeomFromGeoJSON(?)::geography) / 1000000.0)::numeric, 2) AS luas_km2", [$geomJson]);
+                    $calc = DB::select('SELECT ROUND((ST_Area(ST_GeomFromGeoJSON(?)::geography) / 1000000.0)::numeric, 2) AS luas_km2', [$geomJson]);
                     $luasKm2 = $calc[0]->luas_km2 ?? null;
                 } catch (\Throwable $e) {
                     $luasKm2 = null;
@@ -220,8 +225,9 @@ class ImportBanyumasGeoJson extends Command
         $raw = file_get_contents($filePath);
         $data = json_decode($raw, true);
 
-        if (!isset($data['features']) || !is_array($data['features'])) {
+        if (! isset($data['features']) || ! is_array($data['features'])) {
             $this->error("Struktur GeoJSON desa tidak valid (tidak ada properti 'features').");
+
             return;
         }
 
@@ -246,9 +252,10 @@ class ImportBanyumasGeoJson extends Command
             $props = $feature['properties'] ?? [];
             $geometry = $feature['geometry'] ?? null;
 
-            if (!$geometry) {
+            if (! $geometry) {
                 $skipped++;
                 $bar->advance();
+
                 continue;
             }
 
@@ -257,8 +264,8 @@ class ImportBanyumasGeoJson extends Command
             $namaDesaClean = trim(preg_replace('/^(Desa|Kelurahan)\s+/i', '', $namaDesa));
 
             $rawJenis = $props['jenis_kd'] ?? 'Desa';
-            $jenis = (stripos($rawJenis, 'kelurahan') !== false || stripos($namaDesa, 'kelurahan') !== false) 
-                ? 'Kelurahan' 
+            $jenis = (stripos($rawJenis, 'kelurahan') !== false || stripos($namaDesa, 'kelurahan') !== false)
+                ? 'Kelurahan'
                 : 'Desa';
 
             $kodeKec = $props['kode_kec'] ?? null;
@@ -275,9 +282,10 @@ class ImportBanyumasGeoJson extends Command
                 }
             }
 
-            if (!$kecamatanId || !$kodeKd) {
+            if (! $kecamatanId || ! $kodeKd) {
                 $skipped++;
                 $bar->advance();
+
                 continue;
             }
 
@@ -317,7 +325,7 @@ class ImportBanyumasGeoJson extends Command
                 $coords = $geometry['coordinates'][0][0][0] ?? [109.2302, -7.4243];
                 $pointFallback = [
                     'type' => 'Point',
-                    'coordinates' => [$coords[0], $coords[1]]
+                    'coordinates' => [$coords[0], $coords[1]],
                 ];
 
                 Desa::updateOrCreate(

@@ -2,19 +2,18 @@
 
 namespace App\Http\Controllers;
 
-use App\Http\Controllers\Controller;
+use App\Models\Desa;
+use App\Models\FasilitasRph;
+use App\Models\KasusPenyakit;
+use App\Models\KategoriProduksi;
+use App\Models\Kecamatan;
+use App\Models\Komoditas;
+use App\Models\Penyakit;
+use App\Models\PopulasiTernak;
+use App\Models\ProduksiTernak;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
-use App\Models\PopulasiTernak;
-use App\Models\ProduksiTernak;
-use App\Models\KasusPenyakit;
-use App\Models\FasilitasRph;
-use App\Models\Kecamatan;
-use App\Models\Desa;
-use App\Models\Komoditas;
-use App\Models\KategoriProduksi;
-use App\Models\Penyakit;
 
 class AdminPanelController extends Controller
 {
@@ -51,11 +50,11 @@ class AdminPanelController extends Controller
 
         // 2. KAMUS ATURAN BIOLOGIS (ALLOWED RELATIONS UNTUK DROPDOWN MODAL DINAMIS)
         $allowedRelations = [
-            'susu'   => ['SAPI_PERAH', 'KAMBING', 'DOMBA'],
-            'telur'  => ['AYAM_TELUR'],
+            'susu' => ['SAPI_PERAH', 'KAMBING', 'DOMBA'],
+            'telur' => ['AYAM_TELUR'],
             'daging' => ['SAPI_POTONG', 'SAPI_PERAH', 'KAMBING', 'DOMBA', 'AYAM_POTONG', 'AYAM_TELUR'],
-            'pmk'    => ['SAPI_POTONG', 'SAPI_PERAH', 'KAMBING', 'DOMBA'],
-            'lsd'    => ['SAPI_POTONG', 'SAPI_PERAH'],
+            'pmk' => ['SAPI_POTONG', 'SAPI_PERAH', 'KAMBING', 'DOMBA'],
+            'lsd' => ['SAPI_POTONG', 'SAPI_PERAH'],
         ];
 
         // 3. MASTER OPTIONS UNTUK FORM FILTER & INPUT

@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
-use App\Models\KnowledgeChunk;
 use App\Models\KnowledgeDocument;
+use App\Services\Chatbot\EmbeddingService;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -140,7 +140,7 @@ class IngestKnowledgeCommand extends Command
         if (is_dir($targetPath)) {
             $dirFiles = glob($targetPath.DIRECTORY_SEPARATOR.'*.{md,txt,json}', GLOB_BRACE) ?: [];
             $filesToProcess = $dirFiles;
-            $this->info("Menemukan ".count($filesToProcess)." file dokumen di direktori: {$targetPath}");
+            $this->info('Menemukan '.count($filesToProcess)." file dokumen di direktori: {$targetPath}");
         } else {
             $filesToProcess = [$targetPath];
         }
@@ -158,6 +158,7 @@ class IngestKnowledgeCommand extends Command
             $rawContent = file_get_contents($filePath);
             if ($rawContent === false || trim($rawContent) === '') {
                 $this->warn("Melewati file kosong: {$filePath}");
+
                 continue;
             }
 
@@ -241,7 +242,7 @@ class IngestKnowledgeCommand extends Command
             // Bersihkan chunk lama agar operasi idempotent
             $doc->chunks()->delete();
 
-            $embeddingService = app(\App\Services\Chatbot\EmbeddingService::class);
+            $embeddingService = app(EmbeddingService::class);
             $totalCount = count($chunks);
             foreach ($chunks as $index => $chunkText) {
                 $tokenCount = $this->estimateTokenCount($chunkText);
@@ -281,10 +282,7 @@ class IngestKnowledgeCommand extends Command
      * (ekivalen 512 - 1024 token) dan overlap semantik ~15% menggunakan urutan separator hierarkis:
      * ["\n\n", "\n", "Definisi:", "Gejala:", "Pengendalian:", "SOP:", ". "]
      *
-     * @param string $text
-     * @param int $maxChars
-     * @param int $overlapChars
-     * @param list<string>|null $separators
+     * @param  list<string>|null  $separators
      * @return list<string>
      */
     public function chunkText(
@@ -326,7 +324,7 @@ class IngestKnowledgeCommand extends Command
         // Khusus separator kata kunci, pertahankan kata kuncinya di awal bagian
         $isKeyword = in_array($chosenSeparator, ['Definisi:', 'Gejala:', 'Pengendalian:', 'SOP:'], true);
         if ($isKeyword) {
-            $rawParts = preg_split('/(?=' . preg_quote($chosenSeparator, '/') . ')/u', $text, -1, PREG_SPLIT_NO_EMPTY);
+            $rawParts = preg_split('/(?='.preg_quote($chosenSeparator, '/').')/u', $text, -1, PREG_SPLIT_NO_EMPTY);
             $parts = $rawParts ?: [$text];
         } else {
             $parts = explode($chosenSeparator, $text);
@@ -354,11 +352,12 @@ class IngestKnowledgeCommand extends Command
                         $chunks[] = $subChunk;
                     }
                 }
+
                 continue;
             }
 
             $joiner = $isKeyword ? "\n\n" : $chosenSeparator;
-            $candidate = ($currentChunk === '') ? $trimmedPart : $currentChunk . $joiner . $trimmedPart;
+            $candidate = ($currentChunk === '') ? $trimmedPart : $currentChunk.$joiner.$trimmedPart;
 
             if (mb_strlen($candidate) <= $maxChars) {
                 $currentChunk = $candidate;
@@ -368,7 +367,7 @@ class IngestKnowledgeCommand extends Command
 
                     // Ambil overlap ~15% dari akhir chunk sebelumnya
                     $overlap = $this->extractOverlap($currentChunk, $overlapChars);
-                    $currentChunk = ($overlap !== '') ? $overlap . "\n\n" . $trimmedPart : $trimmedPart;
+                    $currentChunk = ($overlap !== '') ? $overlap."\n\n".$trimmedPart : $trimmedPart;
                 } else {
                     $currentChunk = $trimmedPart;
                 }
@@ -491,7 +490,7 @@ class IngestKnowledgeCommand extends Command
                     'spesies_terkait' => ['sapi potong', 'sapi perah', 'kerbau', 'kambing', 'domba', 'babi'],
                     'tingkat_risiko' => 'DARURAT (Kritis)',
                 ],
-                'content' => <<<MARKDOWN
+                'content' => <<<'MARKDOWN'
 # Pedoman Pengendalian dan Penanggulangan Penyakit Mulut dan Kuku (PMK) Kabupaten Banyumas 2024
 
 Definisi: Penyakit Mulut dan Kuku (PMK) atau Foot and Mouth Disease (FMD) adalah penyakit hewan menular akut yang menyerang hewan berkuku genap/belah (artiodactyla) seperti sapi potong, sapi perah, kerbau, kambing, domba, dan babi. Agen penyebab adalah Aphthovirus dari famili Picornaviridae yang memiliki daya tular sangat tinggi melalui kontak langsung, aerosol pernapasan jarak jauh, pakan/air minum terkontaminasi, serta perantara manusia dan kendaraan angkut ternak.
@@ -548,7 +547,7 @@ MARKDOWN
                     'spesies_terkait' => ['sapi potong', 'sapi perah', 'kerbau'],
                     'tingkat_risiko' => 'WASPADA (Moderat)',
                 ],
-                'content' => <<<MARKDOWN
+                'content' => <<<'MARKDOWN'
 # Pedoman Kesiapsiagaan dan Penanganan Lumpy Skin Disease (LSD) Ternak Sapi
 
 Definisi: Lumpy Skin Disease (LSD) atau penyakit cacar benjol sapi adalah penyakit menular viral pada sapi dan kerbau yang disebabkan oleh Lumpy Skin Disease Virus (LSDV), anggota genus Capripoxvirus dalam famili Poxviridae. Karakteristik utama penyakit ini adalah munculnya nodul kulit khas di seluruh tubuh yang dapat menimbulkan kerusakan permanen pada kulit ternak, kehilangan berat badan parah, kemandulan temporer, dan penurunan produksi peternakan secara masif.
@@ -596,7 +595,7 @@ MARKDOWN
                     'spesies_terkait' => ['sapi potong', 'sapi perah', 'kambing', 'domba', 'unggas'],
                     'tingkat_risiko' => 'PENCEGAHAN & SANITASI',
                 ],
-                'content' => <<<MARKDOWN
+                'content' => <<<'MARKDOWN'
 # Standar Operasional Prosedur (SOP) Biosekuriti Kandang Peternakan Rakyat Banyumas
 
 Definisi: Biosekuriti kandang adalah serangkaian tindakan operasional, struktural, dan manajemen kebersihan yang dirancang untuk mencegah masuknya agen penyakit infeksius ke dalam kompleks peternakan (bio-eksklusi), mencegah penularan antarkandang di dalam peternakan (bio-manajemen), serta menahan keluarnya bibit penyakit ke lingkungan luar peternakan (bio-kontainmen). Tiga pilar utama biosekuriti adalah Isolasi, Sanitasi/Pembersihan, dan Desinfeksi.
@@ -646,7 +645,7 @@ MARKDOWN
                     'spesies_terkait' => ['semua komoditas ternak'],
                     'tingkat_risiko' => 'REGULASI & KEWAJIBAN HUKUM',
                 ],
-                'content' => <<<MARKDOWN
+                'content' => <<<'MARKDOWN'
 # Peraturan Daerah Kabupaten Banyumas Nomor 7 Tahun 2023 tentang Penyelenggaraan Peternakan dan Kesehatan Hewan
 
 Definisi: Peraturan Daerah Kabupaten Banyumas Nomor 7 Tahun 2023 merupakan landasan hukum resmi penyelenggaraan urusan peternakan, perbibitan, pakan, kesehatan hewan, kesehatan masyarakat veteriner (Kesmavet), dan perlindungan kesejahteraan hewan (animal welfare) di seluruh wilayah administratif Kabupaten Banyumas yang terdiri dari 27 Kecamatan dan 331 Desa/Kelurahan.
@@ -690,7 +689,7 @@ MARKDOWN
                     'spesies_terkait' => ['sapi potong', 'kerbau', 'kambing', 'domba', 'unggas'],
                     'tingkat_risiko' => 'KESMAVET & PENJAMINAN HALAL',
                 ],
-                'content' => <<<MARKDOWN
+                'content' => <<<'MARKDOWN'
 # Petunjuk Teknis Rumah Potong Hewan (RPH) dan Penjaminan Daging ASUH (Aman, Sehat, Utuh, Halal)
 
 Definisi: Daging ASUH adalah standar kualitas daging konsumsi masyarakat yang memenuhi kriteria:

@@ -50,6 +50,7 @@ class CheckIpAccessAndMaintenance
                 'up',
                 'login',
                 'logout',
+                'csrf-token',
                 'internal/login',
                 'internal/logout',
                 'admin/api/governance/state',
@@ -63,7 +64,9 @@ class CheckIpAccessAndMaintenance
                 );
                 $scheduledEnd = $this->governanceService->get('maintenance.scheduled_end', null);
 
-                if ($request->expectsJson() || $request->is('admin/*', 'internal/*', 'api/*')) {
+                $isApi = $request->is('api/*', 'admin/api/*') || ($request->expectsJson() && ! $request->header('X-Inertia'));
+
+                if ($isApi) {
                     return response()->json([
                         'status' => 'maintenance',
                         'error_code' => 'SYSTEM_MAINTENANCE',
@@ -72,7 +75,14 @@ class CheckIpAccessAndMaintenance
                     ], Response::HTTP_SERVICE_UNAVAILABLE);
                 }
 
-                abort(Response::HTTP_SERVICE_UNAVAILABLE, $message);
+                if ($request->header('X-Inertia')) {
+                    return response('', 409)->header('X-Inertia-Location', $request->fullUrl());
+                }
+
+                return response()->view('errors.503', [
+                    'message' => $message,
+                    'scheduledEnd' => $scheduledEnd,
+                ], Response::HTTP_SERVICE_UNAVAILABLE);
             }
         }
 

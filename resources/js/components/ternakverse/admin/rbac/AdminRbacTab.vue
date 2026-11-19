@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue';
+import { getCsrfToken } from '@/lib/csrf';
 import {
     ShieldCheck,
     Users,
@@ -550,10 +551,10 @@ function isPermissionLocked(roleSlug: string, permSlug: string): boolean {
 
 function getPermissionLockBadge(roleSlug: string, permSlug: string): { label: string; isAmber: boolean } | null {
     if (roleSlug === 'admin' && ['rbac.manage_permissions', 'rbac.view', 'dashboard.view'].includes(permSlug)) {
-        return { label: '🔒 Wajib Sistem', isAmber: false };
+        return { label: 'Wajib Sistem', isAmber: false };
     }
     if (roleSlug === 'stakeholder' && isPermissionLocked('stakeholder', permSlug)) {
-        return { label: '🔒 Terkunci (Read-Only Policy)', isAmber: true };
+        return { label: 'Terkunci (Read-Only Policy)', isAmber: true };
     }
     return null;
 }
@@ -707,6 +708,7 @@ function submitAddRole(): void {
         headers: {
             'Content-Type': 'application/json',
             'X-Requested-With': 'XMLHttpRequest',
+            'X-CSRF-TOKEN': getCsrfToken(),
         },
         body: JSON.stringify({
             name: roleForm.value.name.trim(),
@@ -771,6 +773,7 @@ function submitEditRole(): void {
         headers: {
             'Content-Type': 'application/json',
             'X-Requested-With': 'XMLHttpRequest',
+            'X-CSRF-TOKEN': getCsrfToken(),
         },
         body: JSON.stringify({
             name: roleForm.value.name.trim(),
@@ -819,6 +822,7 @@ function executeDeleteRole(): void {
         method: 'DELETE',
         headers: {
             'X-Requested-With': 'XMLHttpRequest',
+            'X-CSRF-TOKEN': getCsrfToken(),
         },
     })
         .then(async (response) => {
@@ -863,6 +867,7 @@ async function confirmSavePermissions(): Promise<void> {
             headers: {
                 'Content-Type': 'application/json',
                 'X-Requested-With': 'XMLHttpRequest',
+                'X-CSRF-TOKEN': getCsrfToken(),
             },
             body: JSON.stringify({
                 role_slug: targetSlug,
@@ -1458,8 +1463,8 @@ onMounted(async () => {
                                 {{ (permissionMatrix[selectedRoleSlug] || []).length }}/39 Izin Aktif
                             </span>
                         </div>
-                        <p class="text-[11px] text-[#737B71] dark:text-[#858585] mt-0.5">
-                            {{ hasUnsavedChanges ? '⚠️ Terdapat perubahan izin yang belum disimpan ke database sistem.' : 'Konfigurasi izin tersinkronisasi.' }}
+                        <p class="text-xs text-[#5F675D] dark:text-[#8A948E] mt-0.5">
+                            {{ hasUnsavedChanges ? 'Perhatian: Terdapat perubahan izin yang belum disimpan ke database sistem.' : 'Konfigurasi izin tersinkronisasi.' }}
                         </p>
                     </div>
                 </div>

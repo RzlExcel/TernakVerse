@@ -78,6 +78,6 @@ class KasusPenyakit extends Model
     public function scopeAktifDalamHari($query, int $hari = 14)
     {
         return $query->where('tanggal_laporan', '>=', now()->subDays($hari))
-                     ->where('kasus_aktif', '>', 0);
+            ->where('kasus_aktif', '>', 0);
     }
 }

@@ -2,8 +2,8 @@
 
 namespace Database\Seeders;
 
-use Illuminate\Database\Seeder;
 use App\Models\Komoditas;
+use Illuminate\Database\Seeder;
 
 class MasterKomoditasSeeder extends Seeder
 {

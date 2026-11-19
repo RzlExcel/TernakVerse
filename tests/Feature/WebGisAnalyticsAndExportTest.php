@@ -21,7 +21,7 @@ final class WebGisAnalyticsAndExportTest extends TestCase
         config(['database.connections.sqlite.database' => ':memory:']);
         DB::purge();
 
-        if (!Schema::hasTable('users')) {
+        if (! Schema::hasTable('users')) {
             Schema::create('users', function ($table) {
                 $table->id();
                 $table->string('name')->nullable();

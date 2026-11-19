@@ -436,15 +436,7 @@ class DatabaseBackupService
 
                         $values = [];
                         foreach ($rowArray as $val) {
-                            if ($val === null) {
-                                $values[] = 'NULL';
-                            } elseif (is_bool($val)) {
-                                $values[] = $val ? 'TRUE' : 'FALSE';
-                            } elseif (is_numeric($val) && ! is_string($val)) {
-                                $values[] = (string) $val;
-                            } else {
-                                $values[] = "'".addcslashes((string) $val, "'\\")."'";
-                            }
+                            $values[] = $this->escapeSqlValue($val, $driver);
                         }
 
                         $sql = sprintf(
@@ -463,6 +455,39 @@ class DatabaseBackupService
         }
 
         fclose($handle);
+    }
+
+    /**
+     * Format and escape a column value into a SQL literal safely for the target driver.
+     */
+    protected function escapeSqlValue(mixed $val, string $driver): string
+    {
+        if ($val === null) {
+            return 'NULL';
+        }
+
+        if (is_bool($val)) {
+            return $val ? 'TRUE' : 'FALSE';
+        }
+
+        if (is_int($val) || (is_float($val) && is_finite($val))) {
+            return (string) $val;
+        }
+
+        $cleaned = str_replace("\0", '', (string) $val);
+
+        if ($driver === 'mysql') {
+            $escaped = str_replace(
+                ['\\', "'", "\n", "\r"],
+                ['\\\\', "''", '\\n', '\\r'],
+                $cleaned
+            );
+
+            return "'{$escaped}'";
+        }
+
+        // PostgreSQL (with standard_conforming_strings = on) and SQLite treat backslash literally
+        return "'".str_replace("'", "''", $cleaned)."'";
     }
 
     /**

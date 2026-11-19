@@ -16,7 +16,6 @@ class EmbeddingService
     /**
      * Generate vector embedding for the given input text.
      *
-     * @param string $text
      * @return array<int, float>
      */
     public function generateEmbedding(string $text): array
@@ -26,7 +25,7 @@ class EmbeddingService
 
         if ($provider === 'gemini') {
             $apiKey = config('chatbot.gemini_api_key');
-            if (!empty($apiKey)) {
+            if (! empty($apiKey)) {
                 $embedding = $this->embedWithGemini($text, (string) $apiKey, $dimension);
                 if ($embedding !== null) {
                     return $embedding;
@@ -34,7 +33,7 @@ class EmbeddingService
             }
         } elseif ($provider === 'openai') {
             $apiKey = config('chatbot.openai_api_key');
-            if (!empty($apiKey)) {
+            if (! empty($apiKey)) {
                 $embedding = $this->embedWithOpenAi($text, (string) $apiKey, $dimension);
                 if ($embedding !== null) {
                     return $embedding;
@@ -58,9 +57,8 @@ class EmbeddingService
      * Compute cosine similarity between two float vectors.
      * Range: -1.0 to 1.0 (clamped).
      *
-     * @param array<int, float|int> $vecA
-     * @param array<int, float|int> $vecB
-     * @return float
+     * @param  array<int, float|int>  $vecA
+     * @param  array<int, float|int>  $vecB
      */
     public function cosineSimilarity(array $vecA, array $vecB): float
     {
@@ -94,8 +92,6 @@ class EmbeddingService
      * Compute a deterministic normalized float vector derived from SHA-256 hash segments.
      * Guarantees 100% test reliability and offline zero-cost execution.
      *
-     * @param string $text
-     * @param int|null $dimension
      * @return array<int, float>
      */
     public function generateDeterministicEmbedding(string $text, ?int $dimension = null): array
@@ -108,7 +104,7 @@ class EmbeddingService
         $round = 0;
 
         while (count($vector) < $dim) {
-            $hash = hash('sha256', $normalized . '|round:' . $round);
+            $hash = hash('sha256', $normalized.'|round:'.$round);
             // 64 hex characters = 16 4-char chunks
             for ($i = 0; $i < 64 && count($vector) < $dim; $i += 4) {
                 $hexChunk = substr($hash, $i, 4);
@@ -123,20 +119,17 @@ class EmbeddingService
     }
 
     /**
-     * Call Google Gemini Embedding API (text-embedding-004).
+     * Call Google Gemini Embedding API (gemini-embedding-001).
      *
-     * @param string $text
-     * @param string $apiKey
-     * @param int $dimension
      * @return array<int, float>|null
      */
     protected function embedWithGemini(string $text, string $apiKey, int $dimension): ?array
     {
         try {
-            $url = 'https://generativelanguage.googleapis.com/v1beta/models/text-embedding-004:embedContent?key=' . urlencode($apiKey);
+            $url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-001:embedContent';
 
             $payload = [
-                'model' => 'models/text-embedding-004',
+                'model' => 'models/gemini-embedding-001',
                 'content' => [
                     'parts' => [
                         ['text' => $text],
@@ -149,23 +142,26 @@ class EmbeddingService
             }
 
             $response = Http::timeout(10)
+                ->withHeaders([
+                    'x-goog-api-key' => $apiKey,
+                ])
                 ->acceptJson()
                 ->post($url, $payload);
 
             if ($response->successful()) {
                 $values = $response->json('embedding.values');
-                if (is_array($values) && !empty($values)) {
+                if (is_array($values) && ! empty($values)) {
                     return $this->adjustDimension($values, $dimension);
                 }
             }
 
             Log::warning('EmbeddingService: Gemini API returned non-success response', [
                 'status' => $response->status(),
-                'body' => $response->body(),
+                'body' => $this->sanitizeLogOutput($response->body()),
             ]);
         } catch (\Throwable $e) {
             Log::warning('EmbeddingService: Gemini API call failed, falling back to deterministic embedding', [
-                'error' => $e->getMessage(),
+                'error' => $this->sanitizeLogOutput($e->getMessage()),
             ]);
         }
 
@@ -175,9 +171,6 @@ class EmbeddingService
     /**
      * Call OpenAI Embedding API (text-embedding-3-small).
      *
-     * @param string $text
-     * @param string $apiKey
-     * @param int $dimension
      * @return array<int, float>|null
      */
     protected function embedWithOpenAi(string $text, string $apiKey, int $dimension): ?array
@@ -198,18 +191,18 @@ class EmbeddingService
 
             if ($response->successful()) {
                 $values = $response->json('data.0.embedding');
-                if (is_array($values) && !empty($values)) {
+                if (is_array($values) && ! empty($values)) {
                     return $this->adjustDimension($values, $dimension);
                 }
             }
 
             Log::warning('EmbeddingService: OpenAI API returned non-success response', [
                 'status' => $response->status(),
-                'body' => $response->body(),
+                'body' => $this->sanitizeLogOutput($response->body()),
             ]);
         } catch (\Throwable $e) {
             Log::warning('EmbeddingService: OpenAI API call failed, falling back to deterministic embedding', [
-                'error' => $e->getMessage(),
+                'error' => $this->sanitizeLogOutput($e->getMessage()),
             ]);
         }
 
@@ -217,9 +210,20 @@ class EmbeddingService
     }
 
     /**
+     * Mask potential API key fragments in log messages and response bodies.
+     */
+    protected function sanitizeLogOutput(string $output): string
+    {
+        $sanitized = preg_replace('/(AIza[0-9A-Za-z-_]{35}|sk-[a-zA-Z0-9]{20,})/', '[REDACTED_API_KEY]', $output);
+        $sanitized = preg_replace('/([a-zA-Z0-9_\-]{32,})/', '[REDACTED_SECRET]', (string) $sanitized);
+
+        return (string) $sanitized;
+    }
+
+    /**
      * Normalize vector to unit length (L2 norm = 1.0).
      *
-     * @param array<int, float|int> $vector
+     * @param  array<int, float|int>  $vector
      * @return array<int, float>
      */
     public function normalizeVector(array $vector): array
@@ -232,7 +236,7 @@ class EmbeddingService
 
         $norm = sqrt($sumSquares);
         if ($norm <= 0.0) {
-            return array_map(fn($v) => (float) $v, $vector);
+            return array_map(fn ($v) => (float) $v, $vector);
         }
 
         $normalized = [];
@@ -246,8 +250,7 @@ class EmbeddingService
     /**
      * Adjust vector size to target dimension and re-normalize.
      *
-     * @param array<int, mixed> $vector
-     * @param int $targetDimension
+     * @param  array<int, mixed>  $vector
      * @return array<int, float>
      */
     protected function adjustDimension(array $vector, int $targetDimension): array
@@ -265,7 +268,7 @@ class EmbeddingService
         $padded = $vector;
         $round = 0;
         while (count($padded) < $targetDimension) {
-            $hash = hash('sha256', 'pad|' . $round . '|' . ($vector[$round % $currentCount] ?? 0));
+            $hash = hash('sha256', 'pad|'.$round.'|'.($vector[$round % $currentCount] ?? 0));
             for ($i = 0; $i < 64 && count($padded) < $targetDimension; $i += 4) {
                 $chunk = substr($hash, $i, 4);
                 $val = (int) hexdec($chunk);

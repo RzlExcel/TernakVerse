@@ -25,7 +25,7 @@ return new class extends Migration
                     DB::statement('CREATE EXTENSION IF NOT EXISTS vector;');
                     $hasVector = true;
                 }
-            } catch (\Throwable) {
+            } catch (Throwable) {
                 $hasVector = false;
             }
         }
@@ -146,7 +146,7 @@ return new class extends Migration
         if (DB::getDriverName() === 'pgsql') {
             try {
                 DB::statement('DROP EXTENSION IF EXISTS vector CASCADE;');
-            } catch (\Throwable) {
+            } catch (Throwable) {
                 // Abaikan jika ekstensi vector masih digunakan oleh tabel lain atau hak akses terbatas
             }
         }

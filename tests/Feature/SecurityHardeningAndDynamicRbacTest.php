@@ -4,14 +4,19 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Http\Controllers\Internal\DinasDashboardController;
+use App\Http\Controllers\Internal\RbacManagementController;
 use App\Http\Middleware\EnsureUserRole;
 use App\Models\Role;
 use App\Models\User;
 use App\Services\PermissionService;
+use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
+use Inertia\Inertia;
 use InvalidArgumentException;
+use Laravel\Fortify\Fortify;
 use Tests\TestCase;
 
 final class SecurityHardeningAndDynamicRbacTest extends TestCase
@@ -24,27 +29,27 @@ final class SecurityHardeningAndDynamicRbacTest extends TestCase
             ->prefix('internal')
             ->group(function () {
                 Route::prefix('peta')->group(function () {
-                    Route::get('/kabupaten', [\App\Http\Controllers\Internal\DinasDashboardController::class, 'getPetaKabupaten']);
+                    Route::get('/kabupaten', [DinasDashboardController::class, 'getPetaKabupaten']);
                 });
                 Route::prefix('analitik')->group(function () {
-                    Route::get('/data', [\App\Http\Controllers\Internal\DinasDashboardController::class, 'getAnalitikData']);
+                    Route::get('/data', [DinasDashboardController::class, 'getAnalitikData']);
                 });
                 Route::prefix('admin/rbac')->group(function () {
-                    Route::get('/roles', [\App\Http\Controllers\Internal\RbacManagementController::class, 'indexRoles']);
+                    Route::get('/roles', [RbacManagementController::class, 'indexRoles']);
                 });
                 Route::prefix('api/rbac')->group(function () {
-                    Route::get('/roles', [\App\Http\Controllers\Internal\RbacManagementController::class, 'indexRoles']);
-                    Route::get('/permissions', [\App\Http\Controllers\Internal\RbacManagementController::class, 'indexPermissions']);
-                    Route::get('/matrix', [\App\Http\Controllers\Internal\RbacManagementController::class, 'matrix']);
+                    Route::get('/roles', [RbacManagementController::class, 'indexRoles']);
+                    Route::get('/permissions', [RbacManagementController::class, 'indexPermissions']);
+                    Route::get('/matrix', [RbacManagementController::class, 'matrix']);
                 });
             });
 
-        \Laravel\Fortify\Fortify::registerView(function () {
+        Fortify::registerView(function () {
             if (app()->environment('production')) {
                 abort(403, 'Pendaftaran mandiri dinonaktifkan di lingkungan produksi. Akun baru hanya dapat dibuat oleh Super Admin.');
             }
 
-            return \Inertia\Inertia::render('auth/Register');
+            return Inertia::render('auth/Register');
         });
     }
 
@@ -54,7 +59,7 @@ final class SecurityHardeningAndDynamicRbacTest extends TestCase
         config(['database.connections.sqlite.database' => ':memory:']);
         DB::purge();
 
-        if (!Schema::hasTable('roles')) {
+        if (! Schema::hasTable('roles')) {
             Schema::create('roles', function ($table) {
                 $table->id();
                 $table->string('name');
@@ -66,7 +71,7 @@ final class SecurityHardeningAndDynamicRbacTest extends TestCase
             });
         }
 
-        if (!Schema::hasTable('permissions')) {
+        if (! Schema::hasTable('permissions')) {
             Schema::create('permissions', function ($table) {
                 $table->id();
                 $table->string('name');
@@ -77,7 +82,7 @@ final class SecurityHardeningAndDynamicRbacTest extends TestCase
             });
         }
 
-        if (!Schema::hasTable('role_permissions')) {
+        if (! Schema::hasTable('role_permissions')) {
             Schema::create('role_permissions', function ($table) {
                 $table->foreignId('role_id');
                 $table->foreignId('permission_id');
@@ -85,7 +90,7 @@ final class SecurityHardeningAndDynamicRbacTest extends TestCase
             });
         }
 
-        if (!Schema::hasTable('audit_logs')) {
+        if (! Schema::hasTable('audit_logs')) {
             Schema::create('audit_logs', function ($table) {
                 $table->id();
                 $table->unsignedBigInteger('user_id')->nullable();
@@ -213,7 +218,7 @@ final class SecurityHardeningAndDynamicRbacTest extends TestCase
             $this->get('/register')
                 ->assertStatus(403);
 
-            $this->withoutMiddleware(\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class)
+            $this->withoutMiddleware(ValidateCsrfToken::class)
                 ->post('/register', [
                     'name' => 'Untrusted User',
                     'email' => 'untrusted@example.com',
@@ -233,7 +238,7 @@ final class SecurityHardeningAndDynamicRbacTest extends TestCase
      */
     public function test_permission_service_catalog_and_system_role_defaults(): void
     {
-        $service = new PermissionService();
+        $service = new PermissionService;
 
         $catalog = $service->getDefaultCatalog();
         $this->assertCount(39, $catalog, 'Permission catalog must contain exactly 39 permissions');
@@ -273,7 +278,7 @@ final class SecurityHardeningAndDynamicRbacTest extends TestCase
     public function test_stakeholder_read_only_security_guardrail_prevents_granting_operational_write_permissions(): void
     {
         $this->setupTestDatabase();
-        $service = new PermissionService();
+        $service = new PermissionService;
 
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('Kebijakan Keamanan: Role Stakeholder diwajibkan Read-Only dan tidak dapat diberikan izin operasional tulis atau administratif.');
@@ -287,7 +292,7 @@ final class SecurityHardeningAndDynamicRbacTest extends TestCase
     public function test_super_admin_fundamental_permissions_cannot_be_revoked(): void
     {
         $this->setupTestDatabase();
-        $service = new PermissionService();
+        $service = new PermissionService;
 
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('Kebijakan Keamanan: Izin fundamental (rbac.manage_permissions, rbac.view, dashboard.view) tidak dapat dicabut dari Super Admin.');

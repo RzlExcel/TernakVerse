@@ -8,7 +8,6 @@ use App\Models\Permission;
 use App\Models\Role;
 use App\Services\PermissionService;
 use Illuminate\Database\Seeder;
-use Illuminate\Support\Facades\DB;
 
 class DynamicRbacSeeder extends Seeder
 {

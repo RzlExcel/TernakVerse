@@ -4,11 +4,22 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Models\User;
+use App\Services\SystemGovernanceService;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 final class UiUxTransformationVerificationTest extends TestCase
 {
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        if (class_exists(SystemGovernanceService::class)) {
+            app(SystemGovernanceService::class)->setMaintenance(false);
+        }
+    }
+
     public function test_public_webgis_and_design_rule_routes_render_inertia_pages(): void
     {
         $this->assertFileExists(public_path('build/manifest.json'));
@@ -40,12 +51,12 @@ final class UiUxTransformationVerificationTest extends TestCase
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page->component('Internal/Login', false));
 
-        $stakeholder = new \App\Models\User(['id' => 2, 'name' => 'Kadis Peternakan', 'email' => 'kadis@banyumaskab.go.id', 'role' => 'stakeholder', 'aktif' => true]);
+        $stakeholder = new User(['id' => 2, 'name' => 'Kadis Peternakan', 'email' => 'kadis@banyumaskab.go.id', 'role' => 'stakeholder', 'aktif' => true]);
         $this->actingAs($stakeholder)->get('/internal/dinas')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page->component('Internal/DinasPortal', false));
 
-        $admin = new \App\Models\User(['id' => 1, 'name' => 'Super Admin', 'email' => 'admin@banyumaskab.go.id', 'role' => 'admin', 'aktif' => true]);
+        $admin = new User(['id' => 1, 'name' => 'Super Admin', 'email' => 'admin@banyumaskab.go.id', 'role' => 'admin', 'aktif' => true]);
         $this->actingAs($admin)->get('/internal/admin')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page->component('Internal/AdminPortal', false));
@@ -54,8 +65,11 @@ final class UiUxTransformationVerificationTest extends TestCase
     public function test_authentication_view_routes_render_inertia_pages(): void
     {
         $this->get('/login')
+            ->assertRedirect(route('internal.login'));
+
+        $this->get(route('internal.login'))
             ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page->component('auth/Login', false));
+            ->assertInertia(fn (Assert $page) => $page->component('Internal/Login', false));
 
         $this->get('/register')
             ->assertOk()
@@ -64,6 +78,28 @@ final class UiUxTransformationVerificationTest extends TestCase
         $this->get('/forgot-password')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page->component('auth/ForgotPassword', false));
+
+        // Verify password visibility toggle contract in Internal/Login.vue
+        $internalLoginPath = resource_path('js/Pages/Internal/Login.vue');
+        $this->assertFileExists($internalLoginPath);
+        $internalLoginContent = (string) file_get_contents($internalLoginPath);
+        $this->assertStringContainsString('showPassword', $internalLoginContent);
+        $this->assertStringContainsString('Eye', $internalLoginContent);
+        $this->assertStringContainsString('EyeOff', $internalLoginContent);
+        $this->assertStringContainsString("showPassword ? 'text' : 'password'", $internalLoginContent);
+        $this->assertStringContainsString('Sembunyikan kata sandi', $internalLoginContent);
+        $this->assertStringContainsString('Tampilkan kata sandi', $internalLoginContent);
+
+        // Verify password visibility toggle contract in auth/Login.vue
+        $authLoginPath = resource_path('js/Pages/auth/Login.vue');
+        $this->assertFileExists($authLoginPath);
+        $authLoginContent = (string) file_get_contents($authLoginPath);
+        $this->assertStringContainsString('showPassword', $authLoginContent);
+        $this->assertStringContainsString('Eye', $authLoginContent);
+        $this->assertStringContainsString('EyeOff', $authLoginContent);
+        $this->assertStringContainsString("showPassword ? 'text' : 'password'", $authLoginContent);
+        $this->assertStringContainsString('Sembunyikan kata sandi', $authLoginContent);
+        $this->assertStringContainsString('Tampilkan kata sandi', $authLoginContent);
     }
 
     public function test_design_system_tokens_unified_and_legacy_neon_removed(): void
@@ -468,7 +504,7 @@ final class UiUxTransformationVerificationTest extends TestCase
         }
 
         // 10. Verify /internal/admin route renders Internal/AdminPortal component
-        $admin = new \App\Models\User(['id' => 1, 'name' => 'Super Admin', 'email' => 'admin@banyumaskab.go.id', 'role' => 'admin', 'aktif' => true]);
+        $admin = new User(['id' => 1, 'name' => 'Super Admin', 'email' => 'admin@banyumaskab.go.id', 'role' => 'admin', 'aktif' => true]);
         $this->actingAs($admin)->get('/internal/admin')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page->component('Internal/AdminPortal', false));
@@ -476,7 +512,7 @@ final class UiUxTransformationVerificationTest extends TestCase
 
     public function test_dinas_dashboard_renders_with_resilient_handshake_props(): void
     {
-        $stakeholder = new \App\Models\User([
+        $stakeholder = new User([
             'id' => 2,
             'name' => 'Kadis Peternakan',
             'email' => 'kadis@banyumaskab.go.id',
@@ -551,5 +587,3 @@ final class UiUxTransformationVerificationTest extends TestCase
         $this->assertStringContainsString('/internal/dinas', $headerContent);
     }
 }
-
-

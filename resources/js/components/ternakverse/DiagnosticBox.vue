@@ -54,19 +54,19 @@ function clearError() {
         <div
             v-if="!isExpanded"
             @click="isExpanded = true"
-            class="px-3 py-1.5 rounded-full border border-[#1E1E1E] bg-[#111111]/95 backdrop-blur-md text-[10px] font-semibold flex items-center gap-2 cursor-pointer hover:border-emerald-500/40 transition-all shadow-lg"
-            :class="systemStatus === 'ok' ? 'text-emerald-400' : 'text-rose-400 border-rose-500/50 animate-pulse'"
+            class="px-3 py-1.5 rounded-lg border border-[#242B28] bg-[#111413] text-xs font-semibold flex items-center gap-2 cursor-pointer hover:border-emerald-500/40 transition-colors shadow-tv-floating"
+            :class="systemStatus === 'ok' ? 'text-emerald-400' : 'text-rose-400 border-rose-500/50'"
         >
             <span class="w-2 h-2 rounded-full" :class="systemStatus === 'ok' ? 'bg-emerald-400' : 'bg-rose-400'"></span>
             <span>{{ systemStatus === 'ok' ? 'Diagnostik: Normal' : 'Diagnostik: Galat' }}</span>
-            <ChevronUp class="w-3 h-3 text-[#B3B3B3]" />
+            <ChevronUp class="w-3.5 h-3.5 text-[#B8C0BC]" />
         </div>
 
         <!-- Expanded Diagnostic Card -->
         <div
             v-else
-            class="w-72 bg-[#111111]/95 backdrop-blur-md border rounded-2xl p-3.5 shadow-2xl text-xs animate-in slide-in-from-bottom-2 duration-150"
-            :class="systemStatus === 'ok' ? 'border-[#1E1E1E]' : 'border-rose-500/50'"
+            class="w-72 bg-[#111413] border rounded-xl p-3.5 shadow-tv-floating text-xs animate-in slide-in-from-bottom-2 duration-150"
+            :class="systemStatus === 'ok' ? 'border-[#242B28]' : 'border-rose-500/50'"
         >
             <div class="flex items-center justify-between pb-2.5 border-b border-[#1E1E1E] mb-2.5">
                 <div class="flex items-center gap-1.5 font-bold" :class="systemStatus === 'ok' ? 'text-emerald-400' : 'text-rose-400'">

@@ -2,7 +2,9 @@
 
 namespace App\Http\Requests\Internal;
 
+use App\Models\PopulasiTernak;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Validator;
 
 class PopulasiTernakRequest extends FormRequest
 {
@@ -35,7 +37,7 @@ class PopulasiTernakRequest extends FormRequest
     public function after(): array
     {
         return [
-            function (\Illuminate\Validation\Validator $validator) {
+            function (Validator $validator) {
                 $data = $validator->getData();
                 $desaId = $data['desa_id'] ?? null;
                 $komoditasId = $data['komoditas_id'] ?? null;
@@ -44,7 +46,7 @@ class PopulasiTernakRequest extends FormRequest
 
                 if ($desaId && $komoditasId && $tahun && $triwulan) {
                     $id = $this->route('id') ?? $this->route('populasi');
-                    $query = \App\Models\PopulasiTernak::where('desa_id', $desaId)
+                    $query = PopulasiTernak::where('desa_id', $desaId)
                         ->where('komoditas_id', $komoditasId)
                         ->where('tahun', $tahun)
                         ->where('triwulan', $triwulan);
@@ -58,7 +60,7 @@ class PopulasiTernakRequest extends FormRequest
                         );
                     }
                 }
-            }
+            },
         ];
     }
 

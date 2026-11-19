@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Services\SystemGovernanceService;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\View;
@@ -16,7 +17,19 @@ class HandleAppearance
      */
     public function handle(Request $request, Closure $next): Response
     {
-        View::share('appearance', $request->cookie('appearance') ?? 'system');
+        if (app(SystemGovernanceService::class)->isFeatureEnabled('dark_mode_forced')) {
+            View::share('appearance', 'dark');
+
+            return $next($request);
+        }
+
+        $appearance = $request->cookie('appearance');
+        $allowedAppearances = ['light', 'dark', 'system'];
+
+        View::share(
+            'appearance',
+            in_array($appearance, $allowedAppearances, true) ? $appearance : 'system'
+        );
 
         return $next($request);
     }

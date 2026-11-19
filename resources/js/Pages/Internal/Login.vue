@@ -2,11 +2,12 @@
 import { ref } from 'vue';
 import { Head, router } from '@inertiajs/vue3';
 import ThemeToggle from '@/components/ternakverse/ThemeToggle.vue';
-import { ShieldCheck, UserCheck, Lock, User, ArrowRight, AlertCircle } from 'lucide-vue-next';
+import { ShieldCheck, UserCheck, Lock, User, ArrowRight, AlertCircle, Compass, Eye, EyeOff } from 'lucide-vue-next';
 
 const selectedRole = ref<'dinas' | 'admin'>('dinas');
 const username = ref('drh.sulistyo@banyumaskab.go.id');
-const password = ref('password');
+const password = ref('');
+const showPassword = ref(false);
 const isLoading = ref(false);
 const errorMessage = ref('');
 
@@ -60,34 +61,34 @@ function handleLogin(): void {
             <ThemeToggle size="sm" compact />
         </div>
 
-        <!-- Logo & Header (AgriTech Emerald & Slate Style) -->
-        <div class="text-center mb-8 relative z-10">
-            <div class="inline-flex w-14 h-14 rounded-2xl bg-emerald-600 items-center justify-center text-white font-black text-2xl border border-emerald-500/30 mb-3">
-                T
+        <!-- Logo & Header (Institutional GIS Style) -->
+        <div class="text-center mb-7 relative z-10">
+            <div class="inline-flex w-12 h-12 rounded-xl bg-[#F4F5F2] dark:bg-[#111513] items-center justify-center text-[#171B17] dark:text-[#00D084] border border-[#E0E4DD] dark:border-[#242D28] mb-3 shadow-tv-sm">
+                <Compass class="w-6 h-6 stroke-[2]" />
             </div>
-            <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-[#00D084] text-[11px] font-medium tracking-normal mb-2 block mx-auto w-fit">
+            <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-emerald-500/10 border border-emerald-500/25 text-emerald-700 dark:text-[#00D084] text-xs font-semibold tracking-normal mb-2 block mx-auto w-fit">
                 Portal Otorisasi Aparatur
             </div>
-            <h1 class="font-display font-black text-2xl text-[#171B17] dark:text-white tracking-tight">
+            <h1 class="font-display font-bold text-2xl text-[#171B17] dark:text-white tracking-tight">
                 TERNAKVERSE INTERNAL
             </h1>
-            <p class="text-xs text-[#444C43] dark:text-[#B3B3B3] mt-1">
+            <p class="text-xs text-[#5F675D] dark:text-[#B8C0BC] mt-1">
                 Dinas Perikanan dan Peternakan Kabupaten Banyumas
             </p>
         </div>
 
-        <!-- Card Login (AgriTech High-Contrast Pure Obsidian & Slate) -->
-        <div class="w-full max-w-md bg-[#F4F5F2] dark:bg-[#111111] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-2xl p-6 sm:p-8 shadow-sm dark:shadow-none relative z-10 transition-colors">
+        <!-- Card Login (Institutional Pure Obsidian & Slate) -->
+        <div class="w-full max-w-md bg-[#F4F5F2] dark:bg-[#111111] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-xl p-6 sm:p-7 shadow-tv-card relative z-10 transition-colors">
             <h2 class="font-display font-bold text-lg text-[#171B17] dark:text-white mb-1">Masuk Sesi Petugas</h2>
-            <p class="text-xs text-[#444C43] dark:text-[#B3B3B3] mb-5">Pilih peran terotorisasi untuk mengakses modul operasional geospasial dan komoditas.</p>
+            <p class="text-xs text-[#5F675D] dark:text-[#B8C0BC] mb-5">Pilih peran terotorisasi untuk mengakses modul operasional geospasial dan komoditas.</p>
 
             <!-- Pilih Peran Sesi -->
-            <div class="grid grid-cols-2 gap-2 mb-5 p-1 bg-white dark:bg-[#181818] rounded-xl border border-[#E0E4DD] dark:border-[#1E1E1E]">
+            <div class="grid grid-cols-2 gap-1.5 mb-5 p-1 bg-white dark:bg-[#0C0E0D] rounded-lg border border-[#E0E4DD] dark:border-[#1E1E1E]">
                 <button
                     type="button"
                     @click="selectRole('dinas')"
-                    class="py-2 px-3 text-xs font-semibold rounded-lg transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
-                    :class="selectedRole === 'dinas' ? 'bg-[#171B17] text-white font-bold shadow-xs dark:bg-[#181818] dark:text-[#00D084]' : 'text-[#444C43] hover:text-[#171B17] hover:bg-[#EDEFEB] dark:text-[#B3B3B3] dark:hover:text-[#F5F5F5] dark:hover:bg-[#1E1E1E]'"
+                    class="h-9 px-3 text-xs font-semibold rounded-md transition-colors flex items-center justify-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
+                    :class="selectedRole === 'dinas' ? 'bg-[#171B17] text-white font-semibold shadow-xs dark:bg-[#181E1A] dark:text-[#00D084] dark:border dark:border-[#00D084]/40' : 'text-[#444C43] hover:text-[#171B17] hover:bg-[#EDEFEB] dark:text-[#B8C0BC] dark:hover:text-[#F5F5F5] dark:hover:bg-[#181818]'"
                 >
                     <UserCheck class="w-3.5 h-3.5" />
                     <span>Petugas Dinas</span>
@@ -95,8 +96,8 @@ function handleLogin(): void {
                 <button
                     type="button"
                     @click="selectRole('admin')"
-                    class="py-2 px-3 text-xs font-semibold rounded-lg transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
-                    :class="selectedRole === 'admin' ? 'bg-[#171B17] text-white font-bold shadow-xs dark:bg-[#181818] dark:text-[#00D084]' : 'text-[#444C43] hover:text-[#171B17] hover:bg-[#EDEFEB] dark:text-[#B3B3B3] dark:hover:text-[#F5F5F5] dark:hover:bg-[#1E1E1E]'"
+                    class="h-9 px-3 text-xs font-semibold rounded-md transition-colors flex items-center justify-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
+                    :class="selectedRole === 'admin' ? 'bg-[#171B17] text-white font-semibold shadow-xs dark:bg-[#181E1A] dark:text-[#00D084] dark:border dark:border-[#00D084]/40' : 'text-[#444C43] hover:text-[#171B17] hover:bg-[#EDEFEB] dark:text-[#B8C0BC] dark:hover:text-[#F5F5F5] dark:hover:bg-[#1E1E1E]'"
                 >
                     <ShieldCheck class="w-3.5 h-3.5" />
                     <span>Admin</span>
@@ -131,10 +132,19 @@ function handleLogin(): void {
                         <input
                             id="internal-password"
                             v-model="password"
-                            type="password"
+                            :type="showPassword ? 'text' : 'password'"
                             required
-                            class="w-full h-10 bg-white dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-lg pl-9 pr-3 text-xs text-[#171B17] dark:text-[#F5F5F5] placeholder-slate-400 dark:placeholder-[#858585] outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-colors font-mono"
+                            class="w-full h-10 bg-white dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-lg pl-9 pr-10 text-xs text-[#171B17] dark:text-[#F5F5F5] placeholder-slate-400 dark:placeholder-[#858585] outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-colors font-mono"
                         />
+                        <button
+                            type="button"
+                            @click="showPassword = !showPassword"
+                            :aria-label="showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'"
+                            class="absolute right-2.5 top-2.5 p-0.5 text-slate-400 dark:text-[#858585] hover:text-slate-600 dark:hover:text-[#F5F5F5] focus:outline-none focus-visible:ring-1 focus-visible:ring-emerald-500 rounded transition-colors"
+                        >
+                            <EyeOff v-if="showPassword" class="w-4 h-4 text-slate-400 dark:text-[#858585] hover:text-slate-600 dark:hover:text-[#F5F5F5]" />
+                            <Eye v-else class="w-4 h-4 text-slate-400 dark:text-[#858585] hover:text-slate-600 dark:hover:text-[#F5F5F5]" />
+                        </button>
                     </div>
                 </div>
 
@@ -150,7 +160,7 @@ function handleLogin(): void {
                 </div>
             </form>
 
-            <div class="mt-6 pt-4 border-t border-[#E0E4DD] dark:border-[#1E1E1E] text-center text-[11px] text-[#444C43] dark:text-[#858585]">
+            <div class="mt-6 pt-4 border-t border-[#E0E4DD] dark:border-[#1E1E1E] text-center text-xs text-[#5F675D] dark:text-[#8A948E]">
                 Akses diawasi oleh sistem enkripsi RBAC Pemerintah Kabupaten Banyumas.
             </div>
         </div>

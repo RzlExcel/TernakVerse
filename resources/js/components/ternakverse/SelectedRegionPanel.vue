@@ -283,7 +283,7 @@ const carryingCapacity = computed(() => {
     >
         <!-- CARD 1: DETAIL WILAYAH -->
         <div
-            class="dark:bg-[#111111]/95 bg-white/95 backdrop-blur-md border dark:border-[#1E1E1E] border-[#E0E4DD] dark:text-[#F5F5F5] text-[#171B17] rounded-2xl p-4 shadow-2xl flex flex-col gap-3"
+            class="dark:bg-[#111413] bg-white border dark:border-[#242B28] border-[#E0E4DD] dark:text-[#F5F5F5] text-[#171B17] rounded-xl p-4 shadow-tv-floating flex flex-col gap-3"
         >
             <!-- View Mode Normal -->
             <template v-if="!showDesaView">
@@ -291,7 +291,7 @@ const carryingCapacity = computed(() => {
                 <div class="flex items-center justify-between">
                     <div class="flex items-center gap-2">
                         <span class="w-2 h-2 rounded-full dark:bg-[#00D084] bg-[#171B17] inline-block"></span>
-                        <span class="text-xs font-semibold tracking-normal dark:text-[#B3B3B3] text-[#6E776D]">
+                        <span class="text-xs font-semibold tracking-normal dark:text-[#B8C0BC] text-[#5F675D]">
                             Detail Wilayah
                         </span>
                     </div>
@@ -299,7 +299,7 @@ const carryingCapacity = computed(() => {
                         <button
                             type="button"
                             @click="$emit('drillDown', kecamatan)"
-                            class="w-8 h-8 rounded-lg dark:bg-[#181818] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] dark:text-[#B3B3B3] text-[#6E776D] dark:hover:text-[#00D084] hover:text-[#171B17] dark:hover:border-[#00D084]/40 hover:border-[#171B17] flex items-center justify-center transition-colors cursor-pointer"
+                            class="w-8 h-8 rounded-lg dark:bg-[#181C1A] bg-[#F4F5F2] border dark:border-[#242B28] border-[#E0E4DD] dark:text-[#B8C0BC] text-[#5F675D] dark:hover:text-[#00D084] hover:text-[#171B17] dark:hover:border-[#00D084]/40 hover:border-[#171B17] flex items-center justify-center transition-colors cursor-pointer"
                             title="Buka Rincian Lengkap"
                             aria-label="Buka Rincian Lengkap"
                         >
@@ -308,7 +308,7 @@ const carryingCapacity = computed(() => {
                         <button
                             type="button"
                             @click="$emit('close')"
-                            class="w-8 h-8 rounded-lg dark:bg-[#181818] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] dark:text-[#B3B3B3] text-[#6E776D] hover:text-[#DC625F] dark:hover:border-[#DC625F]/40 flex items-center justify-center transition-colors cursor-pointer"
+                            class="w-8 h-8 rounded-lg dark:bg-[#181C1A] bg-[#F4F5F2] border dark:border-[#242B28] border-[#E0E4DD] dark:text-[#B8C0BC] text-[#5F675D] hover:text-[#DC625F] dark:hover:border-[#DC625F]/40 flex items-center justify-center transition-colors cursor-pointer"
                             title="Tutup Panel (Esc)"
                             aria-label="Tutup Panel"
                         >
@@ -323,12 +323,12 @@ const carryingCapacity = computed(() => {
                         <h2 class="text-xl font-display font-bold dark:text-[#F5F5F5] text-[#171B17] tracking-tight leading-tight">
                             {{ kecamatan.nama }}
                         </h2>
-                        <span class="text-[10px] font-mono dark:text-[#B3B3B3] text-[#6E776D] tabular-nums">
+                        <span class="text-xs font-mono dark:text-[#8A948E] text-[#5F675D] tabular-nums">
                             Kode: {{ kecamatan.kode_kec }}
                         </span>
                     </div>
                     <div
-                        class="px-2.5 py-1 rounded-full border text-xs font-semibold flex items-center gap-1.5 shrink-0"
+                        class="px-2.5 py-1 rounded-md border text-xs font-semibold flex items-center gap-1.5 shrink-0"
                         :class="zonaConfig.badgeClass"
                     >
                         <span class="w-1.5 h-1.5 rounded-full bg-current"></span>
@@ -337,9 +337,9 @@ const carryingCapacity = computed(() => {
                 </div>
 
                 <!-- Main Metric Display -->
-                <div class="dark:bg-[#181818] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] rounded-xl p-3 flex flex-col gap-1">
-                    <div class="flex items-center justify-between text-[11px]">
-                        <span class="dark:text-[#B3B3B3] text-[#6E776D] font-medium">
+                <div class="dark:bg-[#181C1A] bg-[#F4F5F2] border dark:border-[#242B28] border-[#E0E4DD] rounded-lg p-3 flex flex-col gap-1">
+                    <div class="flex items-center justify-between text-xs">
+                        <span class="dark:text-[#B8C0BC] text-[#5F675D] font-medium">
                             {{ selectedMetric.kategori === 'Populasi' ? 'Populasi Ternak' : selectedMetric.label }}
                         </span>
                         <span class="dark:text-[#00D084] text-[#171B17] font-semibold">
@@ -350,58 +350,58 @@ const carryingCapacity = computed(() => {
                     <div class="flex items-baseline justify-between mt-0.5">
                         <div class="text-lg font-bold font-mono dark:text-[#00D084] text-[#171B17] tabular-nums">
                             {{ formatAngka(activeValue) }}
-                            <span class="text-xs font-normal dark:text-[#B3B3B3] text-[#6E776D]">{{ selectedMetric.satuan }}</span>
+                            <span class="text-xs font-normal dark:text-[#B8C0BC] text-[#5F675D]">{{ selectedMetric.satuan }}</span>
                         </div>
-                        <span v-if="currentRole === 'publik'" class="text-[10px] px-1.5 py-0.5 rounded dark:bg-[#00D084]/10 bg-[#171B17]/10 dark:text-[#00D084] text-[#171B17] font-medium">
+                        <span v-if="currentRole === 'publik'" class="text-xs px-1.5 py-0.5 rounded dark:bg-[#00D084]/10 bg-[#171B17]/10 dark:text-[#00D084] text-[#171B17] font-medium">
                             Publik
                         </span>
                     </div>
 
-                    <div class="text-[11px] dark:text-[#39D6C0] text-[#171B17] font-medium flex items-center gap-1.5 mt-0.5">
+                    <div class="text-xs dark:text-[#39D6C0] text-[#171B17] font-medium flex items-center gap-1.5 mt-0.5">
                         <span class="w-1.5 h-1.5 rounded-full dark:bg-[#39D6C0] bg-[#171B17]"></span>
                         <span>{{ qualitativeStatus.label }}</span>
                     </div>
                 </div>
 
                 <!-- Ringkasan 3 Kategori Komoditas (Tanpa Dominasi Skala Unggas) -->
-                <div class="dark:bg-[#181818] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] rounded-xl p-2.5 flex flex-col gap-2">
-                    <div class="flex items-center justify-between text-[11px]">
+                <div class="dark:bg-[#181C1A] bg-[#F4F5F2] border dark:border-[#242B28] border-[#E0E4DD] rounded-lg p-2.5 flex flex-col gap-2">
+                    <div class="flex items-center justify-between text-xs">
                         <span class="font-semibold dark:text-[#F5F5F5] text-[#171B17] flex items-center gap-1.5">
                             <span class="w-1.5 h-1.5 rounded-full dark:bg-[#00D084] bg-[#171B17]"></span>
                             Struktur Populasi Ternak
                         </span>
-                        <span class="text-[10px] dark:text-[#B3B3B3] text-[#6E776D]">3 Kategori</span>
+                        <span class="text-xs dark:text-[#8A948E] text-[#5F675D]">3 Kategori</span>
                     </div>
 
                     <div class="grid grid-cols-3 gap-1.5 text-center">
                         <!-- Ternak Besar -->
-                        <div class="p-2 rounded-lg dark:bg-[#121212] bg-white border dark:border-[#222222] border-[#E5E7EB] flex flex-col items-center">
-                            <span class="text-[10px] font-medium text-emerald-600 dark:text-[#00D084] truncate w-full">Ruminansia Besar</span>
+                        <div class="p-2 rounded-lg dark:bg-[#121614] bg-white border dark:border-[#242B28] border-[#E5E7EB] flex flex-col items-center">
+                            <span class="text-xs font-medium text-emerald-600 dark:text-[#00D084] truncate w-full">Ruminansia Besar</span>
                             <span class="text-xs font-bold font-mono dark:text-[#F5F5F5] text-[#171B17] tabular-nums mt-0.5">
                                 {{ formatAngka(categoryBreakdown.besar) }}
                             </span>
-                            <span class="text-[9px] dark:text-[#888888] text-[#888888]">Sapi (ekor)</span>
+                            <span class="text-xs dark:text-[#8A948E] text-[#5F675D]">Sapi (ekor)</span>
                         </div>
 
                         <!-- Ternak Kecil -->
-                        <div class="p-2 rounded-lg dark:bg-[#121212] bg-white border dark:border-[#222222] border-[#E5E7EB] flex flex-col items-center">
-                            <span class="text-[10px] font-medium text-cyan-600 dark:text-cyan-400 truncate w-full">Ruminansia Kecil</span>
+                        <div class="p-2 rounded-lg dark:bg-[#121614] bg-white border dark:border-[#242B28] border-[#E5E7EB] flex flex-col items-center">
+                            <span class="text-xs font-medium text-cyan-600 dark:text-cyan-400 truncate w-full">Ruminansia Kecil</span>
                             <span class="text-xs font-bold font-mono dark:text-[#F5F5F5] text-[#171B17] tabular-nums mt-0.5">
                                 {{ formatAngka(categoryBreakdown.kecil) }}
                             </span>
-                            <span class="text-[9px] dark:text-[#888888] text-[#888888]">Kamb/Dmb (ekor)</span>
-                            <span v-if="categoryBreakdown.kambingPerah > 0" class="text-[8px] text-amber-500 font-mono mt-0.5 truncate w-full">
+                            <span class="text-xs dark:text-[#8A948E] text-[#5F675D]">Kamb/Dmb</span>
+                            <span v-if="categoryBreakdown.kambingPerah > 0" class="text-xs text-amber-500 font-mono mt-0.5 truncate w-full">
                                 Perah: {{ formatAngka(categoryBreakdown.kambingPerah) }}
                             </span>
                         </div>
 
                         <!-- Unggas -->
-                        <div class="p-2 rounded-lg dark:bg-[#121212] bg-white border dark:border-[#222222] border-[#E5E7EB] flex flex-col items-center">
-                            <span class="text-[10px] font-medium text-amber-600 dark:text-amber-400 truncate w-full">Unggas</span>
+                        <div class="p-2 rounded-lg dark:bg-[#121614] bg-white border dark:border-[#242B28] border-[#E5E7EB] flex flex-col items-center">
+                            <span class="text-xs font-medium text-amber-600 dark:text-amber-400 truncate w-full">Unggas</span>
                             <span class="text-xs font-bold font-mono dark:text-[#F5F5F5] text-[#171B17] tabular-nums mt-0.5">
                                 {{ formatAngka(categoryBreakdown.unggas) }}
                             </span>
-                            <span class="text-[9px] dark:text-[#888888] text-[#888888]">Ayam (ekor)</span>
+                            <span class="text-xs dark:text-[#8A948E] text-[#5F675D]">Ayam (ekor)</span>
                         </div>
                     </div>
                 </div>
@@ -558,7 +558,7 @@ const carryingCapacity = computed(() => {
 
         <!-- CARD 2: RULE / ATURAN -->
         <div
-            class="dark:bg-[#111111]/95 bg-white/95 border dark:border-[#1E1E1E] border-[#E0E4DD] dark:text-[#F5F5F5] text-[#171B17] rounded-2xl p-4 shadow-2xl backdrop-blur-md flex flex-col gap-3"
+            class="dark:bg-[#111413] bg-white border dark:border-[#242B28] border-[#E0E4DD] dark:text-[#F5F5F5] text-[#171B17] rounded-xl p-4 shadow-tv-floating flex flex-col gap-3"
         >
             <!-- Header Card -->
             <div class="flex items-center justify-between">

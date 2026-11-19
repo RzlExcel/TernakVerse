@@ -1,11 +1,11 @@
 <?php
 
-use Illuminate\Support\Facades\Route;
+use App\Models\FasilitasRph;
 use App\Models\Kecamatan;
 use App\Models\Komoditas;
 use App\Models\Penyakit;
-use App\Models\FasilitasRph;
-use App\Models\ZonaSnapshotKecamatan;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Route;
 
 /*
 |--------------------------------------------------------------------------
@@ -18,12 +18,16 @@ Route::get('/zonasi', function () {
     // Ambil data snapshot zonasi risiko terkini untuk 27 kecamatan
     $kecamatanList = Kecamatan::withGeoJson('geom')->get();
 
-    $features = $kecamatanList->map(function ($kec) {
-        $snapshot = ZonaSnapshotKecamatan::where('kecamatan_id', $kec->id)
-            ->latest('waktu_kalkulasi')
-            ->first();
+    $latestSnapshots = DB::table(function ($query) {
+        $query->select('kecamatan_id', 'status_zona')
+            ->selectRaw('ROW_NUMBER() OVER (PARTITION BY kecamatan_id ORDER BY waktu_kalkulasi DESC, id DESC) as rn')
+            ->from('zona_snapshot_kecamatan');
+    }, 'sub')
+        ->where('rn', 1)
+        ->pluck('status_zona', 'kecamatan_id');
 
-        $statusZona = $snapshot ? $snapshot->status_zona : 'HIJAU';
+    $features = $kecamatanList->map(function ($kec) use ($latestSnapshots) {
+        $statusZona = $latestSnapshots->get($kec->id) ?? 'HIJAU';
 
         // Pesan biosekuriti kualitatif publik
         $pesanBiosekuriti = match ($statusZona) {
@@ -59,6 +63,7 @@ Route::get('/zonasi', function () {
 
 Route::get('/panduan-pmk-lsd', function () {
     $penyakit = Penyakit::all(['kode', 'nama', 'nama_latin', 'tingkat_bahaya']);
+
     return response()->json([
         'status' => 'success',
         'data' => $penyakit,
@@ -74,6 +79,7 @@ Route::get('/komoditas', function () {
 
 Route::get('/rph', function () {
     $rph = FasilitasRph::withGeoJson('geom_titik')->get();
+
     return response()->json([
         'type' => 'FeatureCollection',
         'features' => $rph->map(function ($item) {

@@ -4,7 +4,6 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import banyumasKecamatanGeoJson from '../../data/banyumas_kecamatan_web.json';
 import banyumasKabupatenGeoJson from '../../data/banyumas_kabupaten_web.json';
-import banyumasDesaGeoJson from '../../data/banyumas_desa_web.json';
 import {
     KECAMATAN_LIST,
     KecamatanData,
@@ -476,6 +475,16 @@ function syncOuterCountyLayer() {
     }
 }
 
+function escapeHtml(str: unknown): string {
+    if (str === null || str === undefined) return '';
+    return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+}
+
 // 2. Layer 27 Kecamatan Resmi (Prop layerStates.batasKecamatan)
 function syncKecamatanLayer() {
     if (!map) return;
@@ -520,7 +529,7 @@ function renderOfficialGeoJson() {
             layer.bindTooltip(
                 `
                 <div style="font-family:'Inter',sans-serif;font-size:12px;font-weight:800;color:#E8F0F6;text-align:center;">
-                    ${kec.nama}
+                    ${escapeHtml(kec.nama)}
                     ${valText}
                 </div>
             `,
@@ -550,8 +559,17 @@ function renderOfficialGeoJson() {
     }).addTo(map);
 }
 
+let cachedDesaGeoJson: any = null;
+async function getDesaGeoJson() {
+    if (!cachedDesaGeoJson) {
+        const mod = await import('../../data/banyumas_desa_web.json');
+        cachedDesaGeoJson = mod.default || mod;
+    }
+    return cachedDesaGeoJson;
+}
+
 // 3. Layer Batas & Data 331 Desa/Kelurahan (Prop layerStates.batasDesa)
-function syncDesaLayer() {
+async function syncDesaLayer() {
     if (!map) return;
 
     const hasSelectedKecamatan = Boolean(props.selectedKecamatanId);
@@ -570,7 +588,7 @@ function syncDesaLayer() {
         return;
     }
 
-    renderDesaGeoJson();
+    await renderDesaGeoJson();
 }
 
 function getDesaPolygonStyle(featureId?: string, isSelected = false, activeKec?: string) {
@@ -616,8 +634,20 @@ function getDesaPolygonStyle(featureId?: string, isSelected = false, activeKec?:
     };
 }
 
-function renderDesaGeoJson() {
+async function renderDesaGeoJson() {
     if (!map) return;
+
+    const desaGeoData = await getDesaGeoJson();
+    if (!map) return;
+
+    const hasSelectedKecamatan = Boolean(props.selectedKecamatanId);
+    const isExplicitlyDisabled = props.layerStates?.batasDesa === false;
+    const isExplicitlyEnabled = props.layerStates?.batasDesa === true;
+    const shouldShow =
+        hasSelectedKecamatan ||
+        isExplicitlyEnabled ||
+        (!isExplicitlyDisabled && showDesaLayer.value);
+    if (!shouldShow) return;
 
     if (desaGeoJsonLayer) {
         map.removeLayer(desaGeoJsonLayer);
@@ -634,7 +664,7 @@ function renderDesaGeoJson() {
         return currentZoom >= 12 || showDesaLayer.value || props.layerStates?.batasDesa === true;
     };
 
-    desaGeoJsonLayer = L.geoJSON(banyumasDesaGeoJson as any, {
+    desaGeoJsonLayer = L.geoJSON(desaGeoData as any, {
         filter: filterFn,
         style: (feature) => {
             const isSelectedDesa = selectedDesaId.value === feature?.properties?.id;
@@ -649,14 +679,14 @@ function renderDesaGeoJson() {
             const valFormatted = formatAngka(Number(metricVal));
             const desaDetailText =
                 props.currentRole === 'publik'
-                    ? `Wilayah ${d.jenis} · Kec. ${d.kecamatan_nama}`
+                    ? `Wilayah ${escapeHtml(d.jenis)} · Kec. ${escapeHtml(d.kecamatan_nama)}`
                     : `${valFormatted} ${props.selectedMetric.satuan}`;
 
             layer.bindTooltip(
                 `
                 <div style="font-family:'Inter',sans-serif;font-size:11px;font-weight:800;color:#F5F5F5;text-align:center;padding:2px 4px;">
-                    <div style="color:#F5F5F5;">${d.jenis} ${d.nama}</div>
-                    <div style="font-size:10px;font-weight:600;color:#B3B3B3;font-variant-numeric:tabular-nums;">Kec. ${d.kecamatan_nama} (${d.kode_kd})</div>
+                    <div style="color:#F5F5F5;">${escapeHtml(d.jenis)} ${escapeHtml(d.nama)}</div>
+                    <div style="font-size:10px;font-weight:600;color:#B3B3B3;font-variant-numeric:tabular-nums;">Kec. ${escapeHtml(d.kecamatan_nama)} (${escapeHtml(d.kode_kd)})</div>
                     <div style="font-size:10px;font-weight:700;margin-top:2px;color:${status === 'bahaya' ? '#DC625F' : status === 'waspada' ? '#E8B84C' : '#20B88A'};">● Status Desa: ${status.toUpperCase()} (${d.pmk || 0} PMK, ${d.lsd || 0} LSD)</div>
                     <div style="font-size:11px;font-weight:800;color:#39D6C0;margin-top:2px;font-variant-numeric:tabular-nums;">
                         ${desaDetailText}
@@ -1105,16 +1135,6 @@ function createFacilityIcon(type: 'RPH' | 'Puskeswan' | 'Pasar Hewan'): L.DivIco
     });
 }
 
-function escapeHtml(str: unknown): string {
-    if (str === null || str === undefined) return '';
-    return String(str)
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#039;');
-}
-
 function buildFacilityPopupHtml(f: any): string {
     const type = resolveFacilityType(f);
     const rawNama = f.nama || f.nama_rph || f.nama_puskeswan || f.nama_pasar || f.id || 'Fasilitas Peternakan';
@@ -1244,8 +1264,8 @@ function syncFacilitiesLayer() {
         marker.bindTooltip(
             `
             <div style="font-family:'Plus Jakarta Sans',sans-serif;font-size:11px;font-weight:700;color:#F8FAFC;text-align:center;">
-                ${displayName}
-                <div style="font-size:10px;color:${getFacilityColor(type)};font-weight:600;">${type} · ${f.status_operasional || 'Aktif'}</div>
+                ${escapeHtml(displayName)}
+                <div style="font-size:10px;color:${getFacilityColor(type)};font-weight:600;">${type} · ${escapeHtml(f.status_operasional || 'Aktif')}</div>
             </div>
             `,
             { className: 'custom-leaflet-tooltip', offset: [0, -10] }
@@ -1308,7 +1328,7 @@ function syncDiseaseMarkers() {
                         iconAnchor: [radius * 0.9, radius * 0.9],
                     });
                     const marker = L.marker([kec.lat, kec.lng], { icon });
-                    marker.bindTooltip(`${kec.nama}: ${count} kasus LSD`, { className: 'custom-leaflet-tooltip' });
+                    marker.bindTooltip(`${escapeHtml(kec.nama)}: ${count} kasus LSD`, { className: 'custom-leaflet-tooltip' });
                     marker.on('click', () => focusKecamatan(kec));
                     markers.push(marker);
                 } else if (props.selectedMetric.id === 'pmk') {
@@ -1319,7 +1339,7 @@ function syncDiseaseMarkers() {
                         color: '#F5F5F5',
                         weight: 2,
                     });
-                    circle.bindTooltip(`${kec.nama}: ${count} kasus PMK`, { className: 'custom-leaflet-tooltip' });
+                    circle.bindTooltip(`${escapeHtml(kec.nama)}: ${count} kasus PMK`, { className: 'custom-leaflet-tooltip' });
                     circle.on('click', () => focusKecamatan(kec));
                     markers.push(circle);
                 } else {
@@ -1330,7 +1350,7 @@ function syncDiseaseMarkers() {
                         color: '#F5F5F5',
                         weight: 2,
                     });
-                    circle.bindTooltip(`${kec.nama}: ${count} total kasus (${kec.pmk || 0} PMK, ${kec.lsd || 0} LSD)`, { className: 'custom-leaflet-tooltip' });
+                    circle.bindTooltip(`${escapeHtml(kec.nama)}: ${count} total kasus (${kec.pmk || 0} PMK, ${kec.lsd || 0} LSD)`, { className: 'custom-leaflet-tooltip' });
                     circle.on('click', () => focusKecamatan(kec));
                     markers.push(circle);
                 }
@@ -1554,10 +1574,10 @@ onUnmounted(() => {
         <div ref="mapContainer" class="w-full h-full absolute inset-0 z-0"></div>
 
         <!-- 1. FLOATING TOP-LEFT SEARCH BAR (top-4 left-4 z-20) -->
-        <div class="absolute top-4 left-4 z-20 w-72 sm:w-84 md:w-96">
+        <div class="absolute top-4 left-4 z-20 w-72 sm:w-84 md:w-96 max-w-[calc(100vw-2rem)]">
             <div class="relative">
                 <div
-                    class="h-11 dark:bg-[#111111]/95 bg-white/95 backdrop-blur-md border dark:border-[#1E1E1E] border-[#E0E4DD] focus-within:border-[#00D084] rounded-xl px-3.5 flex items-center gap-2.5 shadow-xl transition-all"
+                    class="h-10 dark:bg-[#111513] bg-white border dark:border-[#242D28] border-[#E0E4DD] focus-within:border-[#00D084] rounded-xl px-3.5 flex items-center gap-2.5 shadow-tv-floating transition-colors"
                 >
                     <Search class="w-4 h-4 text-[#00D084] shrink-0" />
                     <input
@@ -1565,13 +1585,13 @@ onUnmounted(() => {
                         @focus="isSearchFocused = true"
                         type="text"
                         placeholder="Cari kecamatan / desa di Banyumas..."
-                        class="bg-transparent text-xs dark:text-[#F5F5F5] text-[#171B17] w-full outline-none placeholder:text-[#687668]"
+                        class="bg-transparent text-xs dark:text-[#F5F5F5] text-[#171B17] w-full outline-none placeholder:text-[#8A948E]"
                     />
                     <button
                         v-if="searchQuery"
                         type="button"
                         @click="searchQuery = ''"
-                        class="text-[#687668] hover:text-[#00D084] cursor-pointer transition-colors"
+                        class="text-[#8A948E] hover:text-[#00D084] cursor-pointer transition-colors"
                         aria-label="Hapus Pencarian"
                     >
                         <X class="w-4 h-4" />
@@ -1581,13 +1601,13 @@ onUnmounted(() => {
                 <!-- Autocomplete Dropdown List for 27 Kecamatan & 331 Desa -->
                 <div
                     v-if="isSearchFocused && searchResults.length > 0"
-                    class="absolute top-12 left-0 right-0 dark:bg-[#111111]/95 bg-white/95 backdrop-blur-md border dark:border-[#1E1E1E] border-[#E0E4DD] rounded-xl p-1.5 shadow-2xl z-30 space-y-1 max-h-72 overflow-y-auto"
+                    class="absolute top-11 left-0 right-0 dark:bg-[#111513] bg-white border dark:border-[#242D28] border-[#E0E4DD] rounded-xl p-1.5 shadow-tv-floating z-30 space-y-1 max-h-72 overflow-y-auto"
                 >
                     <div
                         v-for="res in searchResults"
                         :key="res.id"
                         @click="handleSelectSearchResult(res)"
-                        class="px-3 py-2 rounded-lg dark:hover:bg-[#181818] hover:bg-[#F0F4F1] cursor-pointer flex items-center justify-between text-xs transition-colors"
+                        class="px-3 py-2 rounded-lg dark:hover:bg-[#181E1B] hover:bg-[#F0F4F1] cursor-pointer flex items-center justify-between text-xs transition-colors"
                     >
                         <div class="flex items-center gap-2 min-w-0 pr-2">
                             <MapPin
@@ -1595,12 +1615,12 @@ onUnmounted(() => {
                                 :class="res.type === 'desa' ? 'text-[#39D6C0]' : 'text-[#00D084]'"
                             />
                             <div class="truncate">
-                                <span class="font-bold dark:text-[#F5F5F5] text-[#171B17]">{{ res.title }}</span>
-                                <div class="text-[10px] dark:text-[#B3B3B3] text-[#687668] truncate tabular-nums">{{ res.subtitle }}</div>
+                                <span class="font-semibold dark:text-[#F5F5F5] text-[#171B17]">{{ res.title }}</span>
+                                <div class="text-xs dark:text-[#B8C0BC] text-[#5F675D] truncate tabular-nums">{{ res.subtitle }}</div>
                             </div>
                         </div>
                         <span
-                            class="text-[9px] px-1.5 py-0.5 rounded font-mono tabular-nums shrink-0"
+                            class="text-xs px-1.5 py-0.5 rounded font-mono tabular-nums shrink-0"
                             :class="
                                 res.type === 'desa'
                                     ? 'bg-[#123D43] text-[#39D6C0] border border-[#39D6C0]/30'
@@ -1615,26 +1635,26 @@ onUnmounted(() => {
         </div>
 
         <!-- FLOATING TOP-RIGHT BADGE SOROTAN (Simetris Sumbu Horizontal & Vertikal) -->
-        <div v-if="topRankKecamatan" class="absolute top-4 right-4 z-20 hidden md:flex items-center h-11">
+        <div v-if="topRankKecamatan" class="absolute top-4 right-4 z-20 hidden md:flex items-center h-10">
             <button
                 type="button"
                 @click="focusKecamatan(topRankKecamatan)"
-                class="h-10 inline-flex items-center justify-center gap-2 px-4 rounded-xl border font-bold text-xs shadow-lg backdrop-blur-md transition-all select-none hover:scale-[1.02] active:scale-[0.98] cursor-pointer tabular-nums"
+                class="h-10 inline-flex items-center justify-center gap-2 px-3.5 rounded-xl border font-semibold text-xs shadow-tv-floating transition-colors select-none cursor-pointer tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
                 :class="
                     selectedMetric.kategori === 'Penyakit'
-                        ? 'bg-[#152538]/95 border-[#F2B84B]/50 text-[#F2B84B]'
-                        : 'bg-[#101D2B]/95 border-[#159B78]/50 text-[#39D6C0]'
+                        ? 'bg-[#141A18] border-[#F2B84B]/50 text-[#F2B84B] hover:border-[#F2B84B]'
+                        : 'bg-[#111513] border-[#242D28] hover:border-[#00D084] text-[#00D084]'
                 "
                 :title="`Klik untuk pusatkan peta ke Kecamatan ${topRankKecamatan.nama}`"
             >
                 <span
                     class="w-2 h-2 rounded-full"
-                    :class="selectedMetric.kategori === 'Penyakit' ? 'bg-[#F2B84B]' : 'bg-[#00B98B]'"
+                    :class="selectedMetric.kategori === 'Penyakit' ? 'bg-[#F2B84B]' : 'bg-[#00D084]'"
                 ></span>
                 <span class="leading-none tracking-normal">
                     {{ selectedMetric.kategori === 'Penyakit' ? 'Zona Terkritis: ' : 'Terbanyak: ' }}
-                    <span class="font-extrabold text-[#E8F0F6]">{{ topRankKecamatan.nama }}</span>
-                    <span class="font-mono tabular-nums text-[#A6B7C8]"> ({{ topRankValueFormatted }})</span>
+                    <span class="font-bold text-[#F5F5F5]">{{ topRankKecamatan.nama }}</span>
+                    <span class="font-mono tabular-nums text-[#B8C0BC]"> ({{ topRankValueFormatted }})</span>
                 </span>
             </button>
         </div>
@@ -1643,12 +1663,12 @@ onUnmounted(() => {
         <div class="absolute bottom-4 left-4 z-20 flex flex-wrap items-center gap-2">
             <!-- Scale Bar Container -->
             <div
-                class="flex items-center gap-2.5 dark:bg-[#111111]/95 bg-white/95 backdrop-blur-md border dark:border-[#1E1E1E] border-[#E0E4DD] px-3.5 py-2 rounded-xl shadow-lg select-none"
+                class="hidden sm:flex items-center gap-2.5 dark:bg-[#111513] bg-white border dark:border-[#242D28] border-[#E0E4DD] px-3.5 py-2 rounded-xl shadow-tv-floating select-none h-10"
                 title="Skala Geospasial WebGIS Banyumas"
             >
                 <div class="flex flex-col gap-1">
                     <div
-                        class="flex justify-between w-32 text-[10px] font-mono tabular-nums dark:text-[#B3B3B3] text-[#687668] leading-none px-0.5"
+                        class="flex justify-between w-32 text-xs font-mono tabular-nums dark:text-[#B8C0BC] text-[#5F675D] leading-none px-0.5"
                     >
                         <span>0</span>
                         <span>{{ scaleValues.mid1 }}</span>
@@ -1657,9 +1677,9 @@ onUnmounted(() => {
                     </div>
                     <!-- Crisp Notched Scale Bar Graphic with Ticks -->
                     <div class="relative w-32 h-2 flex items-center">
-                        <div class="w-full h-1.5 dark:bg-[#090909] bg-[#E0E4DD] border dark:border-[#1E1E1E] border-[#CCD2C8] rounded-[2px] flex overflow-hidden">
+                        <div class="w-full h-1.5 dark:bg-[#090909] bg-[#E0E4DD] border dark:border-[#242D28] border-[#CCD2C8] rounded-[2px] flex overflow-hidden">
                             <div class="w-1/3 h-full bg-[#00D084]"></div>
-                            <div class="w-1/3 h-full dark:bg-[#090909] bg-[#E0E4DD] border-x dark:border-[#1E1E1E] border-[#CCD2C8]"></div>
+                            <div class="w-1/3 h-full dark:bg-[#090909] bg-[#E0E4DD] border-x dark:border-[#242D28] border-[#CCD2C8]"></div>
                             <div class="w-1/3 h-full bg-[#00D084]"></div>
                         </div>
                         <div class="absolute inset-0 flex justify-between pointer-events-none -top-0.5">
@@ -1677,7 +1697,7 @@ onUnmounted(() => {
                 <button
                     type="button"
                     @click="showBasemapMenu = !showBasemapMenu"
-                    class="h-10 px-3 dark:bg-[#111111]/95 bg-white/95 backdrop-blur-md border dark:border-[#1E1E1E] border-[#E0E4DD] hover:border-[#00D084] dark:text-[#F5F5F5] text-[#171B17] rounded-xl text-xs font-bold flex items-center gap-2 shadow-lg dark:hover:bg-[#181818] hover:bg-[#F0F4F1] transition-all cursor-pointer"
+                    class="h-10 px-3.5 dark:bg-[#111513] bg-white border dark:border-[#242D28] border-[#E0E4DD] hover:border-[#00D084] dark:text-[#F5F5F5] text-[#171B17] rounded-xl text-xs font-semibold flex items-center gap-2 shadow-tv-floating dark:hover:bg-[#181E1B] hover:bg-[#F0F4F1] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
                     title="Ganti Jenis Basemap Peta"
                 >
                     <Layers class="w-3.5 h-3.5 text-[#00D084]" />
@@ -1687,9 +1707,9 @@ onUnmounted(() => {
                 <!-- Basemap Choices Popover -->
                 <div
                     v-if="showBasemapMenu"
-                    class="absolute bottom-12 left-0 w-64 dark:bg-[#111111]/95 bg-white/95 backdrop-blur-md border dark:border-[#1E1E1E] border-[#E0E4DD] rounded-2xl p-2.5 shadow-2xl z-30 space-y-1.5"
+                    class="absolute bottom-12 left-0 w-64 dark:bg-[#111513] bg-white border dark:border-[#242D28] border-[#E0E4DD] rounded-xl p-2 shadow-tv-floating z-30 space-y-1"
                 >
-                    <div class="text-[10px] font-bold dark:text-[#687668] text-[#8C988C] px-2 py-1 uppercase tracking-wider">
+                    <div class="text-xs font-semibold dark:text-[#8A948E] text-[#5F675D] px-2 py-1 uppercase tracking-wider">
                         Pilihan Basemap:
                     </div>
                     <button
@@ -1697,23 +1717,23 @@ onUnmounted(() => {
                         :key="key"
                         type="button"
                         @click="applyBasemap(key as any)"
-                        class="w-full text-left p-2.5 rounded-xl flex flex-col transition-all cursor-pointer"
+                        class="w-full text-left p-2.5 rounded-lg flex flex-col transition-colors cursor-pointer"
                         :class="
                             currentBasemap === key
-                                ? 'dark:bg-[#063D2D] bg-[#E8F8F0] border border-[#00D084]'
-                                : 'dark:hover:bg-[#181818] hover:bg-[#F0F4F1] border border-transparent'
+                                ? 'dark:bg-[#16241E] bg-[#E8F8F0] border border-[#00D084]'
+                                : 'dark:hover:bg-[#181E1B] hover:bg-[#F0F4F1] border border-transparent'
                         "
                     >
                         <div class="flex items-center justify-between">
                             <span
-                                class="text-xs font-bold"
+                                class="text-xs font-semibold"
                                 :class="currentBasemap === key ? 'text-[#00D084]' : 'dark:text-[#F5F5F5] text-[#171B17]'"
                             >
                                 {{ cfg.label }}
                             </span>
                             <span v-if="currentBasemap === key" class="w-2 h-2 rounded-full bg-[#00D084]"></span>
                         </div>
-                        <span class="text-[10px] dark:text-[#B3B3B3] text-[#687668] leading-tight mt-0.5">{{ cfg.desc }}</span>
+                        <span class="text-xs dark:text-[#B8C0BC] text-[#5F675D] leading-tight mt-0.5">{{ cfg.desc }}</span>
                     </button>
                 </div>
             </div>
@@ -1721,7 +1741,7 @@ onUnmounted(() => {
 
         <!-- 3. FLOATING BOTTOM-CENTER-RIGHT COORDINATES CHIP (bottom-4 right-72 sm:right-80 z-20) -->
         <div
-            class="absolute bottom-4 right-72 sm:right-80 z-20 hidden sm:flex items-center gap-2 dark:bg-[#111111]/95 bg-white/95 backdrop-blur-md border dark:border-[#1E1E1E] border-[#E0E4DD] px-3.5 py-2 rounded-xl shadow-lg text-xs font-mono tabular-nums dark:text-[#F5F5F5] text-[#171B17] select-none"
+            class="absolute bottom-4 right-72 sm:right-80 z-20 hidden sm:flex items-center gap-2 dark:bg-[#111513] bg-white border dark:border-[#242D28] border-[#E0E4DD] px-3.5 h-10 rounded-xl shadow-tv-floating text-xs font-mono tabular-nums dark:text-[#F5F5F5] text-[#171B17] select-none"
             title="Koordinat Geospasial Aktif (WGS84)"
         >
             <Compass class="w-3.5 h-3.5 text-[#00D084] shrink-0" />
@@ -1734,34 +1754,34 @@ onUnmounted(() => {
             <button
                 type="button"
                 @click="recenter"
-                class="w-9 h-9 rounded-lg dark:bg-[#111111]/95 bg-white/95 backdrop-blur-md border dark:border-[#1E1E1E] border-[#E0E4DD] hover:border-[#00D084] dark:text-[#F5F5F5] text-[#171B17] flex items-center justify-center shadow-lg transition-all hover:text-[#00D084] cursor-pointer"
+                class="w-10 h-10 rounded-xl dark:bg-[#111513] bg-white border dark:border-[#242D28] border-[#E0E4DD] hover:border-[#00D084] dark:text-[#F5F5F5] text-[#171B17] flex items-center justify-center shadow-tv-floating transition-colors hover:text-[#00D084] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
                 title="Pusatkan Peta ke Banyumas"
                 aria-label="Pusatkan Peta ke Kabupaten Banyumas"
             >
-                <Crosshair class="w-4 h-4 stroke-[2.2]" />
+                <Crosshair class="w-4 h-4 stroke-[2]" />
             </button>
 
             <!-- Compact Plus (+) & Minus (-) Zoom Control Group -->
             <div
-                class="flex flex-col dark:bg-[#111111]/95 bg-white/95 backdrop-blur-md border dark:border-[#1E1E1E] border-[#E0E4DD] rounded-lg overflow-hidden shadow-lg divide-y dark:divide-[#1E1E1E] divide-[#E0E4DD]"
+                class="flex flex-col dark:bg-[#111513] bg-white border dark:border-[#242D28] border-[#E0E4DD] rounded-xl overflow-hidden shadow-tv-floating divide-y dark:divide-[#242D28] divide-[#E0E4DD]"
             >
                 <button
                     type="button"
                     @click="zoomIn"
-                    class="w-9 h-9 flex items-center justify-center dark:text-[#F5F5F5] text-[#171B17] dark:hover:bg-[#181818] hover:bg-[#F0F4F1] hover:text-[#00D084] transition-colors cursor-pointer"
+                    class="w-10 h-10 flex items-center justify-center dark:text-[#F5F5F5] text-[#171B17] dark:hover:bg-[#181E1B] hover:bg-[#F0F4F1] hover:text-[#00D084] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#00D084]"
                     title="Perbesar (Zoom In)"
                     aria-label="Perbesar Peta"
                 >
-                    <Plus class="w-4 h-4 stroke-[2.2]" />
+                    <Plus class="w-4 h-4 stroke-[2]" />
                 </button>
                 <button
                     type="button"
                     @click="zoomOut"
-                    class="w-9 h-9 flex items-center justify-center dark:text-[#F5F5F5] text-[#171B17] dark:hover:bg-[#181818] hover:bg-[#F0F4F1] hover:text-[#00D084] transition-colors cursor-pointer"
+                    class="w-10 h-10 flex items-center justify-center dark:text-[#F5F5F5] text-[#171B17] dark:hover:bg-[#181E1B] hover:bg-[#F0F4F1] hover:text-[#00D084] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#00D084]"
                     title="Perkecil (Zoom Out)"
                     aria-label="Perkecil Peta"
                 >
-                    <Minus class="w-4 h-4 stroke-[2.2]" />
+                    <Minus class="w-4 h-4 stroke-[2]" />
                 </button>
             </div>
         </div>

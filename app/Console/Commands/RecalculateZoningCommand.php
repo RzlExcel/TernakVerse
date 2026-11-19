@@ -2,8 +2,8 @@
 
 namespace App\Console\Commands;
 
-use Illuminate\Console\Command;
 use App\Services\ZoningEngineService;
+use Illuminate\Console\Command;
 
 class RecalculateZoningCommand extends Command
 {
@@ -31,10 +31,10 @@ class RecalculateZoningCommand extends Command
         $tahun = (int) ($this->option('tahun') ?: date('Y'));
         $triwulan = (int) ($this->option('triwulan') ?: ceil(date('n') / 3));
 
-        $this->info("===========================================================");
-        $this->info("  TERNAKVERSE: Mesin Kalkulasi EWS Wabah PMK & LSD");
+        $this->info('===========================================================');
+        $this->info('  TERNAKVERSE: Mesin Kalkulasi EWS Wabah PMK & LSD');
         $this->info("  Periode Analisis: Tahun {$tahun} - Triwulan {$triwulan}");
-        $this->info("===========================================================");
+        $this->info('===========================================================');
 
         $result = $engine->recalculateZoning($tahun, $triwulan);
 

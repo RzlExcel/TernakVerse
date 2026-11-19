@@ -2,14 +2,10 @@
 
 namespace App\Services;
 
-use Illuminate\Support\Facades\DB;
 use App\Models\Kecamatan;
-use App\Models\Desa;
 use App\Models\Penyakit;
-use App\Models\ParameterZonasi;
-use App\Models\KasusPenyakit;
 use App\Models\ZonaSnapshotKecamatan;
-use App\Models\ZonaSnapshotDesa;
+use Illuminate\Support\Facades\DB;
 
 class ZoningEngineService
 {
@@ -43,9 +39,24 @@ class ZoningEngineService
             ];
         }
 
-        foreach ($kecamatanList as $kec) {
-            $desaIds = Desa::where('kecamatan_id', $kec->id)->pluck('id');
+        // Batch load seluruh kasus aktif per kecamatan dan penyakit dalam 1 kueri JOIN + GROUP BY
+        $kasusGrouped = DB::table('kasus_penyakit as kp')
+            ->join('desa as d', 'd.id', '=', 'kp.desa_id')
+            ->where('kp.tahun', $tahun)
+            ->where('kp.triwulan', $triwulan)
+            ->groupBy('d.kecamatan_id', 'kp.penyakit_id')
+            ->select('d.kecamatan_id', 'kp.penyakit_id', DB::raw('SUM(kp.kasus_aktif) as total_aktif'))
+            ->get();
 
+        $kasusLookup = [];
+        foreach ($kasusGrouped as $row) {
+            $kasusLookup[$row->kecamatan_id][$row->penyakit_id] = (int) $row->total_aktif;
+        }
+
+        $recordsToUpsert = [];
+        $now = now();
+
+        foreach ($kecamatanList as $kec) {
             $worstStatus = 'HIJAU';
             $kecamatanKasusAktifTotal = 0;
             $statusPerPenyakit = [];
@@ -54,13 +65,8 @@ class ZoningEngineService
                 $param = $penyakit->parameterZonasi;
                 $ambangKuningMaks = $param ? (int) $param->ambang_kuning_maks : 5;
 
-                // Hitung total kasus aktif pada kecamatan ini untuk penyakit bersangkutan
-                // kasus_aktif = GREATEST(0, (kasus_suspek + kasus_positif) - (kasus_sembuh + kasus_mati + potong_bersyarat))
-                $totalAktif = (int) KasusPenyakit::whereIn('desa_id', $desaIds)
-                    ->where('penyakit_id', $penyakit->id)
-                    ->where('tahun', $tahun)
-                    ->where('triwulan', $triwulan)
-                    ->sum('kasus_aktif');
+                // Ambil total kasus aktif dari lookup in-memory O(1)
+                $totalAktif = (int) ($kasusLookup[$kec->id][$penyakit->id] ?? 0);
 
                 $statusPenyakit = 'HIJAU';
                 if ($totalAktif > $ambangKuningMaks) {
@@ -69,20 +75,15 @@ class ZoningEngineService
                     $statusPenyakit = 'KUNING';
                 }
 
-                // Upsert snapshot tingkat kecamatan untuk penyakit ini
-                ZonaSnapshotKecamatan::updateOrCreate(
-                    [
-                        'kecamatan_id' => $kec->id,
-                        'penyakit_id'  => $penyakit->id,
-                        'tahun'         => $tahun,
-                        'triwulan'      => $triwulan,
-                    ],
-                    [
-                        'status_zona'        => $statusPenyakit,
-                        'total_kasus_aktif'  => $totalAktif,
-                        'waktu_kalkulasi'    => now(),
-                    ]
-                );
+                $recordsToUpsert[] = [
+                    'kecamatan_id' => $kec->id,
+                    'penyakit_id' => $penyakit->id,
+                    'tahun' => $tahun,
+                    'triwulan' => $triwulan,
+                    'status_zona' => $statusPenyakit,
+                    'total_kasus_aktif' => $totalAktif,
+                    'waktu_kalkulasi' => $now,
+                ];
 
                 $summary['per_penyakit'][$penyakit->kode][$statusPenyakit]++;
                 $statusPerPenyakit[$penyakit->kode] = [
@@ -109,6 +110,15 @@ class ZoningEngineService
                 'total_kasus_aktif' => $kecamatanKasusAktifTotal,
                 'rincian' => $statusPerPenyakit,
             ];
+        }
+
+        // Batch upsert snapshot tingkat kecamatan dalam 1 kueri tunggal O(1)
+        if (! empty($recordsToUpsert)) {
+            ZonaSnapshotKecamatan::upsert(
+                $recordsToUpsert,
+                ['kecamatan_id', 'penyakit_id', 'tahun', 'triwulan'],
+                ['status_zona', 'total_kasus_aktif', 'waktu_kalkulasi']
+            );
         }
 
         return $summary;

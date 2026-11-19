@@ -13,16 +13,16 @@ return new class extends Migration
     public function up(): void
     {
         Schema::table('fasilitas_rph', function (Blueprint $table) {
-            if (!Schema::hasColumn('fasilitas_rph', 'tipe_fasilitas')) {
+            if (! Schema::hasColumn('fasilitas_rph', 'tipe_fasilitas')) {
                 $table->string('tipe_fasilitas', 30)->default('RPH');
             }
-            if (!Schema::hasColumn('fasilitas_rph', 'hari_pasaran')) {
+            if (! Schema::hasColumn('fasilitas_rph', 'hari_pasaran')) {
                 $table->string('hari_pasaran', 100)->nullable();
             }
-            if (!Schema::hasColumn('fasilitas_rph', 'wilayah_binaan')) {
+            if (! Schema::hasColumn('fasilitas_rph', 'wilayah_binaan')) {
                 $table->text('wilayah_binaan')->nullable();
             }
-            if (!Schema::hasColumn('fasilitas_rph', 'penanggung_jawab')) {
+            if (! Schema::hasColumn('fasilitas_rph', 'penanggung_jawab')) {
                 $table->string('penanggung_jawab', 150)->nullable();
             }
             $table->string('jenis_hewan_potong', 100)->nullable()->change();
@@ -36,7 +36,7 @@ return new class extends Migration
             DB::statement('CREATE INDEX IF NOT EXISTS idx_fasilitas_tipe ON fasilitas_rph (tipe_fasilitas);');
         }
 
-        if (!Schema::hasColumn('kecamatan', 'luas_hmt_ha')) {
+        if (! Schema::hasColumn('kecamatan', 'luas_hmt_ha')) {
             Schema::table('kecamatan', function (Blueprint $table) {
                 $table->decimal('luas_hmt_ha', 10, 2)->default(0.00);
             });

@@ -2,8 +2,8 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
@@ -30,7 +30,7 @@ return new class extends Migration
             $table->smallInteger('triwulan');
             $table->integer('jumlah_jantan')->default(0);
             $table->integer('jumlah_betina')->default(0);
-            
+
             // GENERATED ALWAYS AS (jumlah_jantan + jumlah_betina) STORED
             $table->integer('jumlah_total')->storedAs('jumlah_jantan + jumlah_betina');
 

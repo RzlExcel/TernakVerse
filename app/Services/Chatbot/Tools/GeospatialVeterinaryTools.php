@@ -28,55 +28,55 @@ class GeospatialVeterinaryTools
     public static function all(): array
     {
         return [
-            new GetStatusZonasiTool(),
-            new GetStatistikKasusTool(),
-            new GetFasilitasRphTool(),
-            new GetPopulasiTernakTool(),
+            new GetStatusZonasiTool,
+            new GetStatistikKasusTool,
+            new GetFasilitasRphTool,
+            new GetPopulasiTernakTool,
         ];
     }
 
     /**
      * Helper dispatcher for getStatusZonasi.
      *
-     * @param array<string, mixed> $arguments
+     * @param  array<string, mixed>  $arguments
      * @return array<string, mixed>
      */
     public static function getStatusZonasi(array $arguments): array
     {
-        return (new GetStatusZonasiTool())->execute($arguments);
+        return (new GetStatusZonasiTool)->execute($arguments);
     }
 
     /**
      * Helper dispatcher for getStatistikKasus.
      *
-     * @param array<string, mixed> $arguments
+     * @param  array<string, mixed>  $arguments
      * @return array<string, mixed>
      */
     public static function getStatistikKasus(array $arguments): array
     {
-        return (new GetStatistikKasusTool())->execute($arguments);
+        return (new GetStatistikKasusTool)->execute($arguments);
     }
 
     /**
      * Helper dispatcher for getFasilitasRph.
      *
-     * @param array<string, mixed> $arguments
+     * @param  array<string, mixed>  $arguments
      * @return array<string, mixed>
      */
     public static function getFasilitasRph(array $arguments): array
     {
-        return (new GetFasilitasRphTool())->execute($arguments);
+        return (new GetFasilitasRphTool)->execute($arguments);
     }
 
     /**
      * Helper dispatcher for getPopulasiTernak.
      *
-     * @param array<string, mixed> $arguments
+     * @param  array<string, mixed>  $arguments
      * @return array<string, mixed>
      */
     public static function getPopulasiTernak(array $arguments): array
     {
-        return (new GetPopulasiTernakTool())->execute($arguments);
+        return (new GetPopulasiTernakTool)->execute($arguments);
     }
 }
 
@@ -103,7 +103,7 @@ class GetStatusZonasiTool implements ChatbotToolInterface
             'properties' => [
                 'nama_kecamatan' => [
                     'type' => 'string',
-                    'description' => 'Nama kecamatan di Kabupaten Banyumas, misalnya: Cilongok, Ajibarang, Baturraden, Sumbang.',
+                    'description' => 'Nama kecamatan di Kabupaten Banyumas, misalnya: Cilongok, Ajibarang, Baturraden, Sumbang, atau kosong/Semua untuk seluruh Kabupaten Banyumas.',
                 ],
                 'penyakit' => [
                     'type' => 'string',
@@ -115,39 +115,91 @@ class GetStatusZonasiTool implements ChatbotToolInterface
                     'description' => 'Tahun snapshot data, misalnya: 2026.',
                 ],
             ],
-            'required' => ['nama_kecamatan'],
+            'required' => [],
         ];
     }
 
     public function execute(array $arguments): array
     {
-        $namaKecamatan = trim((string) ($arguments['nama_kecamatan'] ?? ''));
-        if ($namaKecamatan === '') {
-            return [
-                'status' => 'error',
-                'message' => 'Parameter nama_kecamatan wajib disertakan.',
-            ];
-        }
+        $rawKecamatan = trim((string) ($arguments['nama_kecamatan'] ?? ''));
+        $isCountyWide = ($rawKecamatan === '') || in_array(strtolower($rawKecamatan), [
+            'semua', 'banyumas', 'seluruh', 'semua kecamatan', 'kabupaten banyumas', 'all', 'seluruh wilayah',
+        ], true);
 
         $likeOperator = DB::connection()->getDriverName() === 'pgsql' ? 'ILIKE' : 'LIKE';
-
-        $kecamatan = Kecamatan::where('nama_kecamatan', $likeOperator, '%' . $namaKecamatan . '%')->first();
-        if (! $kecamatan) {
-            return [
-                'status' => 'error',
-                'message' => "Kecamatan '{$namaKecamatan}' tidak ditemukan di Kabupaten Banyumas.",
-            ];
-        }
-
         $kodePenyakit = strtoupper(trim((string) ($arguments['penyakit'] ?? 'PMK')));
         $penyakit = Penyakit::where('kode', $kodePenyakit)
-            ->orWhere('nama', $likeOperator, '%' . $kodePenyakit . '%')
+            ->orWhere('nama', $likeOperator, '%'.$kodePenyakit.'%')
             ->first();
 
         if (! $penyakit) {
             return [
                 'status' => 'error',
                 'message' => "Master data penyakit '{$kodePenyakit}' tidak ditemukan.",
+            ];
+        }
+
+        // Kabupaten-wide zoning query across all 27 kecamatan
+        if ($isCountyWide) {
+            $allKecamatan = Kecamatan::orderBy('nama_kecamatan')->get();
+            $ringkasanZona = ['merah' => 0, 'kuning' => 0, 'hijau' => 0];
+            $daftarMerah = [];
+            $daftarKuning = [];
+            $totalKasusAktif = 0;
+
+            foreach ($allKecamatan as $kec) {
+                $snapshotQuery = ZonaSnapshotKecamatan::where('kecamatan_id', $kec->id)
+                    ->where('penyakit_id', $penyakit->id);
+
+                if (! empty($arguments['tahun'])) {
+                    $snapshotQuery->where('tahun', (int) $arguments['tahun']);
+                }
+
+                /** @var ZonaSnapshotKecamatan|null $snapshot */
+                $snapshot = $snapshotQuery->orderByDesc('tahun')
+                    ->orderByDesc('triwulan')
+                    ->first();
+
+                $statusZona = $snapshot ? strtoupper((string) ($snapshot->status_zona ?? 'HIJAU')) : 'HIJAU';
+                $kasusAktif = $snapshot ? (int) $snapshot->total_kasus_aktif : 0;
+                $totalKasusAktif += $kasusAktif;
+
+                if ($statusZona === 'MERAH') {
+                    $ringkasanZona['merah']++;
+                    $daftarMerah[] = $kec->nama_kecamatan;
+                } elseif ($statusZona === 'KUNING') {
+                    $ringkasanZona['kuning']++;
+                    $daftarKuning[] = $kec->nama_kecamatan;
+                } else {
+                    $ringkasanZona['hijau']++;
+                }
+            }
+
+            if ($ringkasanZona['merah'] > 0) {
+                $rekomendasi = "Terdapat {$ringkasanZona['merah']} kecamatan berstatus Zona Merah (".implode(', ', $daftarMerah).'). Pengawasan ketat lalu lintas ternak, pembatasan pasar hewan, dan percepatan vaksinasi darurat.';
+            } elseif ($ringkasanZona['kuning'] > 0) {
+                $rekomendasi = "Terdapat {$ringkasanZona['kuning']} kecamatan berstatus Zona Kuning (Waspada). Tingkatkan surveilans klinis aktif dan pastikan kelengkapan SKKH.";
+            } else {
+                $rekomendasi = 'Seluruh wilayah Kabupaten Banyumas berada dalam Zona Hijau (Aman). Pertahankan biosekuriti kandang dan vaksinasi berkala.';
+            }
+
+            return [
+                'status' => 'success',
+                'wilayah' => 'Kabupaten Banyumas (Seluruh Wilayah)',
+                'penyakit' => $penyakit->kode,
+                'total_kasus_aktif' => $totalKasusAktif,
+                'ringkasan_zona' => $ringkasanZona,
+                'daftar_merah' => $daftarMerah,
+                'daftar_kuning' => $daftarKuning,
+                'rekomendasi_tindakan' => $rekomendasi,
+            ];
+        }
+
+        $kecamatan = Kecamatan::where('nama_kecamatan', $likeOperator, '%'.$rawKecamatan.'%')->first();
+        if (! $kecamatan) {
+            return [
+                'status' => 'error',
+                'message' => "Kecamatan '{$rawKecamatan}' tidak ditemukan di Kabupaten Banyumas.",
             ];
         }
 
@@ -166,7 +218,7 @@ class GetStatusZonasiTool implements ChatbotToolInterface
         if (! $snapshot) {
             return [
                 'status' => 'success',
-                'wilayah' => 'Kecamatan ' . $kecamatan->nama_kecamatan,
+                'wilayah' => 'Kecamatan '.$kecamatan->nama_kecamatan,
                 'penyakit' => $penyakit->kode,
                 'status_zona' => 'HIJAU',
                 'total_kasus_aktif' => 0,
@@ -186,7 +238,7 @@ class GetStatusZonasiTool implements ChatbotToolInterface
 
         return [
             'status' => 'success',
-            'wilayah' => 'Kecamatan ' . $kecamatan->nama_kecamatan,
+            'wilayah' => 'Kecamatan '.$kecamatan->nama_kecamatan,
             'penyakit' => $penyakit->kode,
             'status_zona' => $statusZona,
             'total_kasus_aktif' => (int) $snapshot->total_kasus_aktif,
@@ -244,7 +296,7 @@ class GetStatistikKasusTool implements ChatbotToolInterface
         $namaKecamatan = ! empty($arguments['nama_kecamatan']) ? trim((string) $arguments['nama_kecamatan']) : null;
         if ($namaKecamatan !== null && $namaKecamatan !== '') {
             $query->whereHas('desa.kecamatan', function ($q) use ($namaKecamatan, $likeOperator) {
-                $q->where('nama_kecamatan', $likeOperator, '%' . $namaKecamatan . '%');
+                $q->where('nama_kecamatan', $likeOperator, '%'.$namaKecamatan.'%');
             });
         }
 
@@ -252,7 +304,7 @@ class GetStatistikKasusTool implements ChatbotToolInterface
         if ($penyakitInput !== null && $penyakitInput !== '') {
             $query->whereHas('penyakit', function ($q) use ($penyakitInput, $likeOperator) {
                 $q->where('kode', strtoupper($penyakitInput))
-                    ->orWhere('nama', $likeOperator, '%' . $penyakitInput . '%');
+                    ->orWhere('nama', $likeOperator, '%'.$penyakitInput.'%');
             });
         }
 
@@ -280,7 +332,7 @@ class GetStatistikKasusTool implements ChatbotToolInterface
 
         return [
             'status' => 'success',
-            'wilayah' => $namaKecamatan ? 'Kecamatan ' . $namaKecamatan : 'Kabupaten Banyumas (Seluruh Wilayah)',
+            'wilayah' => $namaKecamatan ? 'Kecamatan '.$namaKecamatan : 'Kabupaten Banyumas (Seluruh Wilayah)',
             'penyakit' => $penyakitInput ? strtoupper($penyakitInput) : 'Semua Penyakit',
             'tahun' => ! empty($arguments['tahun']) ? (int) $arguments['tahun'] : 'Semua Periode',
             'total_positif' => $totalPositif,
@@ -305,7 +357,7 @@ class GetFasilitasRphTool implements ChatbotToolInterface
 
     public function getDescription(): string
     {
-        return 'Mencari fasilitas Rumah Potong Hewan (RPH) resmi di Kabupaten Banyumas beserta kapasitas potong harian, status operasional, alamat, dan jarak terdekat jika koordinat disediakan.';
+        return 'Mencari fasilitas Rumah Potong Hewan (RPH), Pusat Kesehatan Hewan (Puskeswan), atau Pasar Hewan resmi di Kabupaten Banyumas beserta kapasitas, status operasional, alamat, dan jarak terdekat jika koordinat disediakan.';
     }
 
     public function getParametersSchema(): array
@@ -315,7 +367,12 @@ class GetFasilitasRphTool implements ChatbotToolInterface
             'properties' => [
                 'nama_kecamatan' => [
                     'type' => 'string',
-                    'description' => 'Kecamatan lokasi fasilitas RPH.',
+                    'description' => 'Kecamatan lokasi fasilitas peternakan/RPH.',
+                ],
+                'tipe_fasilitas' => [
+                    'type' => 'string',
+                    'enum' => ['RPH', 'Puskeswan', 'Pasar Hewan', 'Semua'],
+                    'description' => "Jenis fasilitas: 'RPH', 'Puskeswan', 'Pasar Hewan', atau 'Semua'. Default: 'RPH' atau seluruh fasilitas resmi.",
                 ],
                 'latitude' => [
                     'type' => 'number',
@@ -338,12 +395,30 @@ class GetFasilitasRphTool implements ChatbotToolInterface
         $isPgSql = DB::connection()->getDriverName() === 'pgsql';
         $likeOperator = $isPgSql ? 'ILIKE' : 'LIKE';
 
-        $query = FasilitasRph::with('kecamatan')->rph();
+        $query = FasilitasRph::with('kecamatan');
+
+        $tipeFasilitas = ! empty($arguments['tipe_fasilitas']) ? trim((string) $arguments['tipe_fasilitas']) : null;
+        if ($tipeFasilitas !== null) {
+            $lowerTipe = strtolower($tipeFasilitas);
+            if (! in_array($lowerTipe, ['semua', 'all', 'seluruh', 'semua fasilitas'], true)) {
+                if (str_contains($lowerTipe, 'puskeswan') || str_contains($lowerTipe, 'poskeswan')) {
+                    $query->puskeswan();
+                } elseif (str_contains($lowerTipe, 'pasar')) {
+                    $query->pasarHewan();
+                } elseif (str_contains($lowerTipe, 'rph') || str_contains($lowerTipe, 'potong')) {
+                    $query->rph();
+                } else {
+                    $query->where('tipe_fasilitas', $tipeFasilitas);
+                }
+            }
+        } else {
+            $query->rph();
+        }
 
         if (! empty($arguments['nama_kecamatan'])) {
             $namaKecamatan = trim((string) $arguments['nama_kecamatan']);
             $query->whereHas('kecamatan', function ($q) use ($namaKecamatan, $likeOperator) {
-                $q->where('nama_kecamatan', $likeOperator, '%' . $namaKecamatan . '%');
+                $q->where('nama_kecamatan', $likeOperator, '%'.$namaKecamatan.'%');
             });
         }
 
@@ -388,6 +463,7 @@ class GetFasilitasRphTool implements ChatbotToolInterface
 
             $facilities[] = [
                 'nama_rph' => $record->nama_rph,
+                'tipe_fasilitas' => $record->tipe_fasilitas ?? 'RPH',
                 'alamat_lengkap' => $record->alamat_lengkap ?? '-',
                 'nama_kecamatan' => $record->kecamatan?->nama_kecamatan ?? 'Kabupaten Banyumas',
                 'status_operasional' => $record->status_operasional ?? 'Aktif',
@@ -454,7 +530,7 @@ class GetPopulasiTernakTool implements ChatbotToolInterface
             'properties' => [
                 'komoditas' => [
                     'type' => 'string',
-                    'description' => "Nama komoditas ternak, contoh: 'Sapi Potong', 'Sapi Perah', 'Kambing', 'Domba'.",
+                    'description' => "Nama komoditas ternak, contoh: 'Sapi Potong', 'Sapi Perah', 'Kambing', 'Domba', atau 'Semua Komoditas'.",
                 ],
                 'nama_kecamatan' => [
                     'type' => 'string',
@@ -472,32 +548,44 @@ class GetPopulasiTernakTool implements ChatbotToolInterface
     public function execute(array $arguments): array
     {
         $komoditasInput = trim((string) ($arguments['komoditas'] ?? ''));
-        if ($komoditasInput === '') {
-            return [
-                'status' => 'error',
-                'message' => 'Parameter komoditas wajib disertakan (contoh: Sapi Potong, Sapi Perah, Kambing, Domba).',
-            ];
-        }
+        $isSemua = empty($komoditasInput) || in_array(strtolower($komoditasInput), ['semua', 'semua komoditas', 'all', 'total', 'seluruh'], true);
 
         $likeOperator = DB::connection()->getDriverName() === 'pgsql' ? 'ILIKE' : 'LIKE';
 
         $query = PopulasiTernak::query();
 
-        $query->whereHas('komoditas', function ($q) use ($komoditasInput, $likeOperator) {
-            $q->where('nama', $likeOperator, '%' . $komoditasInput . '%')
-                ->orWhere('kode', strtoupper($komoditasInput));
-        });
+        if (! $isSemua) {
+            $query->whereHas('komoditas', function ($q) use ($komoditasInput, $likeOperator) {
+                $q->where('nama', $likeOperator, '%'.$komoditasInput.'%')
+                    ->orWhere('kode', strtoupper($komoditasInput));
+            });
+        }
 
         $namaKecamatan = ! empty($arguments['nama_kecamatan']) ? trim((string) $arguments['nama_kecamatan']) : null;
         if ($namaKecamatan !== null && $namaKecamatan !== '') {
             $query->whereHas('desa.kecamatan', function ($q) use ($namaKecamatan, $likeOperator) {
-                $q->where('nama_kecamatan', $likeOperator, '%' . $namaKecamatan . '%');
+                $q->where('nama_kecamatan', $likeOperator, '%'.$namaKecamatan.'%');
             });
         }
 
         if (! empty($arguments['tahun'])) {
             $query->where('tahun', (int) $arguments['tahun']);
         }
+
+        $desaQuery = clone $query;
+        $komoditasQuery = clone $query;
+        $topDesa = $desaQuery->with('desa')
+            ->selectRaw('desa_id, SUM(jumlah_jantan) as jantan, SUM(jumlah_betina) as betina, SUM(jumlah_total) as total')
+            ->groupBy('desa_id')
+            ->orderByDesc('total')
+            ->limit(5)
+            ->get()
+            ->map(fn ($r) => [
+                'nama_desa' => $r->desa?->nama_desa ?? 'Desa '.$r->desa_id,
+                'total' => (int) $r->total,
+                'jantan' => (int) $r->jantan,
+                'betina' => (int) $r->betina,
+            ])->values()->all();
 
         $stat = $query->selectRaw('
             COALESCE(SUM(jumlah_jantan), 0) as total_jantan,
@@ -513,14 +601,37 @@ class GetPopulasiTernakTool implements ChatbotToolInterface
             $grandTotal = $totalJantan + $totalBetina;
         }
 
-        return [
+        $rincianKomoditas = [];
+        if ($isSemua) {
+            $rincianKomoditas = $komoditasQuery->with('komoditas')
+                ->selectRaw('komoditas_id, SUM(jumlah_jantan) as jantan, SUM(jumlah_betina) as betina, SUM(jumlah_total) as total')
+                ->groupBy('komoditas_id')
+                ->orderByDesc('total')
+                ->get()
+                ->map(fn ($r) => [
+                    'komoditas' => $r->komoditas?->nama ?? 'Komoditas '.$r->komoditas_id,
+                    'total' => (int) $r->total,
+                    'jantan' => (int) $r->jantan,
+                    'betina' => (int) $r->betina,
+                ])->values()->all();
+        }
+
+        $result = [
             'status' => 'success',
-            'komoditas' => $komoditasInput,
-            'nama_kecamatan' => $namaKecamatan ? 'Kecamatan ' . $namaKecamatan : 'Kabupaten Banyumas (Seluruh Wilayah)',
+            'komoditas' => $isSemua ? 'Semua Komoditas' : $komoditasInput,
+            'nama_kecamatan' => $namaKecamatan ? 'Kecamatan '.$namaKecamatan : 'Kabupaten Banyumas (Seluruh Wilayah)',
             'tahun' => ! empty($arguments['tahun']) ? (int) $arguments['tahun'] : 'Semua Periode',
             'total_jantan' => $totalJantan,
             'total_betina' => $totalBetina,
             'grand_total' => $grandTotal,
+            'desa_terbanyak' => $topDesa[0] ?? null,
+            'rincian_desa' => $topDesa,
         ];
+
+        if ($isSemua) {
+            $result['rincian_komoditas'] = $rincianKomoditas;
+        }
+
+        return $result;
     }
 }

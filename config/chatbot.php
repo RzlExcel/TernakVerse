@@ -14,7 +14,7 @@ return [
     |
     */
     'default_provider' => env('CHATBOT_DEFAULT_PROVIDER', 'gemini'),
-    'default_model' => env('CHATBOT_DEFAULT_MODEL', 'gemini-1.5-flash'),
+    'default_model' => env('CHATBOT_DEFAULT_MODEL', 'gemini-3.5-flash-lite'),
 
     /*
     |--------------------------------------------------------------------------
@@ -40,11 +40,20 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | Context Window & ReAct Loop Limits
+    | Context Window, Output & ReAct Loop Limits
     |--------------------------------------------------------------------------
     */
-    'max_context_tokens' => 4096,
-    'max_tool_iterations' => 4,
+    'max_context_tokens' => (int) env('CHATBOT_MAX_CONTEXT_TOKENS', 4096),
+    'max_output_tokens' => (int) env('CHATBOT_MAX_OUTPUT_TOKENS', 1024),
+    'max_tool_iterations' => (int) env('CHATBOT_MAX_TOOL_ITERATIONS', 4),
+
+    /*
+    |--------------------------------------------------------------------------
+    | HTTP & Stream Timeouts (Seconds)
+    |--------------------------------------------------------------------------
+    */
+    'request_timeout' => (int) env('CHATBOT_REQUEST_TIMEOUT', 35),
+    'embedding_timeout' => (int) env('CHATBOT_EMBEDDING_TIMEOUT', 10),
 
     /*
     |--------------------------------------------------------------------------
