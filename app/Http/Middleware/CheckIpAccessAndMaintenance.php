@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Middleware;
 
+use App\Models\User;
 use App\Services\SystemGovernanceService;
 use Closure;
 use Illuminate\Http\Request;
@@ -24,8 +25,26 @@ class CheckIpAccessAndMaintenance
     {
         $clientIp = (string) ($request->ip() ?? '127.0.0.1');
 
-        // 1. Periksa kebijakan firewall akses IP
-        if (! $this->governanceService->isIpAllowed($clientIp)) {
+        // Resolusi Super Admin terlebih dahulu agar Super Admin tidak pernah terkunci oleh aturan firewall IP maupun maintenance
+        $user = $request->user();
+        if (! $user && $request->hasSession() && $request->session()->has('authenticated_user_id')) {
+            try {
+                $user = User::query()
+                    ->whereKey($request->session()->get('authenticated_user_id'))
+                    ->where('aktif', true)
+                    ->first();
+            } catch (\Throwable) {
+                $user = null;
+            }
+        }
+
+        $isSuperAdmin = $user && $user->aktif !== false && (
+            $user->role === 'superadmin' ||
+            (method_exists($user, 'isSuperAdmin') && $user->isSuperAdmin())
+        );
+
+        // 1. Periksa kebijakan firewall akses IP (Super Admin selalu diizinkan melewati blokir IP)
+        if (! $isSuperAdmin && ! $this->governanceService->isIpAllowed($clientIp)) {
             if ($request->expectsJson() || $request->is('admin/*', 'internal/*', 'api/*')) {
                 return response()->json([
                     'status' => 'error',
@@ -39,11 +58,6 @@ class CheckIpAccessAndMaintenance
 
         // 2. Periksa status mode pemeliharaan (Maintenance Mode)
         if ($this->governanceService->isMaintenanceActive()) {
-            $user = $request->user();
-            $isSuperAdmin = $user && (
-                $user->role === 'superadmin' ||
-                (method_exists($user, 'isSuperAdmin') && $user->isSuperAdmin())
-            );
 
             // Rute bypass pemeliharaan (Super Admin, autentikasi darurat, dan state toggle)
             $isBypass = $request->is(

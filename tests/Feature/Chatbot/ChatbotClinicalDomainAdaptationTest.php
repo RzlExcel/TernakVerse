@@ -549,7 +549,7 @@ final class ChatbotClinicalDomainAdaptationTest extends TestCase
         $this->assertStringContainsString('Tinggikan Posisi Kepala/Depan', $bloatContent);
         $this->assertStringContainsString('minyak', $bloatContent);
         $this->assertStringContainsString('trokarisasi', $bloatContent);
-        $this->assertStringContainsString('Poskeswan', $bloatContent);
+        $this->assertStringContainsString('Puskeswan', $bloatContent);
 
         // 2. Anthrax critical safety warning (NO DISSECTION, deep burial, lime powder)
         $anthraxChat = $driver->generateChat([
@@ -562,7 +562,7 @@ final class ChatbotClinicalDomainAdaptationTest extends TestCase
         $this->assertStringContainsString('spora antraks', $anthraxContent);
         $this->assertStringContainsString('Kubur bangkai sedalam minimal 2 meter', $anthraxContent);
         $this->assertStringContainsString('kapur tohor', $anthraxContent);
-        $this->assertStringContainsString('Poskeswan', $anthraxContent);
+        $this->assertStringContainsString('Puskeswan', $anthraxContent);
     }
 
     // =========================================================================
@@ -620,7 +620,7 @@ final class ChatbotClinicalDomainAdaptationTest extends TestCase
         $this->assertStringContainsString('Ear Tag', $skkhContent);
         $this->assertStringContainsString('Pemeriksaan Fisik Klinis', $skkhContent);
         $this->assertStringContainsString('Desinfeksi Kendaraan', $skkhContent);
-        $this->assertStringContainsString('Poskeswan', $skkhContent);
+        $this->assertStringContainsString('Puskeswan', $skkhContent);
     }
 
     // =========================================================================
@@ -662,7 +662,7 @@ final class ChatbotClinicalDomainAdaptationTest extends TestCase
         $this->assertStringContainsString('Sedulur peternak', $dialectText);
         $this->assertStringContainsString('gering, ora gelem mangan', $dialectText);
         $this->assertStringContainsString('toya anget', $dialectText);
-        $this->assertStringContainsString('Poskeswan Banyumas', $dialectText);
+        $this->assertStringContainsString('Puskeswan Banyumas', $dialectText);
 
         // Verify conversation and message persistence
         $this->assertDatabaseHas('chatbot_conversations', [

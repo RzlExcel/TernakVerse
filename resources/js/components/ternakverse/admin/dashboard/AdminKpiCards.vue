@@ -158,11 +158,11 @@ const dynamicCards = computed<KpiCardItem[]>(() => {
         diseaseSuffix = `• ${totalPmk.value} PMK • ${totalLsd.value} LSD (2024-2026)`;
     }
 
-    let facilitySuffix = `• ${poskeswanCount.value} Poskeswan`;
+    let facilitySuffix = `• ${poskeswanCount.value} Puskeswan`;
     if (props.selectedYear === 2024) {
-        facilitySuffix = `• ${poskeswanCount.value} Poskeswan (2024)`;
+        facilitySuffix = `• ${poskeswanCount.value} Puskeswan (2024)`;
     } else if (props.selectedYear === 'all') {
-        facilitySuffix = `• ${poskeswanCount.value} Poskeswan (Arsip)`;
+        facilitySuffix = `• ${poskeswanCount.value} Puskeswan (Arsip)`;
     }
 
     return [

@@ -44,8 +44,8 @@ class RbacManagementController extends Controller
                 [
                     'id' => 1,
                     'name' => 'Super Administrator',
-                    'slug' => 'admin',
-                    'description' => 'Akses penuh ke seluruh modul sistem',
+                    'slug' => 'superadmin',
+                    'description' => 'Akses penuh ke seluruh modul sistem, konfigurasi, dan manajemen RBAC',
                     'is_system' => true,
                     'is_active' => true,
                     'users_count' => 1,
@@ -53,12 +53,22 @@ class RbacManagementController extends Controller
                 ],
                 [
                     'id' => 2,
-                    'name' => 'Pimpinan & Pemangku Kepentingan',
-                    'slug' => 'stakeholder',
-                    'description' => 'Akses eksekutif read-only',
+                    'name' => 'Admin Dinas',
+                    'slug' => 'admin',
+                    'description' => 'Akses operasional penuh dinas teknis (tanpa akses User, RBAC, dan Audit)',
                     'is_system' => true,
                     'is_active' => true,
                     'users_count' => 1,
+                    'permissions_count' => 28,
+                ],
+                [
+                    'id' => 3,
+                    'name' => 'Staff Dinas (Read-Only)',
+                    'slug' => 'staff',
+                    'description' => 'Akses pemantauan data read-only, analitik WebGIS, dan ekspor laporan resmi',
+                    'is_system' => true,
+                    'is_active' => true,
+                    'users_count' => 2,
                     'permissions_count' => 12,
                 ],
             ],
@@ -70,6 +80,12 @@ class RbacManagementController extends Controller
      */
     public function storeRole(Request $request): JsonResponse
     {
+        if (is_string($request->input('slug'))) {
+            $request->merge([
+                'slug' => strtolower(trim($request->input('slug'))),
+            ]);
+        }
+
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:100'],
             'slug' => ['required', 'string', 'max:50', 'alpha_dash', 'unique:roles,slug'],
@@ -129,6 +145,8 @@ class RbacManagementController extends Controller
             'is_active' => $request->has('is_active') ? $request->boolean('is_active') : $role->is_active,
         ]);
 
+        $this->permissionService->clearPermissionCache($role->slug);
+
         AuditLog::catat(
             'UPDATE',
             'roles',
@@ -170,6 +188,8 @@ class RbacManagementController extends Controller
         $old = $role->toArray();
         $role->permissions()->detach();
         $role->delete();
+
+        $this->permissionService->clearPermissionCache($role->slug);
 
         AuditLog::catat(
             'DELETE',
@@ -232,13 +252,15 @@ class RbacManagementController extends Controller
             'status' => 'success',
             'data' => [
                 'roles' => [
-                    ['id' => 1, 'name' => 'Super Administrator', 'slug' => 'admin'],
-                    ['id' => 2, 'name' => 'Pimpinan & Pemangku Kepentingan', 'slug' => 'stakeholder'],
+                    ['id' => 1, 'name' => 'Super Administrator', 'slug' => 'superadmin'],
+                    ['id' => 2, 'name' => 'Admin Dinas', 'slug' => 'admin'],
+                    ['id' => 3, 'name' => 'Staff Dinas (Read-Only)', 'slug' => 'staff'],
                 ],
                 'permissions_by_module' => $this->permissionService->getGroupedPermissions(),
                 'matrix' => [
-                    'admin' => $this->permissionService->getAllPermissionSlugs(),
-                    'stakeholder' => [
+                    'superadmin' => $this->permissionService->getAllPermissionSlugs(),
+                    'admin' => $this->permissionService->getOperationalAdminDefaultSlugs(),
+                    'staff' => [
                         'dashboard.view', 'dashboard.analytics',
                         'population.view', 'production.view', 'disease.view',
                         'webgis.view', 'ews.view', 'reports.view',

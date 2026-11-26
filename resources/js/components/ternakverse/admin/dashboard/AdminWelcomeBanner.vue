@@ -7,7 +7,7 @@ interface Props {
 }
 
 const props = withDefaults(defineProps<Props>(), {
-    userName: 'Satrio Wibowo',
+    userName: 'Pengguna',
     subtitle: 'Berikut adalah ringkasan data dan aktivitas terbaru dari sistem peternakan Kabupaten Banyumas.',
 });
 

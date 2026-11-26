@@ -68,6 +68,7 @@ const emit = defineEmits<{
         <!-- Row 4: 3 Columns Operational (Aktivitas Table, Riwayat Input, Status Sinkronisasi & EWS) -->
         <AdminOperationalRow
             :audit-logs="props.auditLogs"
+            :kecamatan-list="props.kecamatanList"
             @select-tab="(tab) => emit('selectTab', tab as AdminTab)"
         />
     </div>

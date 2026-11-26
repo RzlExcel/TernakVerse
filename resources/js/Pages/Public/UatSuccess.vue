@@ -80,10 +80,10 @@ function formatRole(role?: string): string {
     switch (role) {
         case 'admin_dinas':
         case 'dinas':
-            return 'Perwakilan Pimpinan / Staf Teknis Dinas (Dinpertan/Diskanak)';
+            return 'Perwakilan Pimpinan / Staf Teknis Dinas Pertanian';
         case 'petugas_lapangan':
         case 'dokter_hewan':
-            return 'Petugas Medik Veteriner / Mantri Poskeswan Lapangan';
+            return 'Petugas Medik Veteriner / Mantri Puskeswan Lapangan';
         case 'peternak':
             return 'Perwakilan Peternak Rakyat / Mitra Komunitas';
         case 'admin':
@@ -481,7 +481,7 @@ function printReceipt(): void {
 
                 <!-- Footer Sign-off Note -->
                 <div class="text-center text-2xs text-[#94A3B8] print:text-black">
-                    Sistem Informasi Geospasial Peternakan TernakVerse • Dinas Perikanan dan Peternakan Kabupaten Banyumas
+                    Sistem Informasi Geospasial Peternakan TernakVerse • Dinas Pertanian Kabupaten Banyumas
                 </div>
             </div>
         </main>

@@ -298,6 +298,49 @@ class PermissionService
     ];
 
     /**
+     * Default read-only permission slugs for the 'staff' role (alias of stakeholder).
+     *
+     * @var list<string>
+     */
+    protected const STAFF_PERMISSIONS = self::STAKEHOLDER_PERMISSIONS;
+
+    /**
+     * Default operational permission slugs for 'admin' / 'admin_dinas' (28 slugs, excluding users.*, rbac.*, audit.*).
+     *
+     * @var list<string>
+     */
+    protected const OPERATIONAL_ADMIN_DEFAULT_PERMISSIONS = [
+        'dashboard.view',
+        'dashboard.analytics',
+        'population.view',
+        'population.create',
+        'population.update',
+        'population.delete',
+        'population.export',
+        'production.view',
+        'production.create',
+        'production.update',
+        'production.delete',
+        'production.export',
+        'disease.view',
+        'disease.create',
+        'disease.update',
+        'disease.delete',
+        'disease.export',
+        'webgis.view',
+        'webgis.manage_layers',
+        'webgis.manage_points',
+        'ews.view',
+        'ews.manage_threshold',
+        'ews.recalculate',
+        'reports.view',
+        'reports.export_pdf',
+        'reports.export_excel',
+        'reports.export_kugi',
+        'reports.export_iso_xml',
+    ];
+
+    /**
      * Fundamental permissions that must not be revoked from Super Admin.
      *
      * @var list<string>
@@ -326,6 +369,16 @@ class PermissionService
     public function getAllPermissionSlugs(): array
     {
         return array_column(self::DEFAULT_CATALOG, 'slug');
+    }
+
+    /**
+     * Get default operational permission slugs for Admin Dinas (excluding users.*, rbac.*, audit.*).
+     *
+     * @return list<string>
+     */
+    public function getOperationalAdminDefaultSlugs(): array
+    {
+        return self::OPERATIONAL_ADMIN_DEFAULT_PERMISSIONS;
     }
 
     /**
@@ -362,17 +415,18 @@ class PermissionService
         $roleSlug = $this->resolveRoleSlug($userOrRole);
 
         // Super Admin has all permissions unconditionally
-        if ($roleSlug === 'admin') {
+        if ($roleSlug === 'superadmin') {
             return true;
         }
 
-        // Stakeholder role is strictly read-only
-        if ($roleSlug === 'stakeholder') {
-            return in_array($permissionSlug, self::STAKEHOLDER_PERMISSIONS, true);
-        }
-
-        // Custom role: check database assigned permissions with caching
+        // Check database assigned permissions with caching (respecting DB overrides & role active state)
         $assigned = $this->getPermissionsForRoleSlug($roleSlug);
+
+        // Staff / Stakeholder role is strictly read-only even if DB rows are tampered with
+        if (in_array($roleSlug, ['staff', 'stakeholder'], true)) {
+            return in_array($permissionSlug, self::STAFF_PERMISSIONS, true)
+                && in_array($permissionSlug, $assigned, true);
+        }
 
         return in_array($permissionSlug, $assigned, true);
     }
@@ -386,12 +440,8 @@ class PermissionService
     {
         $roleSlug = strtolower((string) $user->role);
 
-        if ($roleSlug === 'admin') {
+        if ($roleSlug === 'superadmin') {
             return $this->getAllPermissionSlugs();
-        }
-
-        if ($roleSlug === 'stakeholder') {
-            return self::STAKEHOLDER_PERMISSIONS;
         }
 
         return $this->getPermissionsForRoleSlug($roleSlug);
@@ -404,26 +454,48 @@ class PermissionService
      */
     public function getPermissionsForRoleSlug(string $roleSlug): array
     {
-        $cacheKey = "rbac_role_permissions_{$roleSlug}";
+        $roleSlug = strtolower($roleSlug);
 
-        return Cache::remember($cacheKey, 3600, function () use ($roleSlug): array {
-            if ($roleSlug === 'admin') {
-                return $this->getAllPermissionSlugs();
-            }
+        if ($roleSlug === 'superadmin') {
+            return $this->getAllPermissionSlugs();
+        }
 
-            if ($roleSlug === 'stakeholder') {
-                return self::STAKEHOLDER_PERMISSIONS;
-            }
+        $lookupSlug = match ($roleSlug) {
+            'admin_dinas' => 'admin',
+            'stakeholder' => 'staff',
+            default => $roleSlug,
+        };
 
+        $cacheKey = "rbac_role_permissions_{$lookupSlug}";
+
+        return Cache::remember($cacheKey, 3600, function () use ($lookupSlug): array {
             try {
-                if ($this->hasRbacTables()) {
-                    $role = Role::where('slug', $roleSlug)->first();
+                if ($this->hasRbacTables() && Permission::query()->exists()) {
+                    $role = Role::where('slug', $lookupSlug)->first();
                     if ($role) {
-                        return $role->permissions()->pluck('slug')->all();
+                        if (! $role->is_active) {
+                            return [];
+                        }
+
+                        $assigned = $role->permissions()->pluck('slug')->all();
+
+                        if ($lookupSlug === 'staff') {
+                            return array_values(array_intersect($assigned, self::STAFF_PERMISSIONS));
+                        }
+
+                        return $assigned;
                     }
                 }
             } catch (Throwable) {
-                // Fallback to empty if DB query fails for unknown custom role
+                // Fallback below if DB query fails
+            }
+
+            if ($lookupSlug === 'staff') {
+                return self::STAFF_PERMISSIONS;
+            }
+
+            if ($lookupSlug === 'admin') {
+                return self::OPERATIONAL_ADMIN_DEFAULT_PERMISSIONS;
             }
 
             return [];
@@ -445,8 +517,8 @@ class PermissionService
         // Resolve requested permissions to array of slugs
         $requestedSlugs = $this->normalizeToSlugs($permissionSlugsOrIds);
 
-        // SECURITY GUARDRAIL (Prompt §5.C): Stakeholder is strictly Read-Only
-        if ($roleSlug === 'stakeholder') {
+        // SECURITY GUARDRAIL (Prompt §5.C): Staff / Stakeholder is strictly Read-Only
+        if (in_array($roleSlug, ['staff', 'stakeholder'], true)) {
             foreach ($requestedSlugs as $slug) {
                 if ($this->isOperationalOrAdministrative($slug)) {
                     throw new InvalidArgumentException(
@@ -457,11 +529,26 @@ class PermissionService
         }
 
         // SECURITY GUARDRAIL (Prompt §5.B): Super Admin fundamental permissions cannot be revoked
-        if ($roleSlug === 'admin') {
+        if ($roleSlug === 'superadmin') {
             foreach (self::ADMIN_FUNDAMENTAL_PERMISSIONS as $fundamental) {
                 if (! in_array($fundamental, $requestedSlugs, true)) {
                     throw new InvalidArgumentException(
                         'Kebijakan Keamanan: Izin fundamental (rbac.manage_permissions, rbac.view, dashboard.view) tidak dapat dicabut dari Super Admin.'
+                    );
+                }
+            }
+        }
+
+        // SECURITY GUARDRAIL: Operational Admin cannot be granted Super Admin privileges (rbac.*, users.*, audit.*)
+        if (in_array($roleSlug, ['admin', 'admin_dinas'], true)) {
+            foreach ($requestedSlugs as $slug) {
+                if (
+                    str_starts_with($slug, 'rbac.') ||
+                    str_starts_with($slug, 'users.') ||
+                    str_starts_with($slug, 'audit.')
+                ) {
+                    throw new InvalidArgumentException(
+                        'Kebijakan Keamanan: Role Admin Teknis tidak dapat diberikan izin Super Admin (RBAC, Users, Audit).'
                     );
                 }
             }
@@ -529,10 +616,27 @@ class PermissionService
     public function clearPermissionCache(?string $roleSlug = null): void
     {
         if ($roleSlug) {
-            Cache::forget("rbac_role_permissions_{$roleSlug}");
+            $normalized = strtolower($roleSlug);
+            Cache::forget("rbac_role_permissions_{$normalized}");
+            if (in_array($normalized, ['admin', 'admin_dinas'], true)) {
+                Cache::forget('rbac_role_permissions_admin');
+                Cache::forget('rbac_role_permissions_admin_dinas');
+            } elseif (in_array($normalized, ['staff', 'stakeholder'], true)) {
+                Cache::forget('rbac_role_permissions_staff');
+                Cache::forget('rbac_role_permissions_stakeholder');
+            }
         } else {
-            foreach (Role::pluck('slug') as $slug) {
-                Cache::forget("rbac_role_permissions_{$slug}");
+            $slugs = ['superadmin', 'admin', 'admin_dinas', 'staff', 'stakeholder'];
+            try {
+                if (Schema::hasTable('roles')) {
+                    $slugs = array_values(array_unique(array_merge($slugs, Role::pluck('slug')->all())));
+                }
+            } catch (Throwable) {
+                // Ignore if roles table unavailable during early bootstrap
+            }
+
+            foreach ($slugs as $slug) {
+                Cache::forget('rbac_role_permissions_'.strtolower((string) $slug));
             }
         }
     }

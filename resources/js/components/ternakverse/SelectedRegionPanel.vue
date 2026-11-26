@@ -279,27 +279,28 @@ const carryingCapacity = computed(() => {
 
 <template>
     <div
-        class="absolute top-4 right-4 z-30 w-80 md:w-84 max-w-[calc(100vw-2rem)] max-h-[calc(100vh-5rem)] overflow-y-auto pr-1 custom-scroll flex flex-col gap-3 pointer-events-auto select-none animate-in fade-in slide-in-from-top-2 duration-200"
+        class="absolute top-[104px] left-3 right-[64px] sm:top-[64px] sm:left-auto sm:right-[68px] z-30 w-auto sm:w-72 lg:w-[320px] xl:w-[360px] max-h-[calc(100%-296px)] sm:max-h-[calc(100%-252px)] flex flex-col min-h-0 pointer-events-auto select-none animate-in fade-in slide-in-from-top-2 duration-200"
     >
-        <!-- CARD 1: DETAIL WILAYAH -->
-        <div
-            class="dark:bg-[#111413] bg-white border dark:border-[#242B28] border-[#E0E4DD] dark:text-[#F5F5F5] text-[#171B17] rounded-xl p-4 shadow-tv-floating flex flex-col gap-3"
-        >
+        <div class="flex-1 min-h-0 overflow-y-auto overflow-x-hidden pr-1 custom-scroll flex flex-col gap-2.5 sm:gap-3">
+            <!-- CARD 1: DETAIL WILAYAH -->
+            <div
+                class="dark:bg-[#111413] bg-white border dark:border-[#242B28] border-[#E0E4DD] dark:text-[#F5F5F5] text-[#171B17] rounded-xl p-3 sm:p-4 shadow-tv-floating flex flex-col gap-2.5 sm:gap-3 shrink-0"
+            >
             <!-- View Mode Normal -->
             <template v-if="!showDesaView">
                 <!-- Header Card -->
-                <div class="flex items-center justify-between">
-                    <div class="flex items-center gap-2">
-                        <span class="w-2 h-2 rounded-full dark:bg-[#00D084] bg-[#171B17] inline-block"></span>
-                        <span class="text-xs font-semibold tracking-normal dark:text-[#B8C0BC] text-[#5F675D]">
+                <div class="flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-2 min-w-0">
+                        <span class="w-2 h-2 rounded-full dark:bg-[#00D084] bg-[#171B17] inline-block shrink-0"></span>
+                        <span class="text-xs font-semibold tracking-normal dark:text-[#B8C0BC] text-[#5F675D] truncate">
                             Detail Wilayah
                         </span>
                     </div>
-                    <div class="flex items-center gap-1">
+                    <div class="flex items-center gap-1 shrink-0">
                         <button
                             type="button"
                             @click="$emit('drillDown', kecamatan)"
-                            class="w-8 h-8 rounded-lg dark:bg-[#181C1A] bg-[#F4F5F2] border dark:border-[#242B28] border-[#E0E4DD] dark:text-[#B8C0BC] text-[#5F675D] dark:hover:text-[#00D084] hover:text-[#171B17] dark:hover:border-[#00D084]/40 hover:border-[#171B17] flex items-center justify-center transition-colors cursor-pointer"
+                            class="w-11 h-11 sm:w-8 sm:h-8 rounded-lg dark:bg-[#181C1A] bg-[#F4F5F2] border dark:border-[#242B28] border-[#E0E4DD] dark:text-[#B8C0BC] text-[#5F675D] dark:hover:text-[#00D084] hover:text-[#171B17] dark:hover:border-[#00D084]/40 hover:border-[#171B17] flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
                             title="Buka Rincian Lengkap"
                             aria-label="Buka Rincian Lengkap"
                         >
@@ -308,7 +309,7 @@ const carryingCapacity = computed(() => {
                         <button
                             type="button"
                             @click="$emit('close')"
-                            class="w-8 h-8 rounded-lg dark:bg-[#181C1A] bg-[#F4F5F2] border dark:border-[#242B28] border-[#E0E4DD] dark:text-[#B8C0BC] text-[#5F675D] hover:text-[#DC625F] dark:hover:border-[#DC625F]/40 flex items-center justify-center transition-colors cursor-pointer"
+                            class="w-11 h-11 sm:w-8 sm:h-8 rounded-lg dark:bg-[#181C1A] bg-[#F4F5F2] border dark:border-[#242B28] border-[#E0E4DD] dark:text-[#B8C0BC] text-[#5F675D] hover:text-[#DC625F] dark:hover:border-[#DC625F]/40 flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
                             title="Tutup Panel (Esc)"
                             aria-label="Tutup Panel"
                         >
@@ -318,9 +319,9 @@ const carryingCapacity = computed(() => {
                 </div>
 
                 <!-- Region Title & Status Badge -->
-                <div class="flex items-center justify-between gap-2">
-                    <div>
-                        <h2 class="text-xl font-display font-bold dark:text-[#F5F5F5] text-[#171B17] tracking-tight leading-tight">
+                <div class="flex items-center justify-between gap-2 min-w-0">
+                    <div class="min-w-0">
+                        <h2 class="text-lg sm:text-xl font-display font-bold dark:text-[#F5F5F5] text-[#171B17] tracking-tight leading-tight truncate">
                             {{ kecamatan.nama }}
                         </h2>
                         <span class="text-xs font-mono dark:text-[#8A948E] text-[#5F675D] tabular-nums">
@@ -330,9 +331,10 @@ const carryingCapacity = computed(() => {
                     <div
                         class="px-2.5 py-1 rounded-md border text-xs font-semibold flex items-center gap-1.5 shrink-0"
                         :class="zonaConfig.badgeClass"
+                        :title="`Status Zona Penyakit (Tahun ${kecamatan.kasus_tahun || kecamatan.tahun || 2026})`"
                     >
                         <span class="w-1.5 h-1.5 rounded-full bg-current"></span>
-                        <span>{{ zonaConfig.label }}</span>
+                        <span>{{ zonaConfig.label }} · {{ kecamatan.kasus_tahun || kecamatan.tahun || 2026 }}</span>
                     </div>
                 </div>
 
@@ -340,7 +342,7 @@ const carryingCapacity = computed(() => {
                 <div class="dark:bg-[#181C1A] bg-[#F4F5F2] border dark:border-[#242B28] border-[#E0E4DD] rounded-lg p-3 flex flex-col gap-1">
                     <div class="flex items-center justify-between text-xs">
                         <span class="dark:text-[#B8C0BC] text-[#5F675D] font-medium">
-                            {{ selectedMetric.kategori === 'Populasi' ? 'Populasi Ternak' : selectedMetric.label }}
+                            {{ selectedMetric.kategori === 'Populasi' ? 'Populasi Ternak' : selectedMetric.kategori === 'Penyakit' ? `${selectedMetric.label} (Tahun ${kecamatan.kasus_tahun || kecamatan.tahun || 2026})` : selectedMetric.label }}
                         </span>
                         <span class="dark:text-[#00D084] text-[#171B17] font-semibold">
                             {{ selectedMetric.label }}
@@ -558,7 +560,7 @@ const carryingCapacity = computed(() => {
 
         <!-- CARD 2: RULE / ATURAN -->
         <div
-            class="dark:bg-[#111413] bg-white border dark:border-[#242B28] border-[#E0E4DD] dark:text-[#F5F5F5] text-[#171B17] rounded-xl p-4 shadow-tv-floating flex flex-col gap-3"
+            class="dark:bg-[#111413] bg-white border dark:border-[#242B28] border-[#E0E4DD] dark:text-[#F5F5F5] text-[#171B17] rounded-xl p-3 sm:p-4 shadow-tv-floating flex flex-col gap-2.5 sm:gap-3 shrink-0"
         >
             <!-- Header Card -->
             <div class="flex items-center justify-between">
@@ -654,7 +656,7 @@ const carryingCapacity = computed(() => {
                 <!-- Section Status Wilayah (Penyakit) -->
                 <div class="pt-2 border-t dark:border-[#1E1E1E] border-[#E0E4DD]">
                     <div class="text-xs font-semibold tracking-normal dark:text-[#B3B3B3] text-[#6E776D] mb-1.5">
-                        Status Wilayah (Penyakit)
+                        Status Wilayah Penyakit (Tahun {{ kecamatan.kasus_tahun || kecamatan.tahun || 2026 }})
                     </div>
                     <div class="space-y-1">
                         <div class="flex items-center justify-between text-xs py-0.5">
@@ -685,7 +687,7 @@ const carryingCapacity = computed(() => {
             <!-- Content Tab: Penyakit -->
             <div v-else-if="activeRuleTab === 'Penyakit'" class="space-y-2 text-xs">
                 <div class="text-xs font-semibold tracking-normal dark:text-[#B3B3B3] text-[#6E776D]">
-                    Protokol EWS PMK &amp; LSD
+                    Protokol EWS PMK &amp; LSD (Tahun {{ kecamatan.kasus_tahun || kecamatan.tahun || 2026 }})
                 </div>
                 <div class="p-2.5 rounded-xl dark:bg-[#181818] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] space-y-1.5">
                     <div class="flex items-center gap-1.5 text-[#DC625F] font-semibold text-[11px]">
@@ -701,7 +703,7 @@ const carryingCapacity = computed(() => {
             <!-- Content Tab: Fasilitas -->
             <div v-else class="space-y-2 text-xs">
                 <div class="text-xs font-semibold tracking-normal dark:text-[#B3B3B3] text-[#6E776D]">
-                    Standar Layanan Poskeswan / RPH
+                    Standar Layanan Puskeswan / RPH
                 </div>
                 <div class="p-2.5 rounded-xl dark:bg-[#181818] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] space-y-1.5">
                     <div class="flex items-center gap-1.5 dark:text-[#00D084] text-[#171B17] font-semibold text-[11px]">
@@ -709,7 +711,7 @@ const carryingCapacity = computed(() => {
                         <span>Cakupan Wilayah Satelit</span>
                     </div>
                     <p class="text-[11px] dark:text-[#B3B3B3] text-[#6E776D] leading-relaxed">
-                        1 unit Poskeswan mengampu maksimal 3 kecamatan berdekatan dengan dokter hewan dinas siaga 24 jam.
+                        1 unit Puskeswan mengampu maksimal 3 kecamatan berdekatan dengan dokter hewan dinas siaga 24 jam.
                     </p>
                 </div>
             </div>
@@ -723,6 +725,7 @@ const carryingCapacity = computed(() => {
                 <span>Lihat detail rule lainnya</span>
                 <ArrowRight class="w-3.5 h-3.5" />
             </button>
+        </div>
         </div>
     </div>
 </template>

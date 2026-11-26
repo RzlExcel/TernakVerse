@@ -6,8 +6,11 @@ namespace Database\Seeders;
 
 use App\Models\Permission;
 use App\Models\Role;
+use App\Models\User;
 use App\Services\PermissionService;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 class DynamicRbacSeeder extends Seeder
 {
@@ -31,9 +34,9 @@ class DynamicRbacSeeder extends Seeder
             );
         }
 
-        // 2. Seed System Roles (Admin & Stakeholder)
-        $adminRole = Role::updateOrCreate(
-            ['slug' => 'admin'],
+        // 2. Seed the 3 canonical system roles (superadmin, admin, staff)
+        $superAdminRole = Role::updateOrCreate(
+            ['slug' => 'superadmin'],
             [
                 'name' => 'Super Administrator',
                 'description' => 'Akses penuh ke seluruh modul sistem, konfigurasi, dan manajemen RBAC',
@@ -42,22 +45,37 @@ class DynamicRbacSeeder extends Seeder
             ]
         );
 
-        $stakeholderRole = Role::updateOrCreate(
-            ['slug' => 'stakeholder'],
+        $adminRole = Role::updateOrCreate(
+            ['slug' => 'admin'],
             [
-                'name' => 'Pimpinan & Pemangku Kepentingan',
-                'description' => 'Akses eksekutif read-only untuk pemantauan data, analitik peta, dan laporan resmi',
+                'name' => 'Admin Dinas',
+                'description' => 'Akses operasional penuh dinas teknis (populasi, produksi, penyakit, WebGIS, EWS, laporan)',
                 'is_system' => true,
                 'is_active' => true,
             ]
         );
 
-        // 3. Assign all permissions to Admin
-        $allPermissionIds = Permission::pluck('id')->all();
-        $adminRole->permissions()->sync($allPermissionIds);
+        $staffRole = Role::updateOrCreate(
+            ['slug' => 'staff'],
+            [
+                'name' => 'Staff Dinas (Read-Only)',
+                'description' => 'Akses pemantauan data read-only, analitik peta, dan ekspor laporan resmi',
+                'is_system' => true,
+                'is_active' => true,
+            ]
+        );
 
-        // 4. Assign read-only permissions to Stakeholder
-        $stakeholderSlugs = [
+        // 3. Assign all 39 permissions to Super Admin
+        $allPermissionIds = Permission::pluck('id')->all();
+        $superAdminRole->permissions()->sync($allPermissionIds);
+
+        // 4. Assign 28 operational permissions to Admin Dinas (excluding users.*, rbac.*, audit.*)
+        $operationalSlugs = $permissionService->getOperationalAdminDefaultSlugs();
+        $adminPermissionIds = Permission::whereIn('slug', $operationalSlugs)->pluck('id')->all();
+        $adminRole->permissions()->sync($adminPermissionIds);
+
+        // 5. Assign 12 read-only & report export permissions to Staff Dinas
+        $staffSlugs = [
             'dashboard.view',
             'dashboard.analytics',
             'population.view',
@@ -71,9 +89,25 @@ class DynamicRbacSeeder extends Seeder
             'reports.export_kugi',
             'reports.export_iso_xml',
         ];
+        $staffPermissionIds = Permission::whereIn('slug', $staffSlugs)->pluck('id')->all();
+        $staffRole->permissions()->sync($staffPermissionIds);
 
-        $stakeholderPermissionIds = Permission::whereIn('slug', $stakeholderSlugs)->pluck('id')->all();
-        $stakeholderRole->permissions()->sync($stakeholderPermissionIds);
+        // 6. Clean up obsolete/legacy role rows when no users reference them
+        $obsoleteSlugs = ['operator', 'auditor', 'admin_dinas', 'stakeholder'];
+        foreach ($obsoleteSlugs as $obsoleteSlug) {
+            $obsoleteRole = Role::where('slug', $obsoleteSlug)->first();
+            if (! $obsoleteRole) {
+                continue;
+            }
+
+            $hasDirectUsers = Schema::hasTable('users') && User::where('role', $obsoleteSlug)->exists();
+            $hasPivotUsers = Schema::hasTable('user_roles') && DB::table('user_roles')->where('role_id', $obsoleteRole->id)->exists();
+
+            if (! $hasDirectUsers && ! $hasPivotUsers) {
+                $obsoleteRole->permissions()->detach();
+                $obsoleteRole->delete();
+            }
+        }
 
         // Clear RBAC caches
         $permissionService->clearPermissionCache();

@@ -64,11 +64,16 @@ class HandleInertiaRequests extends Middleware
                 'nama' => $user->nama ?? $user->name,
                 'email' => $user->email,
                 'role' => $user->role,
+                'nip_pegawai' => $user->nip_pegawai,
+                'nomor_telepon' => $user->nomor_telepon,
+                'aktif' => (bool) $user->aktif,
+                'preferences' => $user->preferences ?? [],
                 'roles' => method_exists($user, 'getRoleNames') ? $user->getRoleNames() : [$user->role],
                 'permissions' => method_exists($user, 'getPermissionSlugs') ? $user->getPermissionSlugs() : [],
                 'is_admin' => in_array($user->role, ['superadmin', 'admin_dinas', 'admin'], true),
                 'is_superadmin' => ($user->role === 'superadmin'),
-                'is_stakeholder' => $user->role === 'stakeholder',
+                'is_staff' => in_array($user->role, ['staff', 'stakeholder'], true),
+                'is_stakeholder' => in_array($user->role, ['staff', 'stakeholder'], true),
             ];
         }
 

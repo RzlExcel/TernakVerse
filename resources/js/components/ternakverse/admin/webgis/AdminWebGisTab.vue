@@ -102,9 +102,9 @@ onMounted(() => {
 </script>
 
 <template>
-    <div class="h-full w-full relative flex flex-col overflow-hidden rounded-2xl border border-[#19334A] bg-[#050B14] shadow-2xl">
+    <div class="flex-1 min-h-0 h-full w-full relative flex flex-col overflow-hidden rounded-2xl border border-[#19334A] bg-[#050B14] shadow-2xl">
         <!-- TOP ADMIN SPATIAL CONTROL BAR -->
-        <header class="h-12 min-h-[48px] px-3.5 py-2 border-b border-[#19334A] bg-[#091525] flex items-center justify-between gap-3 shrink-0 select-none z-10">
+        <header class="min-h-[48px] px-3 py-2 border-b border-[#19334A] bg-[#091525] flex flex-wrap md:flex-nowrap items-center justify-between gap-2 shrink-0 select-none z-10">
             <!-- Left: Brand badge & Live Status Pill -->
             <div class="flex items-center gap-2.5 min-w-0">
                 <div class="w-7 h-7 rounded-lg bg-[#102622] border border-emerald-500/40 flex items-center justify-center text-[#00B98B] shrink-0 shadow-sm">
@@ -122,12 +122,12 @@ onMounted(() => {
             </div>
 
             <!-- Right: Quick Admin Action Buttons -->
-            <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <div class="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
                 <!-- Tambah Komoditas -->
                 <button
                     type="button"
                     @click="emit('startCreateNew')"
-                    class="h-8 px-2.5 sm:px-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs inline-flex items-center gap-1.5 transition-colors cursor-pointer shadow-sm shadow-emerald-950/40"
+                    class="h-9 sm:h-8 px-2.5 sm:px-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs inline-flex items-center gap-1.5 transition-colors cursor-pointer shadow-sm shadow-emerald-950/40"
                     title="Tambah Komoditas / Data Baru"
                 >
                     <PlusSquare class="w-3.5 h-3.5 stroke-[2.2]" />
@@ -139,7 +139,7 @@ onMounted(() => {
                 <button
                     type="button"
                     @click="emit('selectTab', 'ews')"
-                    class="h-8 px-2.5 sm:px-3 rounded-lg bg-[#0D1D30] hover:bg-[#132A40] border border-amber-500/30 text-amber-400 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                    class="h-9 sm:h-8 px-2.5 sm:px-3 rounded-lg bg-[#0D1D30] hover:bg-[#132A40] border border-amber-500/30 text-amber-400 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                     title="Monitoring Early Warning System (EWS)"
                 >
                     <ShieldAlert class="w-3.5 h-3.5 text-amber-400" />
@@ -151,7 +151,7 @@ onMounted(() => {
                 <button
                     type="button"
                     @click="emit('selectTab', 'laporan')"
-                    class="h-8 px-2.5 sm:px-3 rounded-lg bg-[#0D1D30] hover:bg-[#132A40] border border-[#19334A] text-slate-300 hover:text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                    class="h-9 sm:h-8 px-2.5 sm:px-3 rounded-lg bg-[#0D1D30] hover:bg-[#132A40] border border-[#19334A] text-slate-300 hover:text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                     title="Buka Tab Ekspor Laporan Spasial"
                 >
                     <FileDown class="w-3.5 h-3.5 text-slate-400" />
@@ -163,7 +163,7 @@ onMounted(() => {
                 <button
                     type="button"
                     @click="emit('selectTab', 'dashboard')"
-                    class="h-8 px-2.5 sm:px-3 rounded-lg bg-[#0D1D30] hover:bg-[#132A40] border border-[#19334A] text-slate-300 hover:text-emerald-400 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                    class="h-9 sm:h-8 px-2.5 sm:px-3 rounded-lg bg-[#0D1D30] hover:bg-[#132A40] border border-[#19334A] text-slate-300 hover:text-emerald-400 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                     title="Kembali ke Dashboard Utama Admin"
                 >
                     <LayoutDashboard class="w-3.5 h-3.5 text-emerald-400" />
@@ -173,9 +173,9 @@ onMounted(() => {
         </header>
 
         <!-- MAIN BODY: MAP SIDEBAR + LEAFLET CANVAS + SELECTED REGION PANEL -->
-        <div class="flex-1 flex overflow-hidden relative w-full h-[calc(100%-48px)]">
-            <!-- Left Sidebar (Desktop >= 1024px) -->
-            <aside class="hidden lg:flex w-[350px] xl:w-[380px] h-full shrink-0 flex-col overflow-y-auto overflow-x-hidden bg-[#091525] border-r border-[#19334A] p-3 custom-sidebar-scroll select-none z-10">
+        <div class="flex-1 min-h-0 flex overflow-hidden relative w-full">
+            <!-- Left Sidebar (Desktop >= 1280px) -->
+            <aside class="hidden xl:flex w-[300px] 2xl:w-[340px] h-full min-h-0 shrink-0 flex-col overflow-y-auto overflow-x-hidden bg-[#091525] border-r border-[#19334A] p-3 custom-sidebar-scroll select-none z-10">
                 <MapSidebar
                     :selected-metric="selectedMetric"
                     :active-kategori="activeKategori"
@@ -192,7 +192,7 @@ onMounted(() => {
             </aside>
 
             <!-- Leaflet WebGIS Canvas -->
-            <div class="flex-1 h-full relative overflow-hidden bg-[#050B14]">
+            <div class="flex-1 min-w-0 min-h-0 h-full relative overflow-hidden bg-[#050B14]">
                 <LeafletWebGisMap
                     ref="leafletMapRef"
                     :selected-metric="selectedMetric"
@@ -216,26 +216,26 @@ onMounted(() => {
                     @focus-desa="handleSelectDesa"
                 />
 
-                <!-- Floating Mobile Sidebar Trigger Button (< 1024px) -->
+                <!-- Floating Mobile Sidebar Trigger Button (< 1280px) -->
                 <button
                     type="button"
                     @click="isMobileFilterOpen = true"
-                    class="lg:hidden absolute bottom-5 left-5 z-30 h-10 px-3.5 rounded-xl bg-[#091525]/95 hover:bg-[#0D1D30] border border-emerald-500/40 text-slate-100 text-xs font-semibold flex items-center gap-2 shadow-2xl backdrop-blur-md cursor-pointer transition-transform active:scale-95"
+                    class="xl:hidden absolute bottom-3 left-[64px] sm:bottom-[68px] sm:left-4 z-30 h-11 px-3 sm:px-4 rounded-xl max-w-[calc(100%-9.75rem)] sm:max-w-[calc(100%-2rem)] bg-[#091525]/95 hover:bg-[#0D1D30] border border-emerald-500/40 text-slate-100 text-xs font-semibold flex items-center gap-2 shadow-2xl backdrop-blur-md cursor-pointer transition-transform active:scale-95"
                     aria-label="Buka Filter Data & Layer Peta Admin"
                 >
-                    <SlidersHorizontal class="w-4 h-4 text-emerald-400" />
-                    <span>Filter &amp; Layer</span>
-                    <span class="px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 text-[10px] font-bold truncate max-w-[100px]">
+                    <SlidersHorizontal class="w-4 h-4 text-emerald-400 shrink-0" />
+                    <span class="whitespace-nowrap">Filter &amp; Layer</span>
+                    <span class="px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 text-[10px] font-bold truncate max-w-[68px] sm:max-w-[100px]">
                         {{ selectedMetric.label }}
                     </span>
                 </button>
             </div>
         </div>
 
-        <!-- MOBILE FILTER MODAL (< 1024px) -->
+        <!-- MOBILE FILTER MODAL (< 1280px) -->
         <div
             v-if="isMobileFilterOpen"
-            class="fixed inset-0 z-50 lg:hidden bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 select-none"
+            class="fixed inset-0 z-50 xl:hidden bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 select-none"
             @click.self="isMobileFilterOpen = false"
         >
             <div class="w-full max-w-md max-h-[88vh] bg-[#091525] border border-[#19334A] rounded-2xl shadow-2xl flex flex-col overflow-hidden animate-in zoom-in-95 duration-150">
@@ -247,7 +247,7 @@ onMounted(() => {
                     <button
                         type="button"
                         @click="isMobileFilterOpen = false"
-                        class="w-8 h-8 rounded-lg bg-[#0D1D30] border border-[#19334A] text-slate-400 hover:text-slate-100 flex items-center justify-center transition-colors cursor-pointer"
+                        class="w-11 h-11 sm:w-9 sm:h-9 rounded-lg bg-[#0D1D30] border border-[#19334A] text-slate-400 hover:text-slate-100 flex items-center justify-center transition-colors cursor-pointer"
                         aria-label="Tutup Panel Filter Admin"
                     >
                         <X class="w-4 h-4" />

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue';
-import { getCsrfToken } from '@/lib/csrf';
+import { getCsrfToken, refreshCsrfToken } from '@/lib/csrf';
 import {
     ShieldCheck,
     Users,
@@ -380,53 +380,12 @@ const DEFAULT_PERMISSIONS: PermissionItem[] = [
     },
 ];
 
-// Fallback daftar role awal
-const INITIAL_ROLES: RoleItem[] = [
-    {
-        id: 1,
-        name: 'Super Administrator',
-        slug: 'admin',
-        description: 'Akses penuh ke seluruh modul sistem dan konfigurasi master data',
-        is_system: true,
-        is_active: true,
-        users_count: 1,
-        permissions_count: 39,
-    },
-    {
-        id: 2,
-        name: 'Pimpinan & Pemangku Kepentingan',
-        slug: 'stakeholder',
-        description: 'Akses eksekutif read-only untuk pengawasan, analitik, dan ekspor dokumen',
-        is_system: true,
-        is_active: true,
-        users_count: 1,
-        permissions_count: 12,
-    },
-    {
-        id: 3,
-        name: 'Operator Teknis Peternakan',
-        slug: 'operator',
-        description: 'Petugas dinas lapangan untuk input dan pemutakhiran data peternakan & EWS',
-        is_system: false,
-        is_active: true,
-        users_count: 3,
-        permissions_count: 18,
-    },
-    {
-        id: 4,
-        name: 'Auditor Geospasial Independen',
-        slug: 'auditor',
-        description: 'Pemeriksa kualitas spasial batas wilayah dan riwayat log forensik',
-        is_system: false,
-        is_active: true,
-        users_count: 1,
-        permissions_count: 8,
-    },
-];
-
-// Fallback izin per role awal
+// Fallback izin per role awal (kanonikal: superadmin, admin, staff)
 const ALL_SLUGS = DEFAULT_PERMISSIONS.map((p) => p.slug);
-const STAKEHOLDER_SLUGS = [
+const ADMIN_SLUGS = ALL_SLUGS.filter(
+    (slug) => !slug.startsWith('rbac.') && !slug.startsWith('users.') && !slug.startsWith('audit.')
+);
+const READ_ONLY_SLUGS = [
     'dashboard.view',
     'dashboard.analytics',
     'population.view',
@@ -440,48 +399,51 @@ const STAKEHOLDER_SLUGS = [
     'reports.export_kugi',
     'reports.export_iso_xml',
 ];
-const OPERATOR_SLUGS = [
-    'dashboard.view',
-    'dashboard.analytics',
-    'population.view',
-    'population.create',
-    'population.update',
-    'population.export',
-    'production.view',
-    'production.create',
-    'production.update',
-    'production.export',
-    'disease.view',
-    'disease.create',
-    'disease.update',
-    'disease.export',
-    'webgis.view',
-    'ews.view',
-    'reports.view',
-    'reports.export_pdf',
-];
-const AUDITOR_SLUGS = [
-    'dashboard.view',
-    'dashboard.analytics',
-    'webgis.view',
-    'reports.view',
-    'reports.export_pdf',
-    'reports.export_kugi',
-    'audit.view',
-    'audit.export',
+
+// Fallback daftar role awal (kanonikal: superadmin, admin, staff)
+const INITIAL_ROLES: RoleItem[] = [
+    {
+        id: 1,
+        name: 'Super Administrator',
+        slug: 'superadmin',
+        description: 'Akses penuh ke seluruh modul sistem, RBAC dinamis, dan konfigurasi master data',
+        is_system: true,
+        is_active: true,
+        users_count: 1,
+        permissions_count: ALL_SLUGS.length,
+    },
+    {
+        id: 2,
+        name: 'Administrator Dinas',
+        slug: 'admin',
+        description: 'Pengelola operasional data peternakan, EWS, WebGIS, dan pelaporan dinas',
+        is_system: true,
+        is_active: true,
+        users_count: 1,
+        permissions_count: ADMIN_SLUGS.length,
+    },
+    {
+        id: 3,
+        name: 'Staf / Pemangku Kepentingan',
+        slug: 'staff',
+        description: 'Akses read-only untuk pemantauan, analitik eksekutif, dan ekspor dokumen',
+        is_system: true,
+        is_active: true,
+        users_count: 1,
+        permissions_count: READ_ONLY_SLUGS.length,
+    },
 ];
 
 // -----------------------------------------------------------------------------
 // REAKTIF STATE UTAMA
 // -----------------------------------------------------------------------------
 const activeSubTab = ref<'matrix' | 'roles'>('matrix');
-const selectedRoleSlug = ref<string>('admin');
+const selectedRoleSlug = ref<string>('superadmin');
 const roles = ref<RoleItem[]>(INITIAL_ROLES);
 const permissionMatrix = ref<Record<string, string[]>>({
-    admin: [...ALL_SLUGS],
-    stakeholder: [...STAKEHOLDER_SLUGS],
-    operator: [...OPERATOR_SLUGS],
-    auditor: [...AUDITOR_SLUGS],
+    superadmin: [...ALL_SLUGS],
+    admin: [...ADMIN_SLUGS],
+    staff: [...READ_ONLY_SLUGS],
 });
 
 // State penyaringan dan pencarian
@@ -524,13 +486,28 @@ const currentRolePermissions = computed<Set<string>>({
 });
 
 // Guardrail Proteksi
+function isReadOnlyRole(roleSlug: string): boolean {
+    return roleSlug === 'staff' || roleSlug === 'stakeholder';
+}
+
+function isAdminRole(roleSlug: string): boolean {
+    return roleSlug === 'admin' || roleSlug === 'admin_dinas';
+}
+
+function isSuperAdminOnlyPermission(permSlug: string): boolean {
+    return permSlug.startsWith('rbac.') || permSlug.startsWith('users.') || permSlug.startsWith('audit.');
+}
+
 function isPermissionLocked(roleSlug: string, permSlug: string): boolean {
-    if (roleSlug === 'admin') {
-        // Admin wajib memiliki izin-izin fundamental sistem
+    if (roleSlug === 'superadmin') {
+        // Super Admin wajib memiliki izin-izin fundamental sistem
         return ['rbac.manage_permissions', 'rbac.view', 'dashboard.view'].includes(permSlug);
     }
-    if (roleSlug === 'stakeholder') {
-        // Stakeholder dibatasi kebijakan Read-Only
+    if (isAdminRole(roleSlug) && isSuperAdminOnlyPermission(permSlug)) {
+        return true;
+    }
+    if (isReadOnlyRole(roleSlug)) {
+        // Staf / Stakeholder dibatasi kebijakan Read-Only
         if (
             permSlug.endsWith('.create') ||
             permSlug.endsWith('.update') ||
@@ -539,9 +516,7 @@ function isPermissionLocked(roleSlug: string, permSlug: string): boolean {
             permSlug === 'ews.recalculate' ||
             permSlug === 'webgis.manage_layers' ||
             permSlug === 'webgis.manage_points' ||
-            permSlug.startsWith('users.') ||
-            permSlug.startsWith('rbac.') ||
-            permSlug.startsWith('audit.')
+            isSuperAdminOnlyPermission(permSlug)
         ) {
             return true;
         }
@@ -550,10 +525,13 @@ function isPermissionLocked(roleSlug: string, permSlug: string): boolean {
 }
 
 function getPermissionLockBadge(roleSlug: string, permSlug: string): { label: string; isAmber: boolean } | null {
-    if (roleSlug === 'admin' && ['rbac.manage_permissions', 'rbac.view', 'dashboard.view'].includes(permSlug)) {
+    if (roleSlug === 'superadmin' && ['rbac.manage_permissions', 'rbac.view', 'dashboard.view'].includes(permSlug)) {
         return { label: 'Wajib Sistem', isAmber: false };
     }
-    if (roleSlug === 'stakeholder' && isPermissionLocked('stakeholder', permSlug)) {
+    if (isAdminRole(roleSlug) && isSuperAdminOnlyPermission(permSlug)) {
+        return { label: 'Terkunci (Khusus Super Admin)', isAmber: true };
+    }
+    if (isReadOnlyRole(roleSlug) && isPermissionLocked(roleSlug, permSlug)) {
         return { label: 'Terkunci (Read-Only Policy)', isAmber: true };
     }
     return null;
@@ -657,17 +635,64 @@ function updateRolePermissionCount(slug: string): void {
 // -----------------------------------------------------------------------------
 // ROLE MANAGEMENT HANDLERS (SUB-TAB 2)
 // -----------------------------------------------------------------------------
-function toggleRoleActiveStatus(role: RoleItem): void {
+async function toggleRoleActiveStatus(role: RoleItem): Promise<void> {
     if (role.is_system) {
         triggerToast('Peran sistem bawaan selalu aktif dan tidak dapat dinonaktifkan.', 'warning');
         return;
     }
 
-    role.is_active = !role.is_active;
-    triggerToast(
-        `Status peran '${role.name}' diubah menjadi ${role.is_active ? 'AKTIF (ON)' : 'NONAKTIF (OFF)'}.`,
-        'success'
-    );
+    const previousState = role.is_active;
+    const nextState = !previousState;
+    role.is_active = nextState;
+
+    const payload = JSON.stringify({
+        name: role.name,
+        description: role.description ?? null,
+        is_active: nextState,
+    });
+
+    const sendUpdate = async (csrfToken: string): Promise<Response> =>
+        fetch(`/api/v1/internal/admin/rbac/roles/${role.id}`, {
+            method: 'PUT',
+            credentials: 'include',
+            headers: {
+                'Content-Type': 'application/json',
+                Accept: 'application/json',
+                'X-Requested-With': 'XMLHttpRequest',
+                'X-CSRF-TOKEN': csrfToken,
+            },
+            body: payload,
+        });
+
+    try {
+        let response = await sendUpdate(getCsrfToken());
+
+        if (response.status === 419) {
+            const freshToken = await refreshCsrfToken();
+            if (freshToken) {
+                response = await sendUpdate(freshToken);
+            }
+        }
+
+        if (!response.ok) {
+            role.is_active = previousState;
+            const errData = await response.json().catch(() => null);
+            triggerToast(
+                errData?.message || `Gagal memperbarui status peran (HTTP ${response.status}).`,
+                'error'
+            );
+            return;
+        }
+
+        triggerToast(
+            `Status peran '${role.name}' diubah menjadi ${role.is_active ? 'AKTIF (ON)' : 'NONAKTIF (OFF)'}.`,
+            'success'
+        );
+    } catch (err: unknown) {
+        role.is_active = previousState;
+        const message = err instanceof Error ? err.message : 'Koneksi ke server terputus.';
+        triggerToast(`Gagal memperbarui status peran: ${message}`, 'error');
+    }
 }
 
 function openAddRoleModal(): void {
@@ -836,7 +861,7 @@ function executeDeleteRole(): void {
             delete permissionMatrix.value[slug];
 
             if (selectedRoleSlug.value === slug) {
-                selectedRoleSlug.value = 'admin';
+                selectedRoleSlug.value = roles.value[0]?.slug || 'superadmin';
             }
 
             isDeleteRoleOpen.value = false;
@@ -900,14 +925,12 @@ async function confirmSavePermissions(): Promise<void> {
 }
 
 function resetChanges(): void {
-    if (selectedRoleSlug.value === 'admin') {
-        permissionMatrix.value.admin = [...ALL_SLUGS];
-    } else if (selectedRoleSlug.value === 'stakeholder') {
-        permissionMatrix.value.stakeholder = [...STAKEHOLDER_SLUGS];
-    } else if (selectedRoleSlug.value === 'operator') {
-        permissionMatrix.value.operator = [...OPERATOR_SLUGS];
-    } else if (selectedRoleSlug.value === 'auditor') {
-        permissionMatrix.value.auditor = [...AUDITOR_SLUGS];
+    if (selectedRoleSlug.value === 'superadmin') {
+        permissionMatrix.value.superadmin = [...ALL_SLUGS];
+    } else if (isAdminRole(selectedRoleSlug.value)) {
+        permissionMatrix.value[selectedRoleSlug.value] = [...ADMIN_SLUGS];
+    } else if (selectedRoleSlug.value === 'staff' || selectedRoleSlug.value === 'stakeholder') {
+        permissionMatrix.value[selectedRoleSlug.value] = [...READ_ONLY_SLUGS];
     }
     hasUnsavedChanges.value = false;
     updateRolePermissionCount(selectedRoleSlug.value);
@@ -937,6 +960,9 @@ onMounted(async () => {
             const data = await rolesRes.value.json();
             if (data?.data && Array.isArray(data.data) && data.data.length > 0) {
                 roles.value = data.data;
+                if (!roles.value.some((r) => r.slug === selectedRoleSlug.value)) {
+                    selectedRoleSlug.value = roles.value[0].slug;
+                }
             }
         }
 
@@ -1108,14 +1134,14 @@ onMounted(async () => {
                     <!-- Role Policy Badge Notice -->
                     <div class="flex items-center gap-2 shrink-0">
                         <div
-                            v-if="currentRole.slug === 'stakeholder'"
+                            v-if="currentRole.slug === 'staff' || currentRole.slug === 'stakeholder'"
                             class="px-3 py-1.5 rounded-lg bg-[#E8EBE5] dark:bg-amber-500/10 border border-[#CBD2C8] dark:border-amber-500/30 text-[#171B17] dark:text-amber-300 text-[11px] font-semibold flex items-center gap-1.5"
                         >
                             <Lock class="w-3.5 h-3.5 text-[#171B17] dark:text-amber-400 shrink-0" />
                             <span>Read-Only Policy Aktif (Operasi Mutasi Terkunci)</span>
                         </div>
                         <div
-                            v-else-if="currentRole.slug === 'admin'"
+                            v-else-if="currentRole.slug === 'superadmin'"
                             class="px-3 py-1.5 rounded-lg bg-[#E8EBE5] dark:bg-[#00D084]/10 border border-[#CBD2C8] dark:border-[#00D084]/30 text-[#171B17] dark:text-[#00D084] text-[11px] font-semibold flex items-center gap-1.5"
                         >
                             <ShieldCheck class="w-3.5 h-3.5 text-[#171B17] dark:text-[#00D084] shrink-0" />
@@ -1136,13 +1162,13 @@ onMounted(async () => {
                 >
                     <div>
                         <!-- Header Kartu Modul -->
-                        <div class="flex items-start justify-between gap-3 pb-3 border-b border-[#E0E4DD] dark:border-[#1E1E1E]">
-                            <div class="flex items-start gap-3">
+                        <div class="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-[#E0E4DD] dark:border-[#1E1E1E]">
+                            <div class="flex items-start gap-3 min-w-0 flex-1">
                                 <div class="w-9 h-9 rounded-xl bg-white dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] text-[#171B17] dark:text-[#00D084] flex items-center justify-center shrink-0">
                                     <component :is="mod.icon" class="w-4 h-4 stroke-[2.2]" />
                                 </div>
-                                <div>
-                                    <div class="flex items-center gap-2">
+                                <div class="min-w-0 flex-1">
+                                    <div class="flex flex-wrap items-center gap-2">
                                         <h3 class="font-display font-bold text-sm md:text-base text-[#171B17] dark:text-[#F5F5F5]">
                                             {{ mod.name }}
                                         </h3>
@@ -1449,15 +1475,15 @@ onMounted(async () => {
         <!-- ================================================================= -->
         <div
             v-if="activeSubTab === 'matrix'"
-            class="fixed bottom-4 left-4 right-4 lg:left-64 z-30 flex justify-center"
+            class="sticky bottom-4 z-30 flex justify-center mt-4 px-1"
         >
-            <div class="w-full max-w-4xl bg-white/95 dark:bg-[#111111]/95 backdrop-blur-md border border-[#171B17]/20 dark:border-[#00D084]/40 rounded-2xl p-4 shadow-2xl flex flex-col sm:flex-row items-center justify-between gap-3 ring-1 ring-[#171B17]/10 dark:ring-[#00D084]/20">
-                <div class="flex items-center gap-3">
-                    <div class="w-8 h-8 rounded-lg bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#00D084]/30 flex items-center justify-center text-[#171B17] dark:text-[#00D084]">
+            <div class="w-full max-w-4xl bg-white/95 dark:bg-[#111111]/95 backdrop-blur-md border border-[#171B17]/20 dark:border-[#00D084]/40 rounded-2xl p-4 shadow-2xl flex flex-col sm:flex-row flex-wrap items-center justify-between gap-3 ring-1 ring-[#171B17]/10 dark:ring-[#00D084]/20">
+                <div class="flex items-center gap-3 min-w-0 w-full sm:w-auto">
+                    <div class="w-8 h-8 rounded-lg bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#00D084]/30 flex items-center justify-center text-[#171B17] dark:text-[#00D084] shrink-0">
                         <Key class="w-4 h-4" />
                     </div>
-                    <div class="text-xs">
-                        <div class="font-extrabold text-[#171B17] dark:text-[#F5F5F5] flex items-center gap-2">
+                    <div class="text-xs min-w-0">
+                        <div class="font-extrabold text-[#171B17] dark:text-[#F5F5F5] flex flex-wrap items-center gap-2">
                             <span>Peran: {{ currentRole?.name }}</span>
                             <span class="px-2 py-0.5 rounded font-mono font-bold bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] text-[#171B17] dark:text-[#00D084]">
                                 {{ (permissionMatrix[selectedRoleSlug] || []).length }}/39 Izin Aktif
@@ -1469,7 +1495,7 @@ onMounted(async () => {
                     </div>
                 </div>
 
-                <div class="flex items-center gap-2 w-full sm:w-auto justify-end">
+                <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto justify-end">
                     <button
                         type="button"
                         @click="resetChanges"
@@ -1813,7 +1839,7 @@ onMounted(async () => {
         >
             <div
                 v-if="toastMsg"
-                class="fixed top-5 right-5 z-50 max-w-sm w-full p-4 rounded-xl shadow-2xl flex items-start gap-3 border text-xs font-semibold backdrop-blur-md"
+                class="fixed top-4 left-3 right-3 sm:left-auto sm:top-5 sm:right-5 z-50 w-auto sm:w-full sm:max-w-sm p-4 rounded-xl shadow-2xl flex items-start gap-3 border text-xs font-semibold backdrop-blur-md"
                 :class="[
                     toastType === 'success'
                         ? 'bg-white/95 dark:bg-[#111111]/95 border-[#171B17] dark:border-[#00D084] text-[#171B17] dark:text-[#F5F5F5]'

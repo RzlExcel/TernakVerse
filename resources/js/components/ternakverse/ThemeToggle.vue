@@ -7,11 +7,13 @@ import { useAppearance } from '@/composables/useAppearance';
 interface ThemeToggleProps {
     size?: 'sm' | 'md' | 'lg';
     compact?: boolean;
+    touchFriendly?: boolean;
 }
 
 const props = withDefaults(defineProps<ThemeToggleProps>(), {
     size: 'md',
     compact: false,
+    touchFriendly: false,
 });
 
 const page = usePage();
@@ -58,6 +60,18 @@ function toggleTheme(): void {
 
 const buttonSizeClasses = computed(() => {
     if (props.compact) {
+        if (props.touchFriendly) {
+            switch (props.size) {
+                case 'sm':
+                    return 'w-11 h-11 sm:w-7 sm:h-7';
+                case 'lg':
+                    return 'w-11 h-11 sm:w-10 sm:h-10';
+                case 'md':
+                default:
+                    return 'w-11 h-11 sm:w-9 sm:h-9';
+            }
+        }
+
         switch (props.size) {
             case 'sm':
                 return 'w-7 h-7';
@@ -66,6 +80,18 @@ const buttonSizeClasses = computed(() => {
             case 'md':
             default:
                 return 'w-9 h-9';
+        }
+    }
+
+    if (props.touchFriendly) {
+        switch (props.size) {
+            case 'sm':
+                return 'h-11 sm:h-7 px-3 sm:px-2.5 text-xs gap-1.5';
+            case 'lg':
+                return 'h-11 sm:h-10 px-3.5 text-sm gap-2.5';
+            case 'md':
+            default:
+                return 'h-11 sm:h-9 px-3 text-xs gap-2';
         }
     }
 

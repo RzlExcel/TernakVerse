@@ -179,9 +179,9 @@ function getCommoditySubDetails(kec: KecamatanData): string {
         <!-- CONTAINER TABEL (AgriTech Slate & Emerald) -->
         <div class="w-full bg-white dark:bg-[#111111] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-xl overflow-hidden shadow-sm">
             <!-- Header Kontrol Tabel -->
-            <div class="p-3.5 md:p-4 border-b border-[#E0E4DD] dark:border-[#1E1E1E] flex flex-wrap lg:flex-nowrap items-center justify-between gap-3 w-full bg-[#F4F5F2] dark:bg-[#141414] select-none">
+            <div class="p-3.5 md:p-4 border-b border-[#E0E4DD] dark:border-[#1E1E1E] flex flex-wrap xl:flex-nowrap items-center justify-between gap-3 w-full bg-[#F4F5F2] dark:bg-[#141414] select-none">
                 <!-- SISI KIRI: Search + Dropdown Filter + Reset Filter -->
-                <div class="flex flex-wrap sm:flex-nowrap items-center gap-2.5 flex-1 min-w-0">
+                <div class="flex flex-wrap items-center gap-2.5 flex-1 min-w-0">
                     <!-- 1. Search Bar -->
                     <div class="relative w-full sm:w-72 flex-shrink-0">
                         <Search class="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6E776D] dark:text-[#858585] pointer-events-none" />
@@ -205,7 +205,7 @@ function getCommoditySubDetails(kec: KecamatanData): string {
                     </div>
 
                     <!-- 2. Dropdown Filter Kategori Komoditas Ternak -->
-                    <div class="relative w-48 flex-shrink-0">
+                    <div class="relative w-full sm:w-48 flex-shrink-0">
                         <select
                             :value="props.selectedCategoryFilter"
                             @change="emit('update:selectedCategoryFilter', ($event.target as HTMLSelectElement).value)"
@@ -225,7 +225,7 @@ function getCommoditySubDetails(kec: KecamatanData): string {
                     </div>
 
                     <!-- 3. Dropdown Filter Status Zonasi EWS -->
-                    <div class="relative w-44 flex-shrink-0">
+                    <div class="relative w-full sm:w-44 flex-shrink-0">
                         <select
                             :value="props.selectedZonaFilter"
                             @change="emit('update:selectedZonaFilter', ($event.target as HTMLSelectElement).value)"
@@ -448,7 +448,7 @@ function getCommoditySubDetails(kec: KecamatanData): string {
                     Menampilkan {{ props.filteredCount === 0 ? 0 : (props.currentPage - 1) * props.rowsPerPage + 1 }} - {{ Math.min(props.currentPage * props.rowsPerPage, props.filteredCount) }} dari {{ props.filteredCount }} data
                 </div>
 
-                <div class="flex items-center gap-3">
+                <div class="flex flex-wrap items-center justify-center sm:justify-end gap-3 max-w-full">
                     <div class="flex items-center gap-2 bg-white dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] px-3 py-1 rounded-lg text-[#6E776D] dark:text-[#B3B3B3]">
                         <span>Baris per halaman</span>
                         <select
@@ -464,7 +464,7 @@ function getCommoditySubDetails(kec: KecamatanData): string {
                     </div>
 
                     <!-- Pagination Controls -->
-                    <div class="flex items-center gap-1.5 font-mono tabular-nums">
+                    <div class="flex flex-wrap items-center justify-center gap-1.5 font-mono tabular-nums">
                         <button
                             type="button"
                             @click="emit('update:currentPage', Math.max(1, props.currentPage - 1))"

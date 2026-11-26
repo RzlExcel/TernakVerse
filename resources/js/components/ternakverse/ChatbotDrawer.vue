@@ -25,7 +25,25 @@ import {
     BarChart3,
     Activity,
     Bot,
+    PhoneCall,
+    MessageCircle,
+    Phone,
+    Clock,
 } from 'lucide-vue-next';
+
+interface PublicPuskeswanCsContact {
+    id: number;
+    nama_puskeswan: string;
+    nama_petugas: string;
+    jabatan: string | null;
+    nomor_whatsapp: string;
+    nomor_telepon: string | null;
+    wilayah_layanan: string | null;
+    jam_layanan: string | null;
+    aktif: boolean;
+    urutan: number;
+    whatsapp_url?: string | null;
+}
 
 const props = withDefaults(defineProps<{
     kecamatanList?: KecamatanData[];
@@ -75,6 +93,53 @@ const conversationId = ref<string | number | null>(null);
 const sessionToken = ref<string | null>(null);
 const currentAbortController = ref<AbortController | null>(null);
 const expandedCitations = ref<Record<string, boolean>>({});
+const isCsDirectoryOpen = ref<boolean>(false);
+const csContacts = ref<PublicPuskeswanCsContact[]>([]);
+const isLoadingCsContacts = ref<boolean>(false);
+const hasLoadedCsContacts = ref<boolean>(false);
+
+async function fetchPublicCsContacts(): Promise<void> {
+    if (hasLoadedCsContacts.value || isLoadingCsContacts.value) return;
+    isLoadingCsContacts.value = true;
+    try {
+        const res = await fetch('/api/v1/public/puskeswan-cs', {
+            method: 'GET',
+            headers: { Accept: 'application/json' },
+            cache: 'no-store',
+        });
+        if (!res.ok) return;
+        const body = (await res.json().catch(() => null)) as { data?: PublicPuskeswanCsContact[] } | null;
+        csContacts.value = Array.isArray(body?.data) ? body.data : [];
+        hasLoadedCsContacts.value = true;
+    } catch {
+        // Keep empty fallback cleanly when offline
+    } finally {
+        isLoadingCsContacts.value = false;
+    }
+}
+
+function toggleCsDirectory(): void {
+    isCsDirectoryOpen.value = !isCsDirectoryOpen.value;
+    if (isCsDirectoryOpen.value && !hasLoadedCsContacts.value) {
+        void fetchPublicCsContacts();
+    }
+}
+
+function buildWhatsappHref(cs: PublicPuskeswanCsContact): string {
+    const candidate = typeof cs.whatsapp_url === 'string' ? cs.whatsapp_url.trim() : '';
+    if (candidate.startsWith('https://wa.me/')) {
+        return candidate;
+    }
+    const digits = (cs.nomor_whatsapp || '').replace(/\D/g, '');
+    const normalized = digits.startsWith('0') ? `62${digits.slice(1)}` : digits;
+    return `https://wa.me/${normalized}`;
+}
+
+watch(isChatOpen, (open) => {
+    if (open) {
+        void fetchPublicCsContacts();
+    }
+}, { immediate: true });
 
 const STORAGE_CONV_ID = 'ternakverse_chatbot_conv_id';
 const STORAGE_SESSION_TOKEN = 'ternakverse_chatbot_session_token';
@@ -506,7 +571,7 @@ async function runLocalSimulation(question: string, assistantMsg: ChatMessage) {
             citations = [{
                 chunk_id: 101,
                 document_title: 'Sensus Data Populasi Ternak Banyumas 2026',
-                source: 'Dinas Perikanan dan Peternakan Kabupaten Banyumas',
+                source: 'Dinas Pertanian Kabupaten Banyumas',
                 category: 'Statistik',
                 published_year: 2026,
                 excerpt: 'Rekapitulasi populasi sapi potong dan perah per kecamatan se-Kabupaten Banyumas.',
@@ -518,7 +583,7 @@ async function runLocalSimulation(question: string, assistantMsg: ChatMessage) {
         citations = [{
             chunk_id: 102,
             document_title: 'Laporan Agregat Populasi Peternakan 2026',
-            source: 'Bidang Bina Produksi Peternakan Diskanak Banyumas',
+            source: 'Bidang Peternakan Dinas Pertanian Kabupaten Banyumas',
             category: 'Laporan',
             published_year: 2026,
         }];
@@ -534,7 +599,7 @@ async function runLocalSimulation(question: string, assistantMsg: ChatMessage) {
             '1. **Isolasi Ternak Segera:** Pisahkan dari kawanan ternak sehat.\n' +
             '2. **Batasi Mobilisasi:** Jangan memindahkan ternak ke luar kandang.\n' +
             '3. **Disinfeksi Kandang:** Gunakan larutan asam sitrat atau pemutih berkala.\n' +
-            '4. **Hubungi Poskeswan:** Laporkan segera ke Poskeswan terdekat untuk penanganan resmi.\n\n' +
+            '4. **Hubungi Puskeswan:** Laporkan segera ke Puskeswan terdekat untuk penanganan resmi.\n\n' +
             '*Peringatan: Analisis ini merupakan sistem pendukung keputusan awal dan tidak menggantikan pemeriksaan langsung oleh dokter hewan berwenang.*';
         citations = [
             {
@@ -548,7 +613,7 @@ async function runLocalSimulation(question: string, assistantMsg: ChatMessage) {
             {
                 chunk_id: 202,
                 document_title: 'SOP Tanggap Darurat Kesehatan Hewan Banyumas',
-                source: 'Poskeswan & Diskanak Banyumas',
+                source: 'Puskeswan & Dinas Pertanian Kabupaten Banyumas',
                 category: 'SOP Kedinasan',
                 published_year: 2025,
             },
@@ -562,7 +627,7 @@ async function runLocalSimulation(question: string, assistantMsg: ChatMessage) {
         citations = [{
             chunk_id: 301,
             document_title: 'Direktori Fasilitas Rumah Potong Hewan Kabupaten Banyumas',
-            source: 'Dinas Perikanan dan Peternakan Banyumas',
+            source: 'Dinas Pertanian Kabupaten Banyumas',
             category: 'Fasilitas',
             published_year: 2025,
         }];
@@ -574,12 +639,12 @@ async function runLocalSimulation(question: string, assistantMsg: ChatMessage) {
         citations = [{
             chunk_id: 401,
             document_title: 'Profil Komoditas Sapi Perah Lereng Slamet',
-            source: 'Diskanak Banyumas & BBPTU-HPT Baturraden',
+            source: 'Dinas Pertanian Kabupaten Banyumas & BBPTU-HPT Baturraden',
             category: 'Profil Peternakan',
             published_year: 2026,
         }];
     } else {
-        answer = 'Berdasarkan integrasi basis data WebGIS TernakVerse dan SIG Diskanak Banyumas:\n\n' +
+        answer = 'Berdasarkan integrasi basis data WebGIS TernakVerse dan SIG Dinas Pertanian Kabupaten Banyumas:\n\n' +
             'Data populasi 27 kecamatan, komoditas ternak, dan fasilitas peternakan aktif dapat dipantau langsung melalui peta GIS.\n\n' +
             'Anda dapat menanyakan hal-hal berikut:\n' +
             '- *"Cek status zonasi PMK Cilongok"*\n' +
@@ -589,7 +654,7 @@ async function runLocalSimulation(question: string, assistantMsg: ChatMessage) {
         citations = [{
             chunk_id: 501,
             document_title: 'Buku Saku Statistik & Geospasial Peternakan Banyumas',
-            source: 'Diskanak Kabupaten Banyumas',
+            source: 'Dinas Pertanian Kabupaten Banyumas',
             category: 'Publikasi',
             published_year: 2026,
         }];
@@ -708,24 +773,24 @@ onUnmounted(() => {
         >
             <div
                 v-if="!isChatOpen && !isTeaserDismissed"
-                class="fixed bottom-20 sm:bottom-[88px] right-4 sm:right-6 z-40 max-w-[calc(100vw-2rem)] sm:max-w-[310px] p-3 rounded-xl bg-white dark:bg-[#111513] border border-slate-200 dark:border-[#242D28] text-slate-800 dark:text-[#E8EAE6] shadow-tv-floating flex items-start gap-2.5 select-none group"
+                class="fixed bottom-[84px] sm:bottom-[88px] right-3 sm:right-6 z-40 max-w-[calc(100vw-1.5rem)] sm:max-w-[300px] p-2.5 sm:p-3 rounded-xl bg-white dark:bg-[#111513] border border-slate-200 dark:border-[#242D28] text-slate-800 dark:text-[#E8EAE6] shadow-tv-floating flex items-start gap-2.5 select-none group"
             >
                 <div class="w-7 h-7 rounded-lg bg-emerald-50 dark:bg-[#18221D] border border-emerald-200 dark:border-[#26382F] flex items-center justify-center text-emerald-600 dark:text-[#00D084] shrink-0 mt-0.5">
                     <MessageSquareText class="w-3.5 h-3.5 stroke-[1.75]" />
                 </div>
-                <div class="flex-1 cursor-pointer" @click="toggleChat">
-                    <div class="flex items-center gap-1.5">
-                        <span class="text-xs font-semibold text-slate-900 dark:text-[#F5F5F5]">👋 Tanya Veta — Asisten Veteriner &amp; Spasial</span>
+                <div class="flex-1 min-w-0 cursor-pointer" @click="toggleChat">
+                    <div class="flex items-center gap-1.5 min-w-0">
+                        <span class="text-xs font-semibold text-slate-900 dark:text-[#F5F5F5] truncate">👋 Tanya Veta — Asisten Veteriner &amp; Spasial</span>
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 dark:bg-[#00D084] shrink-0"></span>
                     </div>
-                    <p class="text-xs text-slate-600 dark:text-[#9AA69E] leading-snug mt-0.5">
+                    <p class="text-[11px] text-slate-600 dark:text-[#9AA69E] leading-tight line-clamp-2 mt-0.5">
                         Konsultasi kesehatan ternak, data populasi &amp; zonasi PMK Banyumas.
                     </p>
                 </div>
                 <button
                     type="button"
                     @click.stop="dismissTeaser"
-                    class="w-6 h-6 rounded-md hover:bg-slate-100 dark:hover:bg-[#1C2420] text-slate-400 hover:text-slate-700 dark:text-[#8A948E] dark:hover:text-[#F5F5F5] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                    class="w-8 h-8 sm:w-6 sm:h-6 -mr-1 -mt-1 rounded-md hover:bg-slate-100 dark:hover:bg-[#1C2420] text-slate-400 hover:text-slate-700 dark:text-[#8A948E] dark:hover:text-[#F5F5F5] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
                     aria-label="Tutup pesan ajakan"
                     title="Tutup pesan"
                 >
@@ -767,7 +832,7 @@ onUnmounted(() => {
         >
             <div
                 v-if="isChatOpen"
-                class="fixed bottom-20 sm:bottom-24 right-2 sm:right-6 left-2 sm:left-auto z-50 w-auto sm:w-[440px] max-w-[calc(100vw-1rem)] h-[75vh] sm:h-[620px] max-h-[calc(100vh-6rem)] bg-white dark:bg-[#0E1210] border border-slate-200 dark:border-[#222A25] text-slate-900 dark:text-[#F5F5F5] rounded-xl shadow-tv-floating flex flex-col overflow-hidden select-none"
+                class="fixed bottom-20 sm:bottom-24 right-2 sm:right-6 left-2 sm:left-auto z-50 w-auto sm:w-[440px] max-w-[calc(100vw-1rem)] h-[75dvh] sm:h-[620px] max-h-[calc(100dvh-6rem)] bg-white dark:bg-[#0E1210] border border-slate-200 dark:border-[#222A25] text-slate-900 dark:text-[#F5F5F5] rounded-xl shadow-tv-floating flex flex-col overflow-hidden select-none"
             >
                 <!-- Top Header (Institutional GIS Style) -->
                 <div class="px-4 py-3 bg-slate-50 dark:bg-[#121714] border-b border-slate-200 dark:border-[#222A25] flex items-center justify-between">
@@ -801,6 +866,88 @@ onUnmounted(() => {
                     >
                         <X class="w-3.5 h-3.5" />
                     </button>
+                </div>
+            </div>
+
+            <!-- Toggleable CS Petugas Puskeswan Directory Bar & Panel -->
+            <div class="bg-emerald-50/70 dark:bg-[#101814] border-b border-slate-200 dark:border-[#222A25]">
+                <button
+                    type="button"
+                    @click="toggleCsDirectory"
+                    :aria-expanded="isCsDirectoryOpen"
+                    class="w-full px-4 py-2 flex items-center justify-between text-xs font-semibold text-emerald-800 dark:text-[#00D084] hover:bg-emerald-100/60 dark:hover:bg-[#15201A] transition-colors cursor-pointer"
+                >
+                    <span class="flex items-center gap-2 min-w-0">
+                        <PhoneCall class="w-3.5 h-3.5 shrink-0" />
+                        <span class="truncate">CS Petugas Puskeswan</span>
+                        <span
+                            v-if="hasLoadedCsContacts && csContacts.length > 0"
+                            class="px-1.5 py-0.5 rounded-full text-[10px] font-mono bg-emerald-600/15 text-emerald-800 dark:bg-[#00D084]/15 dark:text-[#00D084]"
+                        >
+                            {{ csContacts.length }}
+                        </span>
+                    </span>
+                    <component :is="isCsDirectoryOpen ? ChevronUp : ChevronDown" class="w-3.5 h-3.5 shrink-0" />
+                </button>
+
+                <div
+                    v-if="isCsDirectoryOpen"
+                    class="px-3 pb-3 pt-1 max-h-[210px] overflow-y-auto custom-chat-scroll space-y-2 border-t border-emerald-200/60 dark:border-[#1E2B24] select-text"
+                >
+                    <div v-if="isLoadingCsContacts" class="py-3 text-center text-[11px] text-slate-500 dark:text-[#8A948E] flex items-center justify-center gap-1.5">
+                        <Loader2 class="w-3.5 h-3.5 animate-spin text-emerald-600 dark:text-[#00D084]" />
+                        <span>Memuat kontak CS Puskeswan...</span>
+                    </div>
+
+                    <div
+                        v-else-if="csContacts.length === 0"
+                        class="p-2.5 rounded-lg bg-white/80 dark:bg-[#141C18] border border-slate-200 dark:border-[#243029] text-[11px] text-slate-600 dark:text-[#9AA69E] text-center"
+                    >
+                        Kontak CS Puskeswan belum diatur oleh Super Admin.
+                    </div>
+
+                    <div
+                        v-else
+                        v-for="cs in csContacts"
+                        :key="cs.id"
+                        class="p-2.5 rounded-lg bg-white dark:bg-[#141C18] border border-slate-200 dark:border-[#243029] space-y-1.5 shadow-xs"
+                    >
+                        <div class="flex items-start justify-between gap-2">
+                            <div class="min-w-0">
+                                <div class="text-xs font-bold text-slate-900 dark:text-[#F5F5F5] truncate">{{ cs.nama_puskeswan }}</div>
+                                <div class="text-[11px] text-slate-600 dark:text-[#A9B5AE] truncate">
+                                    {{ cs.nama_petugas }}<span v-if="cs.jabatan"> • {{ cs.jabatan }}</span>
+                                </div>
+                            </div>
+                        </div>
+                        <div v-if="cs.wilayah_layanan" class="flex items-start gap-1 text-[10px] text-slate-600 dark:text-[#9AA69E]">
+                            <MapPin class="w-3 h-3 text-emerald-600 dark:text-[#00D084] shrink-0 mt-0.5" />
+                            <span>{{ cs.wilayah_layanan }}</span>
+                        </div>
+                        <div v-if="cs.jam_layanan" class="flex items-center gap-1 text-[10px] text-slate-500 dark:text-[#8A948E]">
+                            <Clock class="w-3 h-3 shrink-0" />
+                            <span>{{ cs.jam_layanan }}</span>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-1.5 pt-1">
+                            <a
+                                :href="buildWhatsappHref(cs)"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white dark:bg-[#00D084] dark:hover:bg-[#00F0A0] dark:text-[#062117] text-[10px] font-bold transition-colors"
+                            >
+                                <MessageCircle class="w-3 h-3 shrink-0" />
+                                <span>WhatsApp</span>
+                            </a>
+                            <a
+                                v-if="cs.nomor_telepon"
+                                :href="`tel:${cs.nomor_telepon.replace(/[^+\d]/g, '')}`"
+                                class="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-slate-100 hover:bg-slate-200 dark:bg-[#1B251F] dark:hover:bg-[#233129] border border-slate-200 dark:border-[#2A3931] text-slate-700 dark:text-[#DCE2DF] text-[10px] font-medium transition-colors font-mono"
+                            >
+                                <Phone class="w-3 h-3 shrink-0" />
+                                <span>{{ cs.nomor_telepon }}</span>
+                            </a>
+                        </div>
+                    </div>
                 </div>
             </div>
 
@@ -868,14 +1015,14 @@ onUnmounted(() => {
                         </button>
                         <button
                             type="button"
-                            @click="handleSend('Di mana lokasi fasilitas RPH dan Poskeswan resmi di Banyumas?')"
+                            @click="handleSend('Di mana lokasi fasilitas RPH dan Puskeswan resmi di Banyumas?')"
                             class="w-full py-2.5 px-3 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 hover:border-emerald-500/50 text-left text-xs text-slate-800 hover:text-emerald-700 dark:bg-[#141A17] dark:hover:bg-[#1A221E] dark:border-[#242E28] dark:hover:border-[#00D084]/40 dark:text-[#DCE2DF] dark:hover:text-[#00D084] transition-all duration-150 ease-out hover:translate-x-1 flex items-center justify-between group cursor-pointer shadow-xs dark:shadow-none"
                         >
                             <span class="flex items-center gap-2.5 truncate">
                                 <span class="w-6 h-6 rounded-md bg-emerald-50 dark:bg-[#1B2620] border border-emerald-200 dark:border-[#28382F] flex items-center justify-center text-emerald-600 dark:text-[#00D084] shrink-0">
                                     <MapPin class="w-3.5 h-3.5 stroke-[1.75]" />
                                 </span>
-                                <span class="truncate font-medium">Lokasi fasilitas RPH &amp; Poskeswan resmi</span>
+                                <span class="truncate font-medium">Lokasi fasilitas RPH &amp; Puskeswan resmi</span>
                             </span>
                             <span class="inline-block text-slate-400 group-hover:text-emerald-600 dark:text-[#8A948E] dark:group-hover:text-[#00D084] transition-all duration-150 group-hover:translate-x-0.5 text-xs ml-2">&rarr;</span>
                         </button>

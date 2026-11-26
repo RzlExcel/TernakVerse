@@ -518,7 +518,10 @@ final class UatModuleTest extends TestCase
                     'total_passed_with_notes',
                     'total_failed',
                     'total_blocked',
+                    'total_executed',
                     'total_tests',
+                    'effective_pass_rate',
+                    'raw_pass_rate',
                 ],
                 'sus_metrics' => [
                     'average_sus',
@@ -535,6 +538,69 @@ final class UatModuleTest extends TestCase
                 'functional_analytics',
             ],
         ]);
+    }
+
+    public function test_effective_pass_rate_excludes_blocked_rbac_tests_from_denominator(): void
+    {
+        $baselinePassed = (int) UatSubmission::sum('passed_count');
+        $baselinePassedWithNotes = (int) UatSubmission::sum('passed_with_notes_count');
+        $baselineFailed = (int) UatSubmission::sum('failed_count');
+        $baselineBlocked = (int) UatSubmission::sum('blocked_count');
+
+        // Peternak submission: 7 passed, 1 passed_with_notes, 0 failed, 2 blocked (e.g. TC-004 PMK, TC-007 Sensus out of scope for farmer)
+        $peternakResults = [];
+        $codes = [
+            'TC-001', 'TC-002', 'TC-003', 'TC-004', 'TC-005',
+            'TC-006', 'TC-007', 'TC-008', 'TC-009', 'TC-010',
+        ];
+
+        foreach ($codes as $index => $code) {
+            if ($index < 7) {
+                $peternakResults[] = ['code' => $code, 'result' => 'passed', 'notes' => 'OK'];
+            } elseif ($index === 7) {
+                $peternakResults[] = ['code' => $code, 'result' => 'passed_with_notes', 'notes' => 'Catatan minor'];
+            } else {
+                $peternakResults[] = ['code' => $code, 'result' => 'blocked', 'notes' => 'Di luar wewenang hak akses RBAC (Least Privilege)'];
+            }
+        }
+
+        $this->createTestSubmission([
+            'tester_role' => 'peternak',
+            'test_results' => $peternakResults,
+        ]);
+
+        $response = $this->actingAs($this->superadmin)->getJson('/admin/api/uat/dashboard');
+        $response->assertOk();
+
+        $functionalCounts = $response->json('data.functional_counts');
+        $this->assertSame($baselinePassed + 7, $functionalCounts['total_passed']);
+        $this->assertSame($baselinePassedWithNotes + 1, $functionalCounts['total_passed_with_notes']);
+        $this->assertSame($baselineFailed, $functionalCounts['total_failed']);
+        $this->assertSame($baselineBlocked + 2, $functionalCounts['total_blocked']);
+
+        $expectedExecuted = ($baselinePassed + 7) + ($baselinePassedWithNotes + 1) + $baselineFailed;
+        $this->assertSame($expectedExecuted, $functionalCounts['total_executed']);
+
+        $expectedTotal = $expectedExecuted + ($baselineBlocked + 2);
+        $this->assertSame($expectedTotal, $functionalCounts['total_tests']);
+
+        // Effective Pass Rate = (Passed + Notes) / Executed * 100
+        $expectedEffectiveRate = round(((($baselinePassed + 7) + ($baselinePassedWithNotes + 1)) / $expectedExecuted) * 100, 2);
+        $this->assertSame($expectedEffectiveRate, (float) $functionalCounts['effective_pass_rate']);
+
+        // Raw Pass Rate = (Passed + Notes) / Total * 100
+        $expectedRawRate = round(((($baselinePassed + 7) + ($baselinePassedWithNotes + 1)) / $expectedTotal) * 100, 2);
+        $this->assertSame($expectedRawRate, (float) $functionalCounts['raw_pass_rate']);
+
+        // Effective pass rate is strictly higher than raw pass rate due to blocked (RBAC) tests exclusion
+        $this->assertGreaterThan($functionalCounts['raw_pass_rate'], $functionalCounts['effective_pass_rate']);
+
+        // Skenario TC-009 (blocked) per test case analytics
+        $tc009 = $response->json('data.functional_analytics.TC-009');
+        $this->assertNotNull($tc009);
+        $this->assertArrayHasKey('executed', $tc009);
+        $this->assertArrayHasKey('pass_rate', $tc009);
+        $this->assertArrayHasKey('raw_pass_rate', $tc009);
     }
 
     public function test_admin_api_submissions_listing_supports_search_and_filters(): void

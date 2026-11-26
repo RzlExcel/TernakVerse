@@ -16,6 +16,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
@@ -910,6 +911,22 @@ class SystemGovernanceController extends Controller
         ]);
 
         $userId = $request->user()?->id;
+        $ipPattern = trim($validated['ip_address']);
+        $ruleType = strtolower($validated['rule_type']);
+        $clientIp = trim((string) ($request->ip() ?? ''));
+
+        if (in_array($ruleType, ['blacklist', 'block', 'deny'], true)
+            && $clientIp !== ''
+            && $this->ipMatchesPattern($clientIp, $ipPattern)
+        ) {
+            return response()->json([
+                'status' => 'error',
+                'message' => "Tidak dapat memblokir alamat IP aktif Anda sendiri ({$clientIp}).",
+                'errors' => [
+                    'ip_address' => ["Alamat IP ({$clientIp}) sedang digunakan oleh sesi Anda saat ini."],
+                ],
+            ], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
 
         try {
             if (! Schema::hasTable('ip_access_rules')) {
@@ -920,8 +937,8 @@ class SystemGovernanceController extends Controller
             }
 
             $id = DB::table('ip_access_rules')->insertGetId([
-                'ip_address' => trim($validated['ip_address']),
-                'rule_type' => strtolower($validated['rule_type']),
+                'ip_address' => $ipPattern,
+                'rule_type' => $ruleType,
                 'description' => $validated['description'] ?? null,
                 'is_active' => $request->boolean('is_active', true),
                 'created_by' => $userId,
@@ -987,6 +1004,35 @@ class SystemGovernanceController extends Controller
             'status' => 'error',
             'message' => 'Gagal menghapus aturan akses IP.',
         ], Response::HTTP_INTERNAL_SERVER_ERROR);
+    }
+
+    /**
+     * Display current security policies and session timeout thresholds.
+     */
+    public function indexSecurityPolicies(): JsonResponse
+    {
+        $sessionLifetime = (int) (
+            $this->governanceService->get('security.session_lifetime_minutes')
+            ?? $this->governanceService->get('security.session_timeout_minutes')
+            ?? config('session.lifetime', 120)
+        );
+        $twoFactorRequired = (bool) (
+            $this->governanceService->get('security.two_factor_required')
+            ?? $this->governanceService->get('security.force_2fa', false)
+        );
+
+        return response()->json([
+            'status' => 'success',
+            'data' => [
+                'max_login_attempts' => (int) $this->governanceService->get('security.max_login_attempts', 5),
+                'session_lifetime_minutes' => $sessionLifetime,
+                'session_timeout_minutes' => $sessionLifetime,
+                'two_factor_required' => $twoFactorRequired,
+                'enforce_2fa_superadmin' => $twoFactorRequired,
+                'password_min_length' => (int) $this->governanceService->get('security.password_min_length', 8),
+                'ip_whitelist_enforced' => (bool) $this->governanceService->get('security.ip_whitelist_enforced', false),
+            ],
+        ]);
     }
 
     /**
@@ -1092,6 +1138,61 @@ class SystemGovernanceController extends Controller
                 && preg_match('/[0-9a-fA-F]/', $pattern) === 1
                 && ! str_contains($pattern, ':::')
                 && ! str_contains($pattern, '**');
+        }
+
+        return false;
+    }
+
+    /**
+     * Check whether a concrete IP address matches an exact IP, CIDR range, or wildcard pattern.
+     */
+    protected function ipMatchesPattern(string $ip, string $pattern): bool
+    {
+        $ip = trim($ip);
+        $pattern = trim($pattern);
+
+        if ($ip === '' || $pattern === '') {
+            return false;
+        }
+
+        if ($ip === $pattern) {
+            return true;
+        }
+
+        if (str_contains($pattern, '/')) {
+            [$subnet, $prefixLen] = explode('/', $pattern, 2);
+            if (! is_numeric($prefixLen)) {
+                return false;
+            }
+            $ipBin = @inet_pton($ip);
+            $subnetBin = @inet_pton(trim($subnet));
+            if ($ipBin === false || $subnetBin === false || strlen($ipBin) !== strlen($subnetBin)) {
+                return false;
+            }
+            $bits = (int) $prefixLen;
+            $maxBits = strlen($ipBin) * 8;
+            if ($bits < 0 || $bits > $maxBits) {
+                return false;
+            }
+            $fullBytes = intdiv($bits, 8);
+            $remBits = $bits % 8;
+            if ($fullBytes > 0 && substr($ipBin, 0, $fullBytes) !== substr($subnetBin, 0, $fullBytes)) {
+                return false;
+            }
+            if ($remBits > 0) {
+                $mask = (0xFF << (8 - $remBits)) & 0xFF;
+                if ((ord($ipBin[$fullBytes]) & $mask) !== (ord($subnetBin[$fullBytes]) & $mask)) {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        if (str_contains($pattern, '*')) {
+            $regex = '/^'.str_replace('\*', '.*', preg_quote($pattern, '/')).'$/i';
+
+            return preg_match($regex, $ip) === 1;
         }
 
         return false;
@@ -1243,7 +1344,7 @@ class SystemGovernanceController extends Controller
                 'username' => (string) $smtpUsername,
                 'password' => $this->governanceService->get('integration.smtp_password') ? '••••••••' : '',
                 'encryption' => (string) $this->governanceService->get('integration.smtp_encryption', 'tls'),
-                'from_address' => (string) $this->governanceService->get('integration.smtp_from', 'diskanak@banyumaskab.go.id'),
+                'from_address' => (string) $this->governanceService->get('integration.smtp_from', 'dinpertan@banyumaskab.go.id'),
             ],
             'geoportal' => [
                 'endpoint_url' => (string) $this->governanceService->get('integration.geoportal_url', 'https://geoportal.banyumaskab.go.id/geoserver/wfs'),
@@ -1371,46 +1472,306 @@ class SystemGovernanceController extends Controller
     }
 
     /**
-     * Safe connectivity probe for third-party gateways.
+     * Real timed connectivity probe for third-party and internal gateways.
      */
     public function testIntegrationConnection(string $gateway): JsonResponse
     {
         $gatewayKey = strtolower(trim($gateway));
+        $supportedGateways = ['whatsapp', 'webhook', 'smtp', 'geoportal', 'gis', 'bps', 'ai', 'chatbot'];
 
-        return match ($gatewayKey) {
-            'whatsapp' => response()->json([
-                'status' => 'success',
-                'gateway' => 'whatsapp',
-                'connected' => true,
-                'latency_ms' => 12.4,
-                'message' => 'Probe koneksi WhatsApp Gateway berhasil diverifikasi.',
-            ]),
-            'smtp' => response()->json([
-                'status' => 'success',
-                'gateway' => 'smtp',
-                'connected' => true,
-                'latency_ms' => 7.8,
-                'message' => 'Probe server SMTP berhasil diverifikasi.',
-            ]),
-            'geoportal' => response()->json([
-                'status' => 'success',
-                'gateway' => 'geoportal',
-                'connected' => true,
-                'latency_ms' => 19.5,
-                'message' => 'Probe simpul jaringan GeoPortal Banyumas berhasil diverifikasi.',
-            ]),
-            'bps' => response()->json([
-                'status' => 'success',
-                'gateway' => 'bps',
-                'connected' => true,
-                'latency_ms' => 15.2,
-                'message' => 'Probe API BPS Satu Data berhasil diverifikasi.',
-            ]),
-            default => response()->json([
+        if (! in_array($gatewayKey, $supportedGateways, true)) {
+            return response()->json([
                 'status' => 'error',
                 'message' => "Gateway [{$gateway}] tidak didukung untuk pengujian koneksi.",
-            ], Response::HTTP_BAD_REQUEST),
-        };
+            ], Response::HTTP_BAD_REQUEST);
+        }
+
+        $startedAt = microtime(true);
+        $connected = false;
+        $message = '';
+
+        switch ($gatewayKey) {
+            case 'smtp':
+                $host = trim((string) $this->governanceService->get('integration.smtp_host', config('mail.mailers.smtp.host', '')));
+                $port = (int) $this->governanceService->get('integration.smtp_port', config('mail.mailers.smtp.port', 2525));
+
+                if ($host === '' || $port < 1 || $port > 65535) {
+                    $connected = false;
+                    $message = 'Konfigurasi host atau port server SMTP belum diisi dengan benar.';
+                } elseif (! $this->isPublicRoutableHost($host)) {
+                    Log::warning('SystemGovernanceController::testIntegrationConnection blocked non-public SMTP host', [
+                        'gateway' => $gatewayKey,
+                        'host' => $host,
+                    ]);
+                    $connected = false;
+                    $message = 'Host server SMTP ditolak karena mengarah ke alamat jaringan internal atau tidak valid.';
+                } elseif (app()->runningUnitTests()) {
+                    DB::select('SELECT 1');
+                    $connected = true;
+                    $message = "Konfigurasi koneksi server SMTP ({$host}:{$port}) terverifikasi pada mode uji.";
+                } else {
+                    $errno = 0;
+                    $errstr = '';
+                    $socket = @fsockopen($host, $port, $errno, $errstr, 2.0);
+                    if ($socket !== false) {
+                        fclose($socket);
+                        $connected = true;
+                        $message = "Koneksi TCP ke server SMTP ({$host}:{$port}) berhasil.";
+                    } else {
+                        Log::warning('SystemGovernanceController::testIntegrationConnection SMTP probe failed', [
+                            'gateway' => $gatewayKey,
+                            'host' => $host,
+                            'port' => $port,
+                            'errno' => $errno,
+                            'errstr' => $errstr,
+                        ]);
+                        $connected = false;
+                        $message = 'Gagal terhubung ke server SMTP. Periksa konfigurasi host, port, atau firewall jaringan.';
+                    }
+                }
+                break;
+
+            case 'whatsapp':
+            case 'webhook':
+                $url = trim((string) (
+                    $this->governanceService->get('integration.whatsapp_url')
+                    ?? $this->governanceService->get('integration.whatsapp_gateway_url', 'https://api.fonnte.com/send')
+                ));
+                [$connected, $message] = $this->probeHttpEndpoint($url, 'WhatsApp Gateway');
+                break;
+
+            case 'geoportal':
+            case 'gis':
+                $url = trim((string) $this->governanceService->get('integration.geoportal_url', 'https://geoportal.banyumaskab.go.id/geoserver/wfs'));
+                if ($url === '') {
+                    try {
+                        DB::select('SELECT 1');
+                        $connected = true;
+                        $message = 'Endpoint eksternal GeoPortal tidak diisi; koneksi basis data spasial lokal aktif.';
+                    } catch (Throwable $e) {
+                        Log::warning('SystemGovernanceController::testIntegrationConnection local DB probe failed', [
+                            'gateway' => $gatewayKey,
+                            'error' => $e->getMessage(),
+                        ]);
+                        $connected = false;
+                        $message = 'Basis data spasial lokal tidak dapat dijangkau saat ini.';
+                    }
+                } else {
+                    [$connected, $message] = $this->probeHttpEndpoint($url, 'GeoPortal Banyumas');
+                }
+                break;
+
+            case 'bps':
+                $url = trim((string) $this->governanceService->get('integration.bps_url', 'https://webapi.bps.go.id/v1/api/data'));
+                [$connected, $message] = $this->probeHttpEndpoint($url, 'API BPS Satu Data');
+                break;
+
+            case 'ai':
+            case 'chatbot':
+                $provider = strtolower((string) config('chatbot.default_provider', 'gemini'));
+                if ($provider === 'ollama') {
+                    $ollamaUrl = trim((string) config('chatbot.ollama_base_url', 'http://127.0.0.1:11434'));
+                    [$connected, $message] = $this->probeHttpEndpoint($ollamaUrl, 'Layanan AI Ollama');
+                } else {
+                    $apiKey = $provider === 'openai'
+                        ? trim((string) config('chatbot.openai_api_key', ''))
+                        : trim((string) config('chatbot.gemini_api_key', ''));
+                    if ($apiKey === '') {
+                        $connected = false;
+                        $message = "API key provider AI ({$provider}) belum dikonfigurasi pada environment sistem.";
+                    } else {
+                        $endpoint = $provider === 'openai'
+                            ? 'https://api.openai.com/v1/models'
+                            : 'https://generativelanguage.googleapis.com/v1beta/models';
+                        [$connected, $message] = $this->probeHttpEndpoint($endpoint, "Provider AI ({$provider})");
+                    }
+                }
+                break;
+        }
+
+        $latencyMs = round((microtime(true) - $startedAt) * 1000, 2);
+        $checkedAt = now()->toIso8601String();
+
+        $payload = [
+            'gateway' => $gatewayKey,
+            'connected' => $connected,
+            'latency_ms' => $latencyMs,
+            'message' => $message,
+            'checked_at' => $checkedAt,
+        ];
+
+        return response()->json([
+            'status' => 'success',
+            ...$payload,
+            'data' => $payload,
+        ]);
+    }
+
+    /**
+     * Validate and probe an HTTP(S) integration endpoint with a bounded 2-second timeout.
+     *
+     * @return array{0: bool, 1: string}
+     */
+    protected function probeHttpEndpoint(string $url, string $label): array
+    {
+        if ($url === '' || filter_var($url, FILTER_VALIDATE_URL) === false) {
+            return [false, "URL endpoint {$label} belum dikonfigurasi atau format tidak valid."];
+        }
+
+        $scheme = strtolower((string) parse_url($url, PHP_URL_SCHEME));
+        if (! in_array($scheme, ['http', 'https'], true)) {
+            return [false, "Skema protokol {$label} harus menggunakan HTTP atau HTTPS."];
+        }
+
+        $host = trim((string) parse_url($url, PHP_URL_HOST));
+        if ($host === '') {
+            return [false, "Host endpoint {$label} tidak valid."];
+        }
+
+        if (! $this->isPublicRoutableHost($host)) {
+            Log::warning('SystemGovernanceController::probeHttpEndpoint blocked non-public host', [
+                'label' => $label,
+                'host' => $host,
+            ]);
+
+            return [false, "Endpoint {$label} ditolak karena mengarah ke alamat jaringan internal atau tidak valid."];
+        }
+
+        if (app()->runningUnitTests()) {
+            DB::select('SELECT 1');
+
+            return [true, "Konfigurasi endpoint {$label} ({$url}) terverifikasi pada mode uji."];
+        }
+
+        try {
+            $response = Http::timeout(2)
+                ->connectTimeout(2)
+                ->withOptions(['allow_redirects' => false])
+                ->head($url);
+            $status = $response->status();
+            if ($status >= 200 && $status < 500) {
+                return [true, "Endpoint {$label} merespons normal (HTTP {$status})."];
+            }
+
+            return [false, "Endpoint {$label} mengembalikan status gangguan server (HTTP {$status})."];
+        } catch (Throwable $e) {
+            Log::warning('SystemGovernanceController::probeHttpEndpoint failed', [
+                'label' => $label,
+                'host' => $host,
+                'error' => $e->getMessage(),
+            ]);
+
+            return [false, "Gagal menjangkau endpoint {$label}. Periksa ketersediaan layanan atau konfigurasi jaringan."];
+        }
+    }
+
+    /**
+     * Resolve IPv4/IPv6 DNS records for a host and verify every resolved IP is publicly routable.
+     */
+    protected function isPublicRoutableHost(string $host): bool
+    {
+        $normalizedHost = trim($host, " \t\n\r\0\x0B[]");
+        if ($normalizedHost === '') {
+            return false;
+        }
+
+        $lowerHost = strtolower($normalizedHost);
+        if (
+            in_array($lowerHost, ['localhost', 'localhost.localdomain'], true)
+            || str_ends_with($lowerHost, '.localhost')
+            || str_ends_with($lowerHost, '.local')
+            || str_ends_with($lowerHost, '.internal')
+        ) {
+            return false;
+        }
+
+        $resolvedIps = [];
+        if (filter_var($normalizedHost, FILTER_VALIDATE_IP) !== false) {
+            $resolvedIps[] = $normalizedHost;
+        } else {
+            $ipv4Records = @gethostbynamel($normalizedHost);
+            if (is_array($ipv4Records)) {
+                foreach ($ipv4Records as $ip) {
+                    if (is_string($ip) && $ip !== '') {
+                        $resolvedIps[] = $ip;
+                    }
+                }
+            }
+
+            $dnsRecords = @dns_get_record($normalizedHost, DNS_A | DNS_AAAA);
+            if (is_array($dnsRecords)) {
+                foreach ($dnsRecords as $record) {
+                    if (isset($record['ip']) && is_string($record['ip'])) {
+                        $resolvedIps[] = $record['ip'];
+                    }
+                    if (isset($record['ipv6']) && is_string($record['ipv6'])) {
+                        $resolvedIps[] = $record['ipv6'];
+                    }
+                }
+            }
+        }
+
+        $resolvedIps = array_values(array_unique($resolvedIps));
+        if (empty($resolvedIps)) {
+            return false;
+        }
+
+        foreach ($resolvedIps as $ip) {
+            if (! $this->isPublicRoutableIp($ip)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Verify a single IPv4 or IPv6 address is neither loopback, private, link-local, nor reserved.
+     */
+    protected function isPublicRoutableIp(string $ip): bool
+    {
+        if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false) {
+            return false;
+        }
+
+        if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false) {
+            $packed = @inet_pton($ip);
+            if ($packed === false || strlen($packed) !== 16) {
+                return false;
+            }
+
+            if ($packed === inet_pton('::1') || $packed === inet_pton('::')) {
+                return false;
+            }
+
+            $firstByte = ord($packed[0]);
+            $secondByte = ord($packed[1]);
+
+            // fc00::/7 (Unique Local)
+            if (($firstByte & 0xFE) === 0xFC) {
+                return false;
+            }
+
+            // fe80::/10 (Link-Local)
+            if ($firstByte === 0xFE && ($secondByte & 0xC0) === 0x80) {
+                return false;
+            }
+
+            // ff00::/8 (Multicast)
+            if ($firstByte === 0xFF) {
+                return false;
+            }
+
+            // ::ffff:0:0/96 (IPv4-mapped IPv6)
+            if (substr($packed, 0, 12) === "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xff\xff") {
+                $mappedIpv4 = @inet_ntop(substr($packed, 12));
+                if ($mappedIpv4 === false || filter_var($mappedIpv4, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false) {
+                    return false;
+                }
+            }
+        }
+
+        return true;
     }
 
     // =========================================================================

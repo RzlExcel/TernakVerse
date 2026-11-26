@@ -409,7 +409,7 @@ function getSymbolRadius(val: number): number {
                         </button>
                     </div>
                     <p class="text-slate-400 mb-2 leading-relaxed">
-                        Data resmi dihimpun oleh <strong class="text-slate-100">Dinas Perikanan dan Peternakan Kabupaten Banyumas</strong> periode sinkronisasi Oktober 2026.
+                        Data resmi dihimpun oleh <strong class="text-slate-100">Dinas Pertanian Kabupaten Banyumas</strong> periode sinkronisasi 2026.
                     </p>
                     <div class="space-y-1.5 border-t border-slate-800 pt-2 text-[11px]">
                         <div><strong class="text-rose-400">PMK:</strong> Penyakit Mulut dan Kuku (Aphtae epizooticae).</div>

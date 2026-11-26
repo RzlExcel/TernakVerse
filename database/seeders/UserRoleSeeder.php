@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Database\Seeders;
 
-use App\Models\Permission;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Database\Seeder;
@@ -16,180 +15,202 @@ class UserRoleSeeder extends Seeder
 {
     /**
      * Run the database seeds.
-     * Mengisi akun administratif & pimpinan dinas untuk pengamanan RBAC WebGIS.
+     * Mengisi 4 akun kanonik RBAC WebGIS Banyumas (1 Super Admin, 1 Admin Dinas, 2 Staff Dinas).
      */
     public function run(): void
     {
-        // 1. Pastikan kolom role ada pada tabel users jika belum
+        // 1. Pastikan kolom role dan preferences ada pada tabel users jika belum
         if (! Schema::hasColumn('users', 'role')) {
-            Schema::table('users', function ($table) {
-                $table->string('role', 30)->default('stakeholder');
+            Schema::table('users', function ($table): void {
+                $table->string('role', 30)->default('staff');
+            });
+        }
+
+        if (! Schema::hasColumn('users', 'preferences')) {
+            Schema::table('users', function ($table): void {
+                $table->json('preferences')->nullable();
             });
         }
 
         if (DB::getDriverName() === 'pgsql') {
             DB::statement('ALTER TABLE users DROP CONSTRAINT IF EXISTS chk_users_role;');
-            DB::statement("ALTER TABLE users ADD CONSTRAINT chk_users_role CHECK (role IN ('superadmin', 'admin_dinas', 'admin', 'stakeholder'));");
+            DB::statement("ALTER TABLE users ADD CONSTRAINT chk_users_role CHECK (role IN ('superadmin', 'admin', 'admin_dinas', 'staff', 'stakeholder'));");
         }
 
-        // 2. Sinkronisasi Dynamic RBAC (roles, permissions, user_roles) jika tabel tersedia
-        $roleModels = [];
-        if (Schema::hasTable('roles')) {
-            $systemRoles = [
+        // 2. Hapus seluruh akun dummy/legacy beserta relasi FK sebelum sinkronisasi akun kanonik
+        $canonicalEmails = [
+            'superadmin@banyumaskab.go.id',
+            'faiz.admin@banyumaskab.go.id',
+            'kusbiono.staff@banyumaskab.go.id',
+            'utami.staff@banyumaskab.go.id',
+        ];
+
+        $legacyEmails = [
+            'admin@banyumaskab.go.id',
+            'admin.diskanak@banyumaskab.go.id',
+            'drh.sulistyo@banyumaskab.go.id',
+            'dinas@banyumaskab.go.id',
+            'petugas@banyumaskab.go.id',
+        ];
+
+        $legacyUsers = User::query()
+            ->whereNotIn('email', $canonicalEmails)
+            ->where(function ($query) use ($legacyEmails): void {
+                $query->whereIn('email', $legacyEmails)
+                    ->orWhereRaw('LOWER(email) LIKE ?', ['%@example.%'])
+                    ->orWhereRaw('LOWER(email) LIKE ?', ['%.test']);
+            })
+            ->get();
+        foreach ($legacyUsers as $legacyUser) {
+            $nullableRefs = [
+                ['audit_logs', 'user_id'],
+                ['system_settings', 'updated_by'],
+                ['thematic_intervals', 'updated_by'],
+                ['system_backups', 'created_by'],
+                ['ip_access_rules', 'created_by'],
+                ['chatbot_conversations', 'user_id'],
+            ];
+
+            foreach ($nullableRefs as [$table, $column]) {
+                if (Schema::hasTable($table) && Schema::hasColumn($table, $column)) {
+                    DB::table($table)->where($column, $legacyUser->id)->update([$column => null]);
+                }
+            }
+
+            foreach (['user_roles', 'sessions', 'passkeys'] as $pivotTable) {
+                if (Schema::hasTable($pivotTable) && Schema::hasColumn($pivotTable, 'user_id')) {
+                    DB::table($pivotTable)->where('user_id', $legacyUser->id)->delete();
+                }
+            }
+
+            $legacyUser->delete();
+        }
+
+        // 3. Seed tepat 4 akun kanonik final
+        $userSuperAdmin = User::updateOrCreate(
+            ['email' => 'superadmin@banyumaskab.go.id'],
+            [
+                'nama' => 'Super Admin',
+                'password' => Hash::make('password'),
+                'nip_pegawai' => '198901012015021001',
+                'nomor_telepon' => '081234567890',
+                'aktif' => true,
+                'role' => 'superadmin',
+                'email_verified_at' => now(),
+            ]
+        );
+
+        $userAdmin = User::updateOrCreate(
+            ['email' => 'faiz.admin@banyumaskab.go.id'],
+            [
+                'nama' => 'Faiz Pratama',
+                'password' => Hash::make('password'),
+                'nip_pegawai' => '199205142019031004',
+                'nomor_telepon' => '081234567891',
+                'aktif' => true,
+                'role' => 'admin',
+                'email_verified_at' => now(),
+            ]
+        );
+
+        $userStaffKusbiono = User::updateOrCreate(
+            ['email' => 'kusbiono.staff@banyumaskab.go.id'],
+            [
+                'nama' => 'Kusbiono Jumadi Rahman',
+                'password' => Hash::make('password'),
+                'nip_pegawai' => '197805052010011021',
+                'nomor_telepon' => '081122334455',
+                'aktif' => true,
+                'role' => 'staff',
+                'email_verified_at' => now(),
+            ]
+        );
+
+        $userStaffUtami = User::updateOrCreate(
+            ['email' => 'utami.staff@banyumaskab.go.id'],
+            [
+                'nama' => 'Utami Idha Pangesti',
+                'password' => Hash::make('password'),
+                'nip_pegawai' => '198408172011012012',
+                'nomor_telepon' => '081122334456',
+                'aktif' => true,
+                'role' => 'staff',
+                'email_verified_at' => now(),
+            ]
+        );
+
+        // 4. Sinkronisasi Dynamic RBAC (3 sistem role kanonik & pembersihan role usang)
+        if (Schema::hasTable('roles') && Schema::hasTable('permissions') && Schema::hasTable('role_permissions')) {
+            $this->call(DynamicRbacSeeder::class);
+        } elseif (Schema::hasTable('roles')) {
+            foreach ([
                 [
                     'slug' => 'superadmin',
                     'name' => 'Super Administrator',
-                    'description' => 'Akses penuh ke seluruh modul sistem, master data, konfigurasi, dan manajemen pengguna',
-                    'is_system' => true,
-                    'is_active' => true,
-                ],
-                [
-                    'slug' => 'admin_dinas',
-                    'name' => 'Administrator Dinas Teknis',
-                    'description' => 'Akses operasional dinas teknis, pembaruan fasilitas peternakan, perizinan, dan pelaporan',
+                    'description' => 'Akses penuh ke seluruh modul sistem, konfigurasi, dan manajemen RBAC',
                     'is_system' => true,
                     'is_active' => true,
                 ],
                 [
                     'slug' => 'admin',
-                    'name' => 'Administrator Sistem',
-                    'description' => 'Akses administratif operasional sistem',
+                    'name' => 'Admin Dinas',
+                    'description' => 'Akses operasional penuh dinas teknis',
                     'is_system' => true,
                     'is_active' => true,
                 ],
                 [
-                    'slug' => 'stakeholder',
-                    'name' => 'Pimpinan & Pemangku Kepentingan',
-                    'description' => 'Akses eksekutif read-only untuk pemantauan data, analitik peta, dan laporan resmi',
+                    'slug' => 'staff',
+                    'name' => 'Staff Dinas (Read-Only)',
+                    'description' => 'Akses pemantauan data read-only dan ekspor laporan resmi',
                     'is_system' => true,
                     'is_active' => true,
                 ],
-            ];
-
-            foreach ($systemRoles as $r) {
-                $roleModels[$r['slug']] = Role::updateOrCreate(
-                    ['slug' => $r['slug']],
-                    $r
-                );
+            ] as $roleData) {
+                Role::updateOrCreate(['slug' => $roleData['slug']], $roleData);
             }
 
-            if (Schema::hasTable('permissions') && Schema::hasTable('role_permissions')) {
-                $allPerms = Permission::pluck('id')->all();
-                if (! empty($allPerms)) {
-                    $roleModels['superadmin']?->permissions()->sync($allPerms);
-                    $roleModels['admin']?->permissions()->sync($allPerms);
-                    $roleModels['admin_dinas']?->permissions()->sync($allPerms);
-                }
-
-                $stakeholderSlugs = [
-                    'dashboard.view',
-                    'dashboard.analytics',
-                    'population.view',
-                    'production.view',
-                    'disease.view',
-                    'webgis.view',
-                    'ews.view',
-                    'reports.view',
-                    'reports.export_pdf',
-                    'reports.export_excel',
-                    'reports.export_kugi',
-                    'reports.export_iso_xml',
-                ];
-                $stakeholderPerms = Permission::whereIn('slug', $stakeholderSlugs)->pluck('id')->all();
-                if (! empty($stakeholderPerms)) {
-                    $roleModels['stakeholder']?->permissions()->sync($stakeholderPerms);
+            foreach (['admin_dinas', 'stakeholder', 'operator', 'auditor'] as $obsoleteSlug) {
+                $obsoleteRole = Role::where('slug', $obsoleteSlug)->first();
+                if ($obsoleteRole && User::where('role', $obsoleteSlug)->doesntExist()) {
+                    if (Schema::hasTable('user_roles')) {
+                        DB::table('user_roles')->where('role_id', $obsoleteRole->id)->delete();
+                    }
+                    $obsoleteRole->delete();
                 }
             }
         }
 
-        // 3. Akun Super Administrator Resmi (Satrio Wibowo) & Alias
-        $userSuperAdmin = User::updateOrCreate(
-            ['email' => 'superadmin@banyumaskab.go.id'],
-            [
-                'nama' => 'Satrio Wibowo',
-                'password' => Hash::make('password'),
-                'nip_pegawai' => '198901012015021001',
-                'nomor_telepon' => '081234567890',
-                'aktif' => true,
-                'role' => 'superadmin',
-                'email_verified_at' => now(),
-            ]
-        );
+        // 5. Sinkronisasi user_roles pivot untuk seluruh 4 akun kanonik
+        if (Schema::hasTable('user_roles') && Schema::hasTable('roles')) {
+            $roleModels = Role::whereIn('slug', ['superadmin', 'admin', 'staff'])->get()->keyBy('slug');
 
-        $userAdminAlias = User::updateOrCreate(
-            ['email' => 'admin@banyumaskab.go.id'],
-            [
-                'nama' => 'Administrator WebGIS Banyumas',
-                'password' => Hash::make('password'),
-                'nip_pegawai' => '198901012015021001',
-                'nomor_telepon' => '081234567890',
-                'aktif' => true,
-                'role' => 'superadmin',
-                'email_verified_at' => now(),
-            ]
-        );
-
-        // 4. Akun Administrator Dinas Teknis (Operator Dinas Teknis)
-        $userAdminDinas = User::updateOrCreate(
-            ['email' => 'admin.diskanak@banyumaskab.go.id'],
-            [
-                'nama' => 'Operator Dinas Teknis',
-                'password' => Hash::make('password'),
-                'nip_pegawai' => '199002022018011002',
-                'nomor_telepon' => '081234567891',
-                'aktif' => true,
-                'role' => 'admin_dinas',
-                'email_verified_at' => now(),
-            ]
-        );
-
-        // 5. Akun Stakeholder / Petugas Dinas Resmi (drh. Sulistyo) & Alias
-        $userStakeholder = User::updateOrCreate(
-            ['email' => 'drh.sulistyo@banyumaskab.go.id'],
-            [
-                'nama' => 'drh. Sulistyo',
-                'password' => Hash::make('password'),
-                'nip_pegawai' => '198003152006041008',
-                'nomor_telepon' => '081122334455',
-                'aktif' => true,
-                'role' => 'stakeholder',
-                'email_verified_at' => now(),
-            ]
-        );
-
-        $userDinasAlias = User::updateOrCreate(
-            ['email' => 'dinas@banyumaskab.go.id'],
-            [
-                'nama' => 'Kusbiono Jumadi Rahman, S.Pt., M.Pt.',
-                'password' => Hash::make('password'),
-                'nip_pegawai' => '197805052010011021',
-                'nomor_telepon' => '081122334455',
-                'aktif' => true,
-                'role' => 'stakeholder',
-                'email_verified_at' => now(),
-            ]
-        );
-
-        // 6. Hubungkan ke user_roles pivot table jika ada
-        if (Schema::hasTable('user_roles') && ! empty($roleModels)) {
-            $syncPivot = function (User $u, string $slug) use ($roleModels): void {
-                if (isset($roleModels[$slug])) {
-                    DB::table('user_roles')->updateOrInsert(
-                        ['user_id' => $u->id],
-                        [
-                            'role_id' => $roleModels[$slug]->id,
-                            'created_at' => now(),
-                            'updated_at' => now(),
-                        ]
-                    );
+            $syncPivot = function (User $user, string $slug) use ($roleModels): void {
+                $role = $roleModels->get($slug);
+                if (! $role) {
+                    return;
                 }
+
+                DB::table('user_roles')
+                    ->where('user_id', $user->id)
+                    ->where('role_id', '!=', $role->id)
+                    ->delete();
+
+                DB::table('user_roles')->updateOrInsert(
+                    [
+                        'user_id' => $user->id,
+                        'role_id' => $role->id,
+                    ],
+                    [
+                        'created_at' => now(),
+                        'updated_at' => now(),
+                    ]
+                );
             };
 
             $syncPivot($userSuperAdmin, 'superadmin');
-            $syncPivot($userAdminAlias, 'superadmin');
-            $syncPivot($userAdminDinas, 'admin_dinas');
-            $syncPivot($userStakeholder, 'stakeholder');
-            $syncPivot($userDinasAlias, 'stakeholder');
+            $syncPivot($userAdmin, 'admin');
+            $syncPivot($userStaffKusbiono, 'staff');
+            $syncPivot($userStaffUtami, 'staff');
         }
     }
 }

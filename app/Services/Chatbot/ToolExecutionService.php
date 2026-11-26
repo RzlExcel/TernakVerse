@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace App\Services\Chatbot;
 
+use App\Models\PuskeswanCsContact;
 use App\Models\User;
 use App\Services\Chatbot\Contracts\ChatbotToolInterface;
 use App\Services\Chatbot\Tools\GeospatialVeterinaryTools;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 
 /**
  * Service orchestrating ReAct function calling tools, JSON Schema generation,
@@ -172,8 +174,10 @@ class ToolExecutionService
             return $data;
         }
 
+        $whitelistedDigits = $this->loadWhitelistedOfficialPhoneDigits();
+
         /** @var array<string, mixed> $masked */
-        $masked = $this->maskPii($data);
+        $masked = $this->maskPii($data, $whitelistedDigits);
 
         return $masked;
     }
@@ -183,7 +187,7 @@ class ToolExecutionService
      */
     protected function isAuthorizedForPii(?User $user): bool
     {
-        if ($user === null) {
+        if ($user === null || $user->isStaff() || $user->aktif === false) {
             return false;
         }
 
@@ -192,9 +196,9 @@ class ToolExecutionService
             return true;
         }
 
-        // Check dynamic permission if available
+        // Check dynamic operational write permission if available for custom roles
         try {
-            if ($user->hasPermission('cases.view_pii') || $user->hasPermission('cases.view')) {
+            if ($user->hasPermission('disease.update') || $user->hasPermission('population.update')) {
                 return true;
             }
         } catch (\Throwable) {
@@ -205,21 +209,107 @@ class ToolExecutionService
     }
 
     /**
-     * Recursively mask sensitive fields and embedded phone numbers.
+     * Normalize a phone number into canonical Indonesian leading-zero digits.
      */
-    protected function maskPii(mixed $data): mixed
+    protected function normalizePhoneDigits(string $value): string
+    {
+        $digits = (string) preg_replace('/\D+/', '', $value);
+        if ($digits === '') {
+            return '';
+        }
+
+        if (str_starts_with($digits, '62')) {
+            return '0'.substr($digits, 2);
+        }
+
+        return $digits;
+    }
+
+    /**
+     * Load normalized digits of active official Puskeswan CS phone/WhatsApp contacts.
+     *
+     * @return array<string, true>
+     */
+    protected function loadWhitelistedOfficialPhoneDigits(): array
+    {
+        $whitelisted = [];
+
+        try {
+            if (! Schema::hasTable('puskeswan_cs_contacts')) {
+                return [];
+            }
+
+            $contacts = PuskeswanCsContact::query()
+                ->aktif()
+                ->get(['nomor_whatsapp', 'nomor_telepon']);
+
+            foreach ($contacts as $contact) {
+                foreach ([$contact->nomor_whatsapp, $contact->nomor_telepon] as $raw) {
+                    if (is_string($raw) && trim($raw) !== '') {
+                        $normalized = $this->normalizePhoneDigits($raw);
+                        if ($normalized !== '') {
+                            $whitelisted[$normalized] = true;
+                        }
+                    }
+                }
+            }
+        } catch (\Throwable) {
+            return [];
+        }
+
+        return $whitelisted;
+    }
+
+    /**
+     * Check whether a phone string is an official (0281) office landline or active Puskeswan CS hotline.
+     *
+     * @param  array<string, true>  $whitelistedDigits
+     */
+    protected function isWhitelistedOfficialPhone(string $value, array $whitelistedDigits): bool
+    {
+        $trimmed = trim($value);
+        if ($trimmed === '') {
+            return false;
+        }
+
+        if (preg_match('/^\(?(\+?62[\s.-]*281|0281)\)?[\s.-]*\d{5,8}$/', $trimmed) === 1) {
+            return true;
+        }
+
+        $digits = $this->normalizePhoneDigits($trimmed);
+
+        return $digits !== '' && isset($whitelistedDigits[$digits]);
+    }
+
+    /**
+     * Recursively mask sensitive fields and embedded phone numbers while preserving whitelisted official hotlines.
+     *
+     * @param  array<string, true>  $whitelistedDigits
+     */
+    protected function maskPii(mixed $data, array $whitelistedDigits = []): mixed
     {
         if (! is_array($data)) {
             if (is_string($data)) {
-                // Mask telephone numbers embedded in text: e.g. 0812-3456-7890 or +628...
-                return (string) preg_replace('/(\+?62|08)\d{2}[-.\s]?\d{3,4}[-.\s]?\d{3,5}/', '[NOMOR KONTAK DISEMBUNYIKAN]', $data);
+                // Mask private telephone numbers embedded in text while preserving official (0281) & active CS Puskeswan numbers
+                return (string) preg_replace_callback(
+                    '/(\+?62|08)\d{2}[-.\s]?\d{3,4}[-.\s]?\d{3,5}/',
+                    function (array $matches) use ($whitelistedDigits): string {
+                        $matched = $matches[0];
+                        if ($this->isWhitelistedOfficialPhone($matched, $whitelistedDigits)) {
+                            return $matched;
+                        }
+
+                        return '[NOMOR KONTAK DISEMBUNYIKAN]';
+                    },
+                    $data
+                );
             }
 
             return $data;
         }
 
         $masked = [];
-        $sensitiveKeys = [
+        $phoneSensitiveKeys = [
             'nomor_kontak',
             'kontak',
             'telepon',
@@ -227,6 +317,8 @@ class ToolExecutionService
             'no_telp',
             'no_hp',
             'phone',
+        ];
+        $piiSensitiveKeys = [
             'penanggung_jawab',
             'nama_pemilik',
             'nama_peternak',
@@ -235,16 +327,26 @@ class ToolExecutionService
         ];
 
         foreach ($data as $key => $value) {
-            if (is_string($key) && in_array(strtolower($key), $sensitiveKeys, true)) {
+            $lowerKey = is_string($key) ? strtolower($key) : null;
+
+            if ($lowerKey !== null && in_array($lowerKey, $phoneSensitiveKeys, true)) {
+                if ($value === null || $value === '') {
+                    $masked[$key] = null;
+                } elseif (is_string($value) && $this->isWhitelistedOfficialPhone($value, $whitelistedDigits)) {
+                    $masked[$key] = $value;
+                } else {
+                    $masked[$key] = '[DISEMBUNYIKAN - HAK AKSES KHUSUS PETUGAS/DINAS]';
+                }
+            } elseif ($lowerKey !== null && in_array($lowerKey, $piiSensitiveKeys, true)) {
                 if ($value !== null && $value !== '') {
                     $masked[$key] = '[DISEMBUNYIKAN - HAK AKSES KHUSUS PETUGAS/DINAS]';
                 } else {
                     $masked[$key] = null;
                 }
             } elseif (is_array($value)) {
-                $masked[$key] = $this->maskPii($value);
+                $masked[$key] = $this->maskPii($value, $whitelistedDigits);
             } elseif (is_string($value)) {
-                $masked[$key] = $this->maskPii($value);
+                $masked[$key] = $this->maskPii($value, $whitelistedDigits);
             } else {
                 $masked[$key] = $value;
             }

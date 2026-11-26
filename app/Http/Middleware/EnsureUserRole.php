@@ -13,8 +13,9 @@ class EnsureUserRole
     /**
      * Handle an incoming request.
      * Mengatur otorisasi RBAC (Role-Based Access Control):
-     * - Role 'stakeholder': Hanya memiliki izin membaca data (Read-Only: GET / HEAD).
-     * - Role 'admin': Memiliki izin penuh (Full CRUD).
+     * - Role 'staff' / 'stakeholder': Hanya memiliki izin membaca data (Read-Only: GET / HEAD / OPTIONS).
+     * - Role 'admin' / 'admin_dinas': Admin operasional dinas teknis.
+     * - Role 'superadmin': Akses penuh tanpa batas.
      *
      * @param  Closure(Request): (Response)  $next
      */
@@ -69,14 +70,19 @@ class EnsureUserRole
 
                 if (! $user) {
                     $roleSlug = strtolower((string) $headerRole);
-                    if (! in_array($roleSlug, ['superadmin', 'admin_dinas', 'admin', 'stakeholder'], true)) {
-                        $roleSlug = 'stakeholder';
+                    if (! in_array($roleSlug, ['superadmin', 'admin_dinas', 'admin', 'staff', 'stakeholder'], true)) {
+                        $roleSlug = 'staff';
                     }
                     $isAdminType = in_array($roleSlug, ['admin', 'superadmin', 'admin_dinas'], true);
+                    $fallbackName = match ($roleSlug) {
+                        'superadmin' => 'Super Administrator',
+                        'admin', 'admin_dinas' => 'Admin Dinas (Testing)',
+                        default => 'Petugas Dinas (Testing)',
+                    };
                     $user = new User([
                         'id' => $isAdminType ? 1 : 2,
-                        'nama' => $isAdminType ? 'Super Administrator' : 'drh. Sulistyo (Petugas Dinas)',
-                        'name' => $isAdminType ? 'Super Administrator' : 'drh. Sulistyo (Petugas Dinas)',
+                        'nama' => $fallbackName,
+                        'name' => $fallbackName,
                         'email' => $roleSlug.'@banyumaskab.go.id',
                         'role' => $roleSlug,
                         'aktif' => true,
@@ -153,21 +159,22 @@ class EnsureUserRole
             }
 
             // Aturan hierarki otorisasi RBAC:
-            // - Mendukung superadmin, admin_dinas, admin, dan stakeholder.
-            // - Jika rute menentukan 'superadmin,admin', izinkan 'superadmin' dan 'admin'.
-            // - Jika rute menentukan 'stakeholder,admin', izinkan 'superadmin', 'admin_dinas', 'admin', dan 'stakeholder'.
-            $hasStakeholder = in_array('stakeholder', $flatAllowed, true);
-            $hasAdmin = in_array('admin', $flatAllowed, true);
-            $hasSuperadmin = in_array('superadmin', $flatAllowed, true);
-            $hasAdminDinas = in_array('admin_dinas', $flatAllowed, true);
-
-            if ($hasStakeholder && ($hasAdmin || $hasSuperadmin || $hasAdminDinas)) {
-                $allowed = ['superadmin', 'admin_dinas', 'admin', 'stakeholder'];
-            } elseif ($hasAdmin) {
-                $allowed = array_values(array_unique(array_merge($flatAllowed, ['superadmin', 'admin'])));
-            } else {
-                $allowed = array_values(array_unique($flatAllowed));
+            // - 'superadmin' tetap strictly 'superadmin' jika hanya superadmin yang ditentukan.
+            // - 'admin' / 'admin_dinas' mencakup ['superadmin', 'admin', 'admin_dinas'].
+            // - 'staff' / 'stakeholder' mencakup ['staff', 'stakeholder'] (+ admin jika admin juga ditentukan).
+            $allowed = [];
+            foreach ($flatAllowed as $item) {
+                if ($item === 'superadmin') {
+                    $allowed[] = 'superadmin';
+                } elseif (in_array($item, ['admin', 'admin_dinas'], true)) {
+                    $allowed = array_merge($allowed, ['superadmin', 'admin', 'admin_dinas']);
+                } elseif (in_array($item, ['staff', 'stakeholder'], true)) {
+                    $allowed = array_merge($allowed, ['staff', 'stakeholder']);
+                } else {
+                    $allowed[] = $item;
+                }
             }
+            $allowed = array_values(array_unique($allowed));
 
             if (! in_array($role, $allowed, true)) {
                 if (! $request->expectsJson() && $request->is('internal/admin', 'internal/dinas', 'admin/panel', 'admin/audit-logs')) {
@@ -186,14 +193,14 @@ class EnsureUserRole
             }
         }
 
-        // 3. Kebijakan Read-Only Mutlak untuk Role 'stakeholder'
-        if ($role === 'stakeholder') {
+        // 3. Kebijakan Read-Only Mutlak untuk Role 'staff' / 'stakeholder'
+        if (in_array($role, ['staff', 'stakeholder'], true)) {
             $safeMethods = ['GET', 'HEAD', 'OPTIONS'];
             if (! in_array($request->method(), $safeMethods, true)) {
                 return response()->json([
                     'status' => 'error',
                     'error_code' => 'RBAC_READ_ONLY',
-                    'message' => 'Akses Ditolak: Akun Pimpinan Dinas (Stakeholder) hanya memiliki hak akses Read-Only. Tindakan penambahan, pengubahan, atau penghapusan data hanya dapat dilakukan oleh Administrator Geospasial.',
+                    'message' => 'Akses Ditolak: Akun Staff / Pemangku Kepentingan hanya memiliki hak akses Read-Only. Tindakan penambahan, pengubahan, atau penghapusan data hanya dapat dilakukan oleh Administrator.',
                 ], Response::HTTP_FORBIDDEN);
             }
         }

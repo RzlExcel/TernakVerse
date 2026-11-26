@@ -30,6 +30,7 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
         'nomor_telepon',
         'aktif',
         'role',
+        'preferences',
     ];
 
     /**
@@ -56,6 +57,7 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
             'password' => 'hashed',
             'aktif' => 'boolean',
             'two_factor_confirmed_at' => 'datetime',
+            'preferences' => 'array',
         ];
     }
 
@@ -77,7 +79,7 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
 
     public function isAdmin(): bool
     {
-        return in_array($this->role, ['superadmin', 'admin_dinas', 'admin'], true);
+        return in_array($this->role, ['superadmin', 'admin', 'admin_dinas'], true);
     }
 
     public function isSuperAdmin(): bool
@@ -85,9 +87,24 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
         return $this->role === 'superadmin';
     }
 
+    public function isOperationalAdmin(): bool
+    {
+        return in_array($this->role, ['admin', 'admin_dinas'], true);
+    }
+
+    public function isStaff(): bool
+    {
+        return in_array($this->role, ['staff', 'stakeholder'], true);
+    }
+
     public function isStakeholder(): bool
     {
-        return $this->role === 'stakeholder';
+        return $this->isStaff();
+    }
+
+    public function isReadOnlyRole(): bool
+    {
+        return $this->isStaff();
     }
 
     /**

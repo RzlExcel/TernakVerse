@@ -14,6 +14,7 @@ use App\Models\Komoditas;
 use App\Models\ParameterZonasi;
 use App\Models\Penyakit;
 use App\Models\PopulasiTernak;
+use App\Services\ZoningEngineService;
 use Illuminate\Cache\TaggableStore;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -188,6 +189,26 @@ class MasterDataManagementController extends Controller
     }
 
     /**
+     * Normalize friendly operational status labels to canonical DB values before validation.
+     */
+    protected function normalizeStatusOperasional(Request $request): void
+    {
+        if (! $request->has('status_operasional') || ! is_string($request->input('status_operasional'))) {
+            return;
+        }
+
+        $raw = trim($request->input('status_operasional'));
+        $normalized = match (strtolower($raw)) {
+            'aktif', 'aktif operasional', 'beroperasi' => 'Aktif',
+            'renovasi', 'pemeliharaan', 'pemeliharaan terjadwal', 'perbaikan' => 'Renovasi',
+            'tidak aktif', 'non-aktif', 'non-aktif sementara', 'nonaktif', 'non aktif', 'tutup' => 'Tidak Aktif',
+            default => $raw,
+        };
+
+        $request->merge(['status_operasional' => $normalized]);
+    }
+
+    /**
      * Store a newly created facility (RPH, Puskeswan, Pasar Hewan).
      */
     public function storeFasilitas(Request $request): JsonResponse
@@ -198,13 +219,14 @@ class MasterDataManagementController extends Controller
         if (! $request->has('lng') && $request->has('longitude')) {
             $request->merge(['lng' => $request->input('longitude')]);
         }
+        $this->normalizeStatusOperasional($request);
 
         $validated = $request->validate([
             'kecamatan_id' => ['required', 'integer', 'exists:kecamatan,id'],
             'nama_rph' => ['required', 'string', 'max:150'],
             'alamat_lengkap' => ['required', 'string'],
             'tipe_fasilitas' => ['required', 'string', Rule::in(['RPH', 'Puskeswan', 'Pasar Hewan'])],
-            'status_operasional' => ['required', 'string', 'max:50'],
+            'status_operasional' => ['required', 'string', Rule::in(['Aktif', 'Tidak Aktif', 'Renovasi'])],
             'lat' => ['required', 'numeric'],
             'lng' => ['required', 'numeric'],
             'hari_pasaran' => ['nullable', 'string', 'max:100'],
@@ -269,6 +291,7 @@ class MasterDataManagementController extends Controller
         if (! $request->has('lng') && $request->has('longitude')) {
             $request->merge(['lng' => $request->input('longitude')]);
         }
+        $this->normalizeStatusOperasional($request);
 
         $facility = FasilitasRph::findOrFail($id);
         $old = $facility->toArray();
@@ -278,7 +301,7 @@ class MasterDataManagementController extends Controller
             'nama_rph' => ['sometimes', 'required', 'string', 'max:150'],
             'alamat_lengkap' => ['sometimes', 'required', 'string'],
             'tipe_fasilitas' => ['sometimes', 'required', 'string', Rule::in(['RPH', 'Puskeswan', 'Pasar Hewan'])],
-            'status_operasional' => ['sometimes', 'required', 'string', 'max:50'],
+            'status_operasional' => ['sometimes', 'required', 'string', Rule::in(['Aktif', 'Tidak Aktif', 'Renovasi'])],
             'lat' => ['sometimes', 'required', 'numeric'],
             'lng' => ['sometimes', 'required', 'numeric'],
             'hari_pasaran' => ['nullable', 'string', 'max:100'],
@@ -393,7 +416,12 @@ class MasterDataManagementController extends Controller
     {
         $diseases = Penyakit::with('parameterZonasi')
             ->orderBy('id')
-            ->get();
+            ->get()
+            ->each(function (Penyakit $disease): void {
+                if ($disease->parameterZonasi && $disease->parameterZonasi->ambang_merah_min === null) {
+                    $disease->parameterZonasi->ambang_merah_min = (int) $disease->parameterZonasi->ambang_kuning_maks + 1;
+                }
+            });
 
         return response()->json([
             'status' => 'success',
@@ -410,6 +438,7 @@ class MasterDataManagementController extends Controller
             $request->merge(['kode' => strtoupper(trim($request->input('kode')))]);
         }
 
+        $hasKuning = $request->filled('ambang_kuning_maks');
         $validated = $request->validate([
             'kode' => ['required', 'string', 'max:50', 'unique:penyakit,kode'],
             'nama' => ['required', 'string', 'max:100'],
@@ -417,6 +446,7 @@ class MasterDataManagementController extends Controller
             'tingkat_bahaya' => ['required', 'string', Rule::in(['Rendah', 'Sedang', 'Tinggi', 'Sangat Tinggi'])],
             'fcode' => ['nullable', 'string', 'max:20'],
             'ambang_kuning_maks' => ['nullable', 'integer', 'min:0'],
+            'ambang_merah_min' => ['nullable', 'integer', $hasKuning ? 'gt:ambang_kuning_maks' : 'min:6'],
             'jendela_hari_aktif' => ['nullable', 'integer', 'min:1'],
         ]);
 
@@ -428,11 +458,21 @@ class MasterDataManagementController extends Controller
             'fcode' => $validated['fcode'] ?? 'CA0010',
         ]);
 
-        if (array_key_exists('ambang_kuning_maks', $validated) || array_key_exists('jendela_hari_aktif', $validated)) {
+        if (
+            array_key_exists('ambang_kuning_maks', $validated)
+            || array_key_exists('ambang_merah_min', $validated)
+            || array_key_exists('jendela_hari_aktif', $validated)
+        ) {
+            $ambangKuningMaks = (int) ($validated['ambang_kuning_maks'] ?? 5);
+            $ambangMerahMin = isset($validated['ambang_merah_min'])
+                ? (int) $validated['ambang_merah_min']
+                : ($ambangKuningMaks + 1);
+
             ParameterZonasi::create([
                 'penyakit_id' => $disease->id,
                 'jendela_hari_aktif' => $validated['jendela_hari_aktif'] ?? 14,
-                'ambang_kuning_maks' => $validated['ambang_kuning_maks'] ?? 5,
+                'ambang_kuning_maks' => $ambangKuningMaks,
+                'ambang_merah_min' => $ambangMerahMin,
             ]);
         }
 
@@ -453,12 +493,16 @@ class MasterDataManagementController extends Controller
         $disease = Penyakit::findOrFail($id);
         $old = $disease->load('parameterZonasi')->toArray();
 
+        $existingKuning = (int) ($disease->parameterZonasi?->ambang_kuning_maks ?? 5);
+        $hasKuning = $request->filled('ambang_kuning_maks');
+
         $validated = $request->validate([
             'nama' => ['sometimes', 'required', 'string', 'max:100'],
             'nama_latin' => ['sometimes', 'nullable', 'string', 'max:150'],
             'tingkat_bahaya' => ['sometimes', 'required', 'string', Rule::in(['Rendah', 'Sedang', 'Tinggi', 'Sangat Tinggi'])],
             'fcode' => ['sometimes', 'nullable', 'string', 'max:20'],
             'ambang_kuning_maks' => ['sometimes', 'integer', 'min:0'],
+            'ambang_merah_min' => ['nullable', 'integer', $hasKuning ? 'gt:ambang_kuning_maks' : 'min:'.($existingKuning + 1)],
             'jendela_hari_aktif' => ['sometimes', 'integer', 'min:1'],
         ]);
 
@@ -467,13 +511,29 @@ class MasterDataManagementController extends Controller
             $disease->update($diseaseFields);
         }
 
-        if (array_key_exists('ambang_kuning_maks', $validated) || array_key_exists('jendela_hari_aktif', $validated)) {
+        if (
+            array_key_exists('ambang_kuning_maks', $validated)
+            || array_key_exists('ambang_merah_min', $validated)
+            || array_key_exists('jendela_hari_aktif', $validated)
+        ) {
             $param = ParameterZonasi::firstOrNew(['penyakit_id' => $disease->id]);
             if (isset($validated['ambang_kuning_maks'])) {
-                $param->ambang_kuning_maks = $validated['ambang_kuning_maks'];
+                $param->ambang_kuning_maks = (int) $validated['ambang_kuning_maks'];
+            } elseif ($param->ambang_kuning_maks === null) {
+                $param->ambang_kuning_maks = 5;
+            }
+            if (isset($validated['ambang_merah_min'])) {
+                $param->ambang_merah_min = (int) $validated['ambang_merah_min'];
+            } elseif (
+                $param->ambang_merah_min === null
+                || (int) $param->ambang_merah_min <= (int) $param->ambang_kuning_maks
+            ) {
+                $param->ambang_merah_min = (int) $param->ambang_kuning_maks + 1;
             }
             if (isset($validated['jendela_hari_aktif'])) {
-                $param->jendela_hari_aktif = $validated['jendela_hari_aktif'];
+                $param->jendela_hari_aktif = (int) $validated['jendela_hari_aktif'];
+            } elseif ($param->jendela_hari_aktif === null) {
+                $param->jendela_hari_aktif = 14;
             }
             $param->save();
         }
@@ -718,7 +778,13 @@ class MasterDataManagementController extends Controller
             'ayam_broiler' => 'nullable|numeric|min:0',
             'ayam_petelur' => 'nullable|numeric|min:0',
             'pmk' => 'nullable|integer|min:0',
+            'pmk_suspek' => 'nullable|integer|min:0',
+            'pmk_sembuh' => 'nullable|integer|min:0',
+            'pmk_mati' => 'nullable|integer|min:0',
             'lsd' => 'nullable|integer|min:0',
+            'lsd_suspek' => 'nullable|integer|min:0',
+            'lsd_sembuh' => 'nullable|integer|min:0',
+            'lsd_mati' => 'nullable|integer|min:0',
         ]);
 
         $nama = trim($validated['nama']);
@@ -810,11 +876,11 @@ class MasterDataManagementController extends Controller
                 [
                     'tanggal_laporan' => $tanggalLaporan,
                     'kasus_positif' => $pmkCount,
-                    'kasus_suspek' => (int) round($pmkCount * 0.3),
-                    'kasus_sembuh' => (int) round($pmkCount * 0.1),
-                    'kasus_mati' => 0,
+                    'kasus_suspek' => isset($validated['pmk_suspek']) && $validated['pmk_suspek'] !== null ? (int) $validated['pmk_suspek'] : 0,
+                    'kasus_sembuh' => isset($validated['pmk_sembuh']) && $validated['pmk_sembuh'] !== null ? (int) $validated['pmk_sembuh'] : 0,
+                    'kasus_mati' => isset($validated['pmk_mati']) && $validated['pmk_mati'] !== null ? (int) $validated['pmk_mati'] : 0,
                     'potong_bersyarat' => 0,
-                    'catatan_lapangan' => 'Laporan surveilans lapangan Dinas Perikanan dan Peternakan Banyumas',
+                    'catatan_lapangan' => 'Laporan surveilans lapangan Dinas Pertanian Kabupaten Banyumas',
                 ]
             );
         }
@@ -832,21 +898,71 @@ class MasterDataManagementController extends Controller
                 [
                     'tanggal_laporan' => $tanggalLaporan,
                     'kasus_positif' => $lsdCount,
-                    'kasus_suspek' => (int) round($lsdCount * 0.3),
-                    'kasus_sembuh' => (int) round($lsdCount * 0.1),
-                    'kasus_mati' => 0,
+                    'kasus_suspek' => isset($validated['lsd_suspek']) && $validated['lsd_suspek'] !== null ? (int) $validated['lsd_suspek'] : 0,
+                    'kasus_sembuh' => isset($validated['lsd_sembuh']) && $validated['lsd_sembuh'] !== null ? (int) $validated['lsd_sembuh'] : 0,
+                    'kasus_mati' => isset($validated['lsd_mati']) && $validated['lsd_mati'] !== null ? (int) $validated['lsd_mati'] : 0,
                     'potong_bersyarat' => 0,
-                    'catatan_lapangan' => 'Laporan surveilans lapangan Dinas Perikanan dan Peternakan Banyumas',
+                    'catatan_lapangan' => 'Laporan surveilans lapangan Dinas Pertanian Kabupaten Banyumas',
                 ]
             );
         }
 
-        Cache::flush();
+        try {
+            app(ZoningEngineService::class)->recalculateZoning($tahun, $triwulan);
+        } catch (\Throwable $e) {
+            Log::warning('MasterDataManagementController::storeSurveyQuarterly zoning recalculation failed: '.$e->getMessage(), [
+                'tahun' => $tahun,
+                'triwulan' => $triwulan,
+                'kecamatan_id' => $kecamatan->id,
+            ]);
+        }
+
+        $this->invalidateSurveyAnalyticsCaches($tahun, array_keys($komoditasMap));
         AuditLog::catat('UPDATE', 'populasi_ternak', (int) $kecamatan->id, null, $validated);
 
         return response()->json([
             'status' => 'success',
             'message' => 'Data triwulan berhasil disimpan dan disinkronisasi ke basis data.',
         ]);
+    }
+
+    /**
+     * Invalidate targeted Dinas analytics, WebGIS map, and carrying capacity caches without wiping unrelated app caches.
+     *
+     * @param  list<string>  $komoditasCodes
+     */
+    protected function invalidateSurveyAnalyticsCaches(int $tahun, array $komoditasCodes): void
+    {
+        $staticKeys = [
+            'gis_geojson_banyumas',
+            'gis_summary',
+            'gis_thematic_intervals',
+            'dinas_analytics_summary',
+            'dinas_carrying_capacity_summary',
+            'carrying_capacity_factors',
+        ];
+
+        foreach ($staticKeys as $key) {
+            Cache::forget($key);
+        }
+
+        $codes = array_values(array_unique(array_merge(
+            ['SEMUA', 'ALL', 'SAPI_POTONG', 'SAPI_PERAH', 'KAMBING', 'KAMBING_PERAH', 'DOMBA', 'AYAM_POTONG', 'AYAM_TELUR'],
+            array_map('strtoupper', $komoditasCodes)
+        )));
+
+        foreach (['all', '1', '2', '3', '4'] as $twKey) {
+            foreach ($codes as $code) {
+                Cache::forget("dinas_dashboard_payload_{$tahun}_{$twKey}_{$code}");
+            }
+        }
+
+        if (Cache::getStore() instanceof TaggableStore) {
+            try {
+                Cache::tags(['dinas_analytics', 'webgis_map', 'master_data'])->flush();
+            } catch (\Throwable $e) {
+                Log::warning('MasterDataManagementController::invalidateSurveyAnalyticsCaches tag flush skipped: '.$e->getMessage());
+            }
+        }
     }
 }

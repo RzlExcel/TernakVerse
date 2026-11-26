@@ -84,8 +84,8 @@ function downloadMultiSheetExcel(): void {
         `Produksi Susu Sapi Segar,${totalSusu},Liter/Tahun,Kemitraan Koperasi Susu Banyumas`,
         `Kasus Aktif PMK Terpantau,${totalPmk},Kasus,Surveilans Medik Veteriner`,
         `Kasus Aktif LSD Terpantau,${totalLsd},Kasus,Pengawasan Vaksinasi Aktif`,
-        `Unit Poskeswan Beroperasi,${totalPoskeswan},Unit,Pos Kesehatan Hewan Bersiaga`,
-        `Waktu Sinkronisasi Dokumen,${escapeCsv(dateStr)},WIB,Dinas Pertanian dan Ketahanan Pangan Banyumas`,
+        `Unit Puskeswan Beroperasi,${totalPoskeswan},Unit,Pusat Kesehatan Hewan Bersiaga`,
+        `Waktu Sinkronisasi Dokumen,${escapeCsv(dateStr)},WIB,Dinas Pertanian Kabupaten Banyumas`,
     ].join('\r\n'));
 
     // SEKSI 2: POPULASI TERNAK 27 KECAMATAN
@@ -161,10 +161,10 @@ function downloadMultiSheetExcel(): void {
         ...sec4Rows,
     ].join('\r\n'));
 
-    // SEKSI 5: SEBARAN FASILITAS POSKESWAN & RPH
-    const sec5Header = 'No,Kode Wilayah,Nama Kecamatan,Unit Poskeswan,Kesiapsiagaan Poskeswan,Fasilitas RPH Terdekat';
+    // SEKSI 5: SEBARAN FASILITAS PUSKESWAN & RPH
+    const sec5Header = 'No,Kode Wilayah,Nama Kecamatan,Unit Puskeswan,Kesiapsiagaan Puskeswan,Fasilitas RPH Terdekat';
     const sec5Rows = data.map((k, idx) => {
-        const statusPoskeswan = (k.poskeswan || 0) > 0 ? 'Tersedia Poskeswan Aktif' : 'Terhubung Poskeswan Rayon';
+        const statusPoskeswan = (k.poskeswan || 0) > 0 ? 'Tersedia Puskeswan Aktif' : 'Terhubung Puskeswan Rayon';
         const rphNearby = ['Purwokerto Timur', 'Sokaraja', 'Ajibarang', 'Wangon'].includes(k.nama)
             ? 'RPH Pemerintah Kabupaten Terakreditasi'
             : 'RPH Rayon Terdekat';
@@ -180,7 +180,7 @@ function downloadMultiSheetExcel(): void {
     sections.push([
         '',
         '# ========================================================================================',
-        '# SEKSI 5: SEBARAN FASILITAS POSKESWAN & RUMAH POTONG HEWAN (RPH)',
+        '# SEKSI 5: SEBARAN FASILITAS PUSKESWAN & RUMAH POTONG HEWAN (RPH)',
         '# ========================================================================================',
         sec5Header,
         ...sec5Rows,
@@ -289,7 +289,7 @@ function downloadMetadataXml(): void {
                 </gmd:CI_Citation>
             </gmd:citation>
             <gmd:abstract>
-                <gco:CharacterString>Dataset geospasial tematik peternakan dan kesehatan hewan Kabupaten Banyumas memuat 27 kecamatan, mencakup sebaran populasi sapi potong, sapi perah, kambing, domba, unggas, data produksi daging/susu/telur, surveilans wabah PMK dan LSD, serta lokasi fasilitas Poskeswan dan RPH.</gco:CharacterString>
+                <gco:CharacterString>Dataset geospasial tematik peternakan dan kesehatan hewan Kabupaten Banyumas memuat 27 kecamatan, mencakup sebaran populasi sapi potong, sapi perah, kambing, domba, unggas, data produksi daging/susu/telur, surveilans wabah PMK dan LSD, serta lokasi fasilitas Puskeswan dan RPH.</gco:CharacterString>
             </gmd:abstract>
             <gmd:spatialRepresentationType>
                 <gmd:MD_SpatialRepresentationTypeCode codeList="http://standards.iso.org/iso/19139/resources/gmxCodelists.xml#MD_SpatialRepresentationTypeCode" codeListValue="vector">vector</gmd:MD_SpatialRepresentationTypeCode>

@@ -77,7 +77,7 @@ return [
     | Mandatory clinical triage disclaimer appended to veterinary health advice.
     |
     */
-    'medical_disclaimer' => 'Peringatan: Analisis ini merupakan sistem pendukung keputusan awal dan tidak menggantikan pemeriksaan langsung oleh Medik/Paramedik Veteriner berwenang. Segera hubungi Poskeswan setempat untuk tindakan medis.',
+    'medical_disclaimer' => 'Peringatan: Analisis ini merupakan sistem pendukung keputusan awal dan tidak menggantikan pemeriksaan langsung oleh Medik/Paramedik Veteriner berwenang. Segera hubungi Puskeswan setempat untuk tindakan medis.',
 
     /*
     |--------------------------------------------------------------------------
@@ -89,27 +89,27 @@ return [
     */
     'poskeswan_contacts' => [
         'purwokerto' => [
-            'nama' => 'Poskeswan Purwokerto',
+            'nama' => 'Puskeswan Purwokerto',
             'telepon' => '0812-3456-7890',
             'wilayah' => 'Purwokerto Utara, Selatan, Barat, Timur',
         ],
         'sokaraja' => [
-            'nama' => 'Poskeswan Sokaraja',
+            'nama' => 'Puskeswan Sokaraja',
             'telepon' => '0812-3456-7891',
             'wilayah' => 'Sokaraja, Kalibagor, Banyumas, Patikraja',
         ],
         'ajibarang' => [
-            'nama' => 'Poskeswan Ajibarang',
+            'nama' => 'Puskeswan Ajibarang',
             'telepon' => '0812-3456-7892',
             'wilayah' => 'Ajibarang, Pekuncen, Cilongok, Gumelar',
         ],
         'wangon' => [
-            'nama' => 'Poskeswan Wangon',
+            'nama' => 'Puskeswan Wangon',
             'telepon' => '0812-3456-7893',
             'wilayah' => 'Wangon, Jatilawang, Rawalo, Purwojati, Lumbir',
         ],
         'tambak' => [
-            'nama' => 'Poskeswan Tambak',
+            'nama' => 'Puskeswan Tambak',
             'telepon' => '0812-3456-7894',
             'wilayah' => 'Tambak, Sumpiuh, Kemranjen',
         ],

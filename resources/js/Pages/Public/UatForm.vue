@@ -176,12 +176,12 @@ const DEFAULT_SUS_QUESTIONS = [
 const ROLE_OPTIONS = [
     {
         value: 'admin_dinas',
-        label: 'Perwakilan Pimpinan / Staf Teknis Dinas (Dinpertan/Diskanak)',
-        desc: 'Pejabat struktural, perencana, atau staf teknis dinas peternakan/perikanan'
+        label: 'Perwakilan Pimpinan / Staf Teknis Dinas Pertanian',
+        desc: 'Pejabat struktural, perencana, atau staf teknis Dinas Pertanian Kabupaten Banyumas'
     },
     {
         value: 'petugas_lapangan',
-        label: 'Petugas Medik Veteriner / Mantri Poskeswan Lapangan',
+        label: 'Petugas Medik Veteriner / Mantri Puskeswan Lapangan',
         desc: 'Dokter hewan, paramedik veteriner, dan petugas surveilans puskeswan'
     },
     {
@@ -601,28 +601,24 @@ function handleSubmit(): void {
     <Head title="Formulir UAT Resmi - TernakVerse Banyumas" />
 
     <div class="min-h-screen bg-[#F8FAFC] dark:bg-[#090D16] text-[#171B17] dark:text-[#F5F5F5] font-ui transition-colors duration-200">
-        <!-- Floating ThemeToggle Top Right -->
-        <div class="fixed top-4 right-4 z-50">
-            <ThemeToggle size="sm" compact />
-        </div>
-
         <!-- Top Header Navigation -->
         <header class="border-b border-[#E0E4DD] dark:border-[#1E293B] bg-white/80 dark:bg-[#0D1117]/80 backdrop-blur-md sticky top-0 z-40">
-            <div class="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
-                <Link href="/" class="flex items-center gap-2.5 group">
-                    <div class="w-9 h-9 rounded-lg bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-600 dark:text-[#00D084] group-hover:bg-emerald-500/20 transition-colors">
+            <div class="max-w-5xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2">
+                <Link href="/" class="flex items-center gap-2 sm:gap-2.5 group min-w-0">
+                    <div class="w-9 h-9 rounded-lg bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-600 dark:text-[#00D084] group-hover:bg-emerald-500/20 transition-colors shrink-0">
                         <VetaLogo size="sm" />
                     </div>
-                    <div>
-                        <div class="text-sm font-bold tracking-tight text-[#171B17] dark:text-white flex items-center gap-1.5">
-                            TERNAKVERSE <span class="text-2xs font-semibold px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-[#00D084]">UAT</span>
+                    <div class="min-w-0">
+                        <div class="text-xs sm:text-sm font-bold tracking-tight text-[#171B17] dark:text-white flex items-center gap-1.5 truncate">
+                            <span class="truncate">TERNAKVERSE</span>
+                            <span class="text-2xs font-semibold px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-[#00D084] shrink-0">UAT</span>
                         </div>
-                        <p class="text-2xs text-[#5F675D] dark:text-[#94A3B8]">Dinas Perikanan & Peternakan Kab. Banyumas</p>
+                        <p class="hidden sm:block text-2xs text-[#5F675D] dark:text-[#94A3B8] truncate">Dinas Pertanian Kabupaten Banyumas</p>
                     </div>
                 </Link>
 
-                <div class="flex items-center gap-2 sm:gap-3">
-                    <div v-if="lastSavedTime" class="hidden sm:flex items-center gap-1.5 text-2xs text-[#5F675D] dark:text-[#94A3B8]">
+                <div class="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+                    <div v-if="lastSavedTime" class="hidden md:flex items-center gap-1.5 text-2xs text-[#5F675D] dark:text-[#94A3B8]">
                         <Save class="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                         <span>Draf tersimpan {{ lastSavedTime }}</span>
                     </div>
@@ -630,20 +626,24 @@ function handleSubmit(): void {
                     <button
                         type="button"
                         @click="resetForm"
-                        class="h-8 px-2.5 text-2xs font-medium rounded-md border border-[#E0E4DD] dark:border-[#2D3748] text-[#5F675D] dark:text-[#94A3B8] hover:text-rose-600 dark:hover:text-rose-400 hover:border-rose-500/30 transition-colors flex items-center gap-1 cursor-pointer"
+                        class="h-11 sm:h-9 px-2.5 sm:px-3 min-w-[44px] sm:min-w-0 justify-center text-2xs font-medium rounded-md border border-[#E0E4DD] dark:border-[#2D3748] text-[#5F675D] dark:text-[#94A3B8] hover:text-rose-600 dark:hover:text-rose-400 hover:border-rose-500/30 transition-colors flex items-center gap-1 cursor-pointer"
                         title="Kosongkan seluruh isian formulir"
+                        aria-label="Reset Form"
                     >
-                        <RotateCcw class="w-3 h-3" />
+                        <RotateCcw class="w-3.5 h-3.5 shrink-0" />
                         <span class="hidden sm:inline">Reset Form</span>
                     </button>
 
                     <Link
                         href="/"
-                        class="h-8 px-3 text-2xs font-semibold rounded-md bg-white dark:bg-[#1E293B] border border-[#E0E4DD] dark:border-[#334155] text-[#171B17] dark:text-white hover:bg-[#F1F5F9] dark:hover:bg-[#283548] transition-colors flex items-center gap-1"
+                        class="h-11 sm:h-9 px-2.5 sm:px-3 min-w-[44px] sm:min-w-0 justify-center text-2xs font-semibold rounded-md bg-white dark:bg-[#1E293B] border border-[#E0E4DD] dark:border-[#334155] text-[#171B17] dark:text-white hover:bg-[#F1F5F9] dark:hover:bg-[#283548] transition-colors flex items-center gap-1 whitespace-nowrap"
                     >
-                        <Compass class="w-3.5 h-3.5" />
-                        <span>Ke WebGIS</span>
+                        <Compass class="w-3.5 h-3.5 shrink-0" />
+                        <span class="sm:hidden">WebGIS</span>
+                        <span class="hidden sm:inline">Ke WebGIS</span>
                     </Link>
+
+                    <ThemeToggle size="sm" compact touch-friendly />
                 </div>
             </div>
         </header>
@@ -715,7 +715,8 @@ function handleSubmit(): void {
                         :key="stepNum"
                         type="button"
                         @click="goToStep(stepNum)"
-                        class="text-left p-2 rounded-lg transition-all flex flex-col sm:flex-row items-center sm:items-start gap-1.5 sm:gap-2.5 relative cursor-pointer"
+                        :aria-label="`Langkah ${stepNum}: ${['Profil Penguji', 'Uji Fungsional', 'Skala SUS', 'Rekomendasi', 'Ringkasan'][stepNum - 1]}`"
+                        class="min-h-[44px] text-left p-2 rounded-lg transition-all flex flex-col sm:flex-row items-center sm:items-start justify-center sm:justify-start gap-1.5 sm:gap-2.5 relative cursor-pointer"
                         :class="[
                             currentStep === stepNum
                                 ? 'bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 dark:text-emerald-400 font-semibold'
@@ -740,7 +741,7 @@ function handleSubmit(): void {
                         </div>
 
                         <!-- Step Title -->
-                        <div class="text-center sm:text-left min-w-0">
+                        <div class="hidden sm:block text-center sm:text-left min-w-0">
                             <div class="text-2xs sm:text-xs font-semibold truncate leading-tight">
                                 <span v-if="stepNum === 1">Profil Penguji</span>
                                 <span v-else-if="stepNum === 2">Uji Fungsional</span>
@@ -757,6 +758,14 @@ function handleSubmit(): void {
                             </div>
                         </div>
                     </button>
+                </div>
+                <div class="sm:hidden mt-2 pt-2 border-t border-[#E0E4DD] dark:border-[#1F2937] text-center text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                    Langkah {{ currentStep }} dari 5:
+                    <span v-if="currentStep === 1">Profil Penguji</span>
+                    <span v-else-if="currentStep === 2">Uji Fungsional</span>
+                    <span v-else-if="currentStep === 3">Skala SUS</span>
+                    <span v-else-if="currentStep === 4">Rekomendasi</span>
+                    <span v-else-if="currentStep === 5">Ringkasan</span>
                 </div>
             </div>
 
@@ -810,7 +819,7 @@ function handleSubmit(): void {
                                     id="organization"
                                     v-model="form.organization"
                                     type="text"
-                                    placeholder="Contoh: Dinas Perikanan dan Peternakan Kab. Banyumas / Puskeswan Ajibarang"
+                                    placeholder="Contoh: Dinas Pertanian Kabupaten Banyumas / Puskeswan Ajibarang"
                                     class="w-full h-11 pl-9 pr-3 text-xs sm:text-sm rounded-lg border border-[#E0E4DD] dark:border-[#2D3748] bg-white dark:bg-[#0D1117] text-[#171B17] dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition-all"
                                     :class="{ 'border-rose-500 ring-1 ring-rose-500': stepErrors.organization }"
                                 />
@@ -1270,7 +1279,7 @@ function handleSubmit(): void {
                                 28. Saran Pengembangan Fitur & Masukan Strategis (Opsional)
                             </label>
                             <p class="text-2xs text-[#5F675D] dark:text-[#94A3B8] mb-2">
-                                Berikan saran fitur tambahan yang bermanfaat bagi operasional poskeswan, integrasi sensor IoT kandang, atau asisten AI Veta.
+                                Berikan saran fitur tambahan yang bermanfaat bagi operasional puskeswan, integrasi sensor IoT kandang, atau asisten AI Veta.
                             </p>
                             <textarea
                                 id="development_feedback"

@@ -39,7 +39,7 @@ const activeMode = computed<'card-populasi' | 'card-produksi' | 'card-penyakit' 
     if (raw.includes('penyakit') || raw.includes('pmk') || raw.includes('lsd') || raw.includes('wabah')) {
         return 'card-penyakit';
     }
-    if (raw.includes('fasilitas') || raw.includes('rph') || raw.includes('poskeswan')) {
+    if (raw.includes('fasilitas') || raw.includes('rph') || raw.includes('puskeswan') || raw.includes('poskeswan')) {
         return 'card-fasilitas';
     }
     return 'card-populasi';
@@ -52,7 +52,7 @@ const mapTitle = computed(() => {
         case 'card-produksi':
             return 'Sebaran Produksi Pangan';
         case 'card-fasilitas':
-            return 'Sebaran Fasilitas RPH & Poskeswan';
+            return 'Sebaran Fasilitas RPH & Puskeswan';
         case 'card-populasi':
         default:
             return 'Sebaran Populasi Ternak';
@@ -66,7 +66,7 @@ const mapSubtitle = computed(() => {
         case 'card-produksi':
             return 'Hasil produksi pangan ternak per kecamatan';
         case 'card-fasilitas':
-            return 'Sebaran poskeswan & rumah potong hewan';
+            return 'Sebaran puskeswan & rumah potong hewan';
         case 'card-populasi':
         default:
             return 'Sebaran Populasi Wilayah & kondisi ternak per kecamatan';
@@ -96,7 +96,7 @@ const filterOptions = computed<FilterOption[]>(() => {
             ];
         case 'card-fasilitas':
             return [
-                { id: 'poskeswan', label: 'Poskeswan & RPH' },
+                { id: 'poskeswan', label: 'Puskeswan & RPH' },
             ];
         case 'card-populasi':
         default:

@@ -10,6 +10,44 @@ use Illuminate\Support\Facades\DB;
 class ZoningEngineService
 {
     /**
+     * Mengambil ambang batas EWS terpadu dari tabel parameter_zonasi dengan fallback aman.
+     *
+     * @return array{ambang_kuning_min: int, ambang_kuning_maks: int, ambang_merah_min: int}
+     */
+    public function getThresholds(?int $penyakitId = null): array
+    {
+        $default = [
+            'ambang_kuning_min' => 1,
+            'ambang_kuning_maks' => 5,
+            'ambang_merah_min' => 6,
+        ];
+
+        try {
+            $query = DB::table('parameter_zonasi');
+            if ($penyakitId !== null) {
+                $query->where('penyakit_id', $penyakitId);
+            }
+            $param = $query->orderBy('id')->first();
+
+            if (! $param) {
+                return $default;
+            }
+
+            $ambangKuningMin = isset($param->ambang_kuning_min) ? max(1, (int) $param->ambang_kuning_min) : 1;
+            $ambangKuningMaks = isset($param->ambang_kuning_maks) ? max($ambangKuningMin, (int) $param->ambang_kuning_maks) : 5;
+            $ambangMerahMin = max($ambangKuningMaks + 1, (int) ($param->ambang_merah_min ?? ($ambangKuningMaks + 1)));
+
+            return [
+                'ambang_kuning_min' => $ambangKuningMin,
+                'ambang_kuning_maks' => $ambangKuningMaks,
+                'ambang_merah_min' => $ambangMerahMin,
+            ];
+        } catch (\Throwable) {
+            return $default;
+        }
+    }
+
+    /**
      * Menjalankan kalkulasi ulang status zonasi Early Warning System (EWS)
      * untuk seluruh 27 Kecamatan di Kabupaten Banyumas.
      */
@@ -63,15 +101,17 @@ class ZoningEngineService
 
             foreach ($penyakitList as $penyakit) {
                 $param = $penyakit->parameterZonasi;
-                $ambangKuningMaks = $param ? (int) $param->ambang_kuning_maks : 5;
+                $ambangKuningMin = $param && isset($param->ambang_kuning_min) ? max(1, (int) $param->ambang_kuning_min) : 1;
+                $ambangKuningMaks = $param ? max($ambangKuningMin, (int) $param->ambang_kuning_maks) : 5;
+                $ambangMerahMin = $param ? max($ambangKuningMaks + 1, (int) ($param->ambang_merah_min ?? ($ambangKuningMaks + 1))) : 6;
 
                 // Ambil total kasus aktif dari lookup in-memory O(1)
                 $totalAktif = (int) ($kasusLookup[$kec->id][$penyakit->id] ?? 0);
 
                 $statusPenyakit = 'HIJAU';
-                if ($totalAktif > $ambangKuningMaks) {
+                if ($totalAktif >= $ambangMerahMin) {
                     $statusPenyakit = 'MERAH';
-                } elseif ($totalAktif > 0) {
+                } elseif ($totalAktif >= $ambangKuningMin) {
                     $statusPenyakit = 'KUNING';
                 }
 

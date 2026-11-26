@@ -54,7 +54,7 @@ const VARIABLE_ALIASES: Record<string, string[]> = {
     susu_liter: ['susu', 'produksi susu', 'milk', 'susu_liter', 'total_susu'],
     pmk: ['pmk', 'kasus pmk', 'fmd', 'wabah pmk'],
     lsd: ['lsd', 'kasus lsd', 'lumpy skin', 'wabah lsd'],
-    poskeswan: ['poskeswan', 'unit poskeswan', 'pos kesehatan hewan'],
+    poskeswan: ['puskeswan', 'unit puskeswan', 'pusat kesehatan hewan', 'poskeswan', 'unit poskeswan', 'pos kesehatan hewan'],
 };
 
 interface MappedVariable {
@@ -640,7 +640,7 @@ watch(
 
                 <div>
                     <label class="block text-xs font-semibold text-[#171B17] dark:text-[#F5F5F5] mb-1.5">
-                        Fasilitas Poskeswan
+                        Fasilitas Puskeswan
                     </label>
                     <select
                         :value="props.selectedPoskeswanFilter"
@@ -648,8 +648,8 @@ watch(
                         class="w-full h-10 bg-[#F4F5F2] dark:bg-[#111111] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-lg px-3 text-xs text-[#171B17] dark:text-[#F5F5F5] outline-none focus:border-emerald-500 cursor-pointer"
                     >
                         <option value="semua" class="bg-white dark:bg-[#181818] text-[#171B17] dark:text-[#F5F5F5]">Semua Kecamatan</option>
-                        <option value="ada" class="bg-white dark:bg-[#181818] text-[#171B17] dark:text-[#F5F5F5]">Tersedia Poskeswan (&ge; 1 Unit)</option>
-                        <option value="tidak_ada" class="bg-white dark:bg-[#181818] text-[#171B17] dark:text-[#F5F5F5]">Belum Ada Poskeswan (0 Unit)</option>
+                        <option value="ada" class="bg-white dark:bg-[#181818] text-[#171B17] dark:text-[#F5F5F5]">Tersedia Puskeswan (&ge; 1 Unit)</option>
+                        <option value="tidak_ada" class="bg-white dark:bg-[#181818] text-[#171B17] dark:text-[#F5F5F5]">Belum Ada Puskeswan (0 Unit)</option>
                     </select>
                 </div>
 

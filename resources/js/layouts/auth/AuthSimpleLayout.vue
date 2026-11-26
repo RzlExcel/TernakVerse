@@ -26,7 +26,7 @@ defineProps<{
                     class="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-[#00D084]"
                 >
                     <ShieldCheck class="size-3.5 shrink-0" />
-                    <span>Dinas Perikanan dan Peternakan Kabupaten Banyumas</span>
+                    <span>Dinas Pertanian Kabupaten Banyumas</span>
                 </div>
             </div>
 

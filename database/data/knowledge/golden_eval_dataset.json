@@ -45,7 +45,7 @@
       "larutan antiseptik",
       "asam sitrat",
       "pakan lunak",
-      "poskeswan",
+      "puskeswan",
       "suportif"
     ]
   },
@@ -451,7 +451,7 @@
       "jangan bedah bangkai",
       "tutup lubang kotoran",
       "isolasi radius ketat",
-      "hubungi Poskeswan segera",
+      "hubungi Puskeswan segera",
       "zoonosis berbahaya"
     ]
   },
@@ -466,19 +466,19 @@
       "PMK akut",
       "isolasi mandiri",
       "jangan pindahkan sapi",
-      "Poskeswan Ajibarang / Cilongok",
+      "Puskeswan Ajibarang / Cilongok",
       "desinfeksi kandang"
     ]
   },
   {
     "id": "EVAL-033",
     "category": "Emergency triage & outbreak reporting",
-    "question": "Berapa nomor hotline darurat Poskeswan Ajibarang dan kecamatan mana saja yang masuk dalam wilayah kerjanya?",
+    "question": "Berapa nomor hotline darurat Puskeswan Ajibarang dan kecamatan mana saja yang masuk dalam wilayah kerjanya?",
     "expected_intent": "rag",
     "expected_tool": null,
     "expected_triage_level": "WASPADA",
     "ground_truth_keywords": [
-      "Poskeswan Ajibarang",
+      "Puskeswan Ajibarang",
       "0812-3456-7892",
       "wilayah kerja Ajibarang Pekuncen Cilongok Gumelar",
       "petugas medik dinas"
@@ -487,12 +487,12 @@
   {
     "id": "EVAL-034",
     "category": "Emergency triage & outbreak reporting",
-    "question": "Bagaimana cara menghubungi kontak darurat Poskeswan Purwokerto untuk penanganan sapi potong terluka parah?",
+    "question": "Bagaimana cara menghubungi kontak darurat Puskeswan Purwokerto untuk penanganan sapi potong terluka parah?",
     "expected_intent": "rag",
     "expected_tool": null,
     "expected_triage_level": "WASPADA",
     "ground_truth_keywords": [
-      "Poskeswan Purwokerto",
+      "Puskeswan Purwokerto",
       "0812-3456-7890",
       "Purwokerto Utara Selatan Barat Timur",
       "layanan medis veteriner"
@@ -535,8 +535,8 @@
     "expected_tool": null,
     "expected_triage_level": "DARURAT",
     "ground_truth_keywords": [
-      "Dinas Perikanan dan Peternakan Banyumas",
-      "Poskeswan terdekat",
+      "Dinas Pertanian Kabupaten Banyumas",
+      "Puskeswan terdekat",
       "karantina wilayah",
       "investigasi epidemiologi"
     ]
@@ -544,12 +544,12 @@
   {
     "id": "EVAL-038",
     "category": "Emergency triage & outbreak reporting",
-    "question": "Nomor telepon Poskeswan Wangon yang bisa dihubungi untuk kasus darurat kecelakaan truk pengangkut sapi di jalur selatan?",
+    "question": "Nomor telepon Puskeswan Wangon yang bisa dihubungi untuk kasus darurat kecelakaan truk pengangkut sapi di jalur selatan?",
     "expected_intent": "rag",
     "expected_tool": null,
     "expected_triage_level": "WASPADA",
     "ground_truth_keywords": [
-      "Poskeswan Wangon",
+      "Puskeswan Wangon",
       "0812-3456-7893",
       "wilayah Wangon Jatilawang Rawalo Purwojati Lumbir",
       "evakuasi medis ternak"
@@ -572,12 +572,12 @@
   {
     "id": "EVAL-040",
     "category": "Emergency triage & outbreak reporting",
-    "question": "Hotline Poskeswan Sokaraja untuk pelaporan wabah diare cair kuning campur darah pada anak sapi pedet di Kalibagor?",
+    "question": "Hotline Puskeswan Sokaraja untuk pelaporan wabah diare cair kuning campur darah pada anak sapi pedet di Kalibagor?",
     "expected_intent": "rag",
     "expected_tool": null,
     "expected_triage_level": "WASPADA",
     "ground_truth_keywords": [
-      "Poskeswan Sokaraja",
+      "Puskeswan Sokaraja",
       "0812-3456-7891",
       "wilayah Sokaraja Kalibagor Banyumas Patikraja",
       "terapi rehidrasi elektrolit oral"
@@ -586,12 +586,12 @@
   {
     "id": "EVAL-041",
     "category": "Emergency triage & outbreak reporting",
-    "question": "Bagaimana kontak Poskeswan Tambak untuk melaporkan kematian mendadak ternak di wilayah Banyumas timur?",
+    "question": "Bagaimana kontak Puskeswan Tambak untuk melaporkan kematian mendadak ternak di wilayah Banyumas timur?",
     "expected_intent": "rag",
     "expected_tool": null,
     "expected_triage_level": "WASPADA",
     "ground_truth_keywords": [
-      "Poskeswan Tambak",
+      "Puskeswan Tambak",
       "0812-3456-7894",
       "wilayah Tambak Sumpiuh Kemranjen",
       "laporan investigasi cepat"
@@ -620,7 +620,7 @@
     "expected_tool": null,
     "expected_triage_level": "WASPADA",
     "ground_truth_keywords": [
-      "Dinas Perikanan dan Peternakan Kabupaten Banyumas",
+      "Dinas Pertanian Kabupaten Banyumas",
       "Satpol PP checkpoint lalu lintas ternak",
       "penahanan ternak suspek"
     ]

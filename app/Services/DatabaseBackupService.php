@@ -16,6 +16,16 @@ use Throwable;
 class DatabaseBackupService
 {
     /**
+     * Tables excluded from destructive backup/restore overwrites to protect active sessions and backup metadata.
+     *
+     * @var list<string>
+     */
+    protected const PROTECTED_RESTORE_TABLES = [
+        'system_backups',
+        'sessions',
+    ];
+
+    /**
      * Storage path for database backup files.
      */
     protected string $backupDir;
@@ -404,12 +414,18 @@ class DatabaseBackupService
         fwrite($handle, "-- Generated: {$timestamp}\n\n");
 
         if ($driver === 'pgsql') {
-            fwrite($handle, "SET client_encoding = 'UTF8';\nSET standard_conforming_strings = on;\n\n");
+            fwrite($handle, "SET client_encoding = 'UTF8';\nSET standard_conforming_strings = on;\nSET session_replication_role = 'replica';\n\n");
         }
 
         $tables = $this->getAllTableNames($driver);
 
         foreach ($tables as $table) {
+            if (in_array($table, self::PROTECTED_RESTORE_TABLES, true)) {
+                fwrite($handle, "\n-- Skipped protected runtime table: {$table}\n");
+
+                continue;
+            }
+
             fwrite($handle, "\n-- -----------------------------------------------------\n");
             fwrite($handle, "-- Table: {$table}\n");
             fwrite($handle, "-- -----------------------------------------------------\n");
@@ -428,10 +444,15 @@ class DatabaseBackupService
                     fwrite($handle, sprintf("TRUNCATE TABLE `%s`;\n", $table));
                 }
 
-                DB::table($table)->orderBy(DB::raw('1'))->chunk(200, function ($rows) use ($handle, $table, $driver) {
+                $hasIdColumn = false;
+
+                DB::table($table)->orderBy(DB::raw('1'))->chunk(200, function ($rows) use ($handle, $table, $driver, &$hasIdColumn) {
                     foreach ($rows as $row) {
                         $rowArray = (array) $row;
                         $columns = array_keys($rowArray);
+                        if (! $hasIdColumn && in_array('id', $columns, true)) {
+                            $hasIdColumn = true;
+                        }
                         $escapedColumns = array_map(fn ($col) => $driver === 'pgsql' ? "\"{$col}\"" : "`{$col}`", $columns);
 
                         $values = [];
@@ -449,9 +470,35 @@ class DatabaseBackupService
                         fwrite($handle, $sql);
                     }
                 });
+
+                if ($driver === 'pgsql' && $hasIdColumn) {
+                    $hasSerialId = false;
+                    try {
+                        $seqRow = DB::selectOne('SELECT pg_get_serial_sequence(?, ?) AS seq', [$table, 'id']);
+                        $hasSerialId = ! empty($seqRow?->seq);
+                    } catch (Throwable) {
+                        $hasSerialId = false;
+                    }
+
+                    if ($hasSerialId) {
+                        $escapedTableLiteral = str_replace("'", "''", $table);
+                        fwrite(
+                            $handle,
+                            sprintf(
+                                "SELECT setval(pg_get_serial_sequence('%s', 'id'), COALESCE((SELECT MAX(id) FROM \"%s\"), 1), true);\n",
+                                $escapedTableLiteral,
+                                $table
+                            )
+                        );
+                    }
+                }
             } catch (Throwable $e) {
                 Log::warning("Could not dump table {$table}: ".$e->getMessage());
             }
+        }
+
+        if ($driver === 'pgsql') {
+            fwrite($handle, "\nSET session_replication_role = 'origin';\n");
         }
 
         fclose($handle);
@@ -520,7 +567,33 @@ class DatabaseBackupService
             throw new \RuntimeException("Backup file is unreadable or empty: {$filepath}");
         }
 
-        DB::unprepared($sql);
+        // Exclude protected runtime tables (system_backups, sessions) from destructive restore statements
+        $protectedPattern = implode('|', array_map(static fn (string $t): string => preg_quote($t, '/'), self::PROTECTED_RESTORE_TABLES));
+        $filteredLines = [];
+        foreach (preg_split("/\r\n|\n|\r/", $sql) ?: [] as $line) {
+            if (preg_match('/^\s*(?:TRUNCATE\s+TABLE|DELETE\s+FROM|INSERT\s+INTO)\s+["`]?('.$protectedPattern.')["`]?\b/i', $line)) {
+                continue;
+            }
+            $filteredLines[] = $line;
+        }
+        $safeSql = implode("\n", $filteredLines);
+
+        $isPgsql = DB::getDriverName() === 'pgsql';
+        if ($isPgsql) {
+            DB::unprepared("SET session_replication_role = 'replica';");
+        }
+
+        try {
+            DB::unprepared($safeSql);
+        } finally {
+            if ($isPgsql) {
+                try {
+                    DB::unprepared("SET session_replication_role = 'origin';");
+                } catch (Throwable $e) {
+                    Log::warning('DatabaseBackupService: failed to restore session_replication_role to origin: '.$e->getMessage());
+                }
+            }
+        }
     }
 
     /**

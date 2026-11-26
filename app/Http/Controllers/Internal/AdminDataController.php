@@ -424,31 +424,46 @@ class AdminDataController extends Controller
                 'parameters' => ['required', 'array'],
                 'parameters.*.id' => ['required', 'integer', 'exists:parameter_zonasi,id'],
                 'parameters.*.ambang_kuning_maks' => ['required', 'integer', 'min:1'],
+                'parameters.*.ambang_merah_min' => ['nullable', 'integer', 'gt:parameters.*.ambang_kuning_maks'],
                 'parameters.*.jendela_hari_aktif' => ['nullable', 'integer', 'min:1', 'max:90'],
             ]);
             $items = $request->input('parameters');
         } else {
+            $kuningRuleField = $request->filled('ambang_kuning_maks')
+                ? 'gt:ambang_kuning_maks'
+                : ($request->filled('ambang_kuning') ? 'gt:ambang_kuning' : 'min:6');
+
             $val = $request->validate([
                 'id' => ['nullable', 'integer', 'exists:parameter_zonasi,id'],
                 'penyakit_id' => ['nullable', 'integer', 'exists:penyakit,id'],
                 'ambang_kuning_maks' => ['nullable', 'integer', 'min:1'],
                 'ambang_kuning' => ['nullable', 'integer', 'min:1'],
+                'ambang_merah_min' => ['nullable', 'integer', $kuningRuleField],
                 'jendela_hari_aktif' => ['nullable', 'integer', 'min:1', 'max:90'],
             ]);
             $firstParam = ParameterZonasi::first();
             $paramId = $val['id'] ?? ($val['penyakit_id'] ?? ($firstParam?->id ?? 1));
-            $kuning = $val['ambang_kuning_maks'] ?? ($val['ambang_kuning'] ?? 5);
+            $kuning = (int) ($val['ambang_kuning_maks'] ?? ($val['ambang_kuning'] ?? 5));
+            $merahMin = isset($val['ambang_merah_min']) ? (int) $val['ambang_merah_min'] : ($kuning + 1);
             $items = [
                 [
                     'id' => $paramId,
                     'ambang_kuning_maks' => $kuning,
+                    'ambang_merah_min' => $merahMin,
                     'jendela_hari_aktif' => $val['jendela_hari_aktif'] ?? 30,
                 ],
             ];
         }
 
         foreach ($items as $item) {
-            $updateData = ['ambang_kuning_maks' => $item['ambang_kuning_maks']];
+            $kuningMaks = (int) $item['ambang_kuning_maks'];
+            $merahMin = isset($item['ambang_merah_min']) && $item['ambang_merah_min'] !== null
+                ? (int) $item['ambang_merah_min']
+                : ($kuningMaks + 1);
+            $updateData = [
+                'ambang_kuning_maks' => $kuningMaks,
+                'ambang_merah_min' => $merahMin,
+            ];
             if (! empty($item['jendela_hari_aktif'])) {
                 $updateData['jendela_hari_aktif'] = $item['jendela_hari_aktif'];
             }

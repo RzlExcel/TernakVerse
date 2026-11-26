@@ -173,12 +173,12 @@ final class OverhaulConsolidationVerificationTest extends TestCase
     }
 
     /**
-     * 3. Facilities & Seeder Data: 11 official facilities (6 RPH, 2 Puskeswan, 3 Pasar Hewan)
+     * 3. Facilities & Seeder Data: 10 official facilities (6 RPH, 2 Puskeswan, 2 Pasar Hewan; Pasar Hewan Cilongok excluded per Batch 3 HC-4)
      */
-    public function test_seeded_facilities_contain_11_official_facilities_with_correct_distribution(): void
+    public function test_seeded_facilities_contain_10_official_facilities_with_correct_distribution(): void
     {
         $allFacilities = FasilitasRph::all();
-        $this->assertCount(11, $allFacilities, 'There must be exactly 11 official facilities in the database');
+        $this->assertCount(10, $allFacilities, 'There must be exactly 10 official facilities in the database');
 
         $rphFacilities = FasilitasRph::rph()->get();
         $this->assertCount(6, $rphFacilities, 'There must be exactly 6 RPH facilities');
@@ -187,8 +187,8 @@ final class OverhaulConsolidationVerificationTest extends TestCase
         $this->assertCount(2, $puskeswanFacilities, 'There must be exactly 2 Puskeswan facilities');
 
         $puskeswanNames = $puskeswanFacilities->pluck('nama_rph')->implode(', ');
-        $this->assertStringContainsString('Banyumas', $puskeswanNames, 'Puskeswan Banyumas must exist');
-        $this->assertStringContainsString('Cilongok', $puskeswanNames, 'Puskeswan Cilongok must exist');
+        $this->assertStringContainsString('UPT Puskeswan Banyumas', $puskeswanNames, 'UPT Puskeswan Banyumas must exist');
+        $this->assertStringContainsString('UPT Puskeswan Cilongok', $puskeswanNames, 'UPT Puskeswan Cilongok must exist');
 
         foreach ($puskeswanFacilities as $pkw) {
             $this->assertNotEmpty($pkw->wilayah_binaan, "Puskeswan {$pkw->nama_rph} must have non-empty wilayah_binaan");
@@ -196,25 +196,29 @@ final class OverhaulConsolidationVerificationTest extends TestCase
         }
 
         $pasarHewanFacilities = FasilitasRph::pasarHewan()->get();
-        $this->assertCount(3, $pasarHewanFacilities, 'There must be exactly 3 Pasar Hewan facilities');
+        $this->assertCount(2, $pasarHewanFacilities, 'There must be exactly 2 Pasar Hewan facilities');
 
         $pasarNames = $pasarHewanFacilities->pluck('nama_rph')->implode(', ');
-        $this->assertStringContainsString('Ajibarang', $pasarNames, 'Pasar Hewan Ajibarang must exist');
-        $this->assertStringContainsString('Sokaraja', $pasarNames, 'Pasar Hewan Sokaraja must exist');
-        $this->assertStringContainsString('Cilongok', $pasarNames, 'Pasar Hewan Cilongok must exist');
+        $this->assertStringContainsString('Pasar Hewan Ajibarang', $pasarNames, 'Pasar Hewan Ajibarang must exist');
+        $this->assertStringContainsString('Pasar Hewan Sokaraja', $pasarNames, 'Pasar Hewan Sokaraja must exist');
+        $this->assertStringNotContainsString('Pasar Hewan Cilongok', $pasarNames, 'Pasar Hewan Cilongok must not exist in Pasar Hewan facilities');
+        $this->assertNull(
+            FasilitasRph::where('nama_rph', 'Pasar Hewan Cilongok')->first(),
+            'Pasar Hewan Cilongok must be absent from database'
+        );
 
         foreach ($pasarHewanFacilities as $ph) {
             $this->assertNotEmpty($ph->hari_pasaran, "Pasar Hewan {$ph->nama_rph} must have non-empty hari_pasaran");
         }
 
-        // Validate valid geographic coordinates for all 11 official facilities via Master Data API
+        // Validate valid geographic coordinates for all 10 official facilities via Master Data API
         $superadmin = User::where('role', 'superadmin')->first()
             ?? new User(['id' => 1, 'name' => 'Super Admin', 'email' => 'superadmin@banyumaskab.go.id', 'role' => 'superadmin', 'aktif' => true]);
 
         $masterResponse = $this->actingAs($superadmin)->getJson('/admin/api/master-data');
         $masterResponse->assertOk();
         $apiFacilities = $masterResponse->json('fasilitas');
-        $this->assertCount(11, $apiFacilities, 'Master data API must list exactly 11 facilities');
+        $this->assertCount(10, $apiFacilities, 'Master data API must list exactly 10 facilities');
 
         foreach ($apiFacilities as $fac) {
             $this->assertNotNull($fac['lat'], "Facility {$fac['nama_rph']} must have latitude");
@@ -225,11 +229,22 @@ final class OverhaulConsolidationVerificationTest extends TestCase
             $this->assertLessThan(110.0, (float) $fac['lng'], "Facility {$fac['nama_rph']} longitude must be < 110.0");
         }
 
-        $cilongokPh = collect($apiFacilities)->firstWhere('nama_rph', 'Pasar Hewan Cilongok');
-        $this->assertNotNull($cilongokPh, 'Pasar Hewan Cilongok must be present in official facilities');
-        $this->assertSame('Pasar Hewan', $cilongokPh['tipe_fasilitas']);
-        $this->assertEqualsWithDelta(-7.4089, (float) $cilongokPh['lat'], 0.05);
-        $this->assertEqualsWithDelta(109.1362, (float) $cilongokPh['lng'], 0.05);
+        $apiFacilitiesCollection = collect($apiFacilities);
+
+        $cilongokPh = $apiFacilitiesCollection->firstWhere('nama_rph', 'Pasar Hewan Cilongok');
+        $this->assertNull($cilongokPh, 'Pasar Hewan Cilongok must be absent from Master Data API facilities');
+
+        $ajibarangPh = $apiFacilitiesCollection->firstWhere('nama_rph', 'Pasar Hewan Ajibarang');
+        $this->assertNotNull($ajibarangPh, 'Pasar Hewan Ajibarang must be present in official facilities');
+        $this->assertSame('Pasar Hewan', $ajibarangPh['tipe_fasilitas']);
+        $this->assertEqualsWithDelta(-7.4069, (float) $ajibarangPh['lat'], 0.05);
+        $this->assertEqualsWithDelta(109.0742, (float) $ajibarangPh['lng'], 0.05);
+
+        $sokarajaPh = $apiFacilitiesCollection->firstWhere('nama_rph', 'Pasar Hewan Sokaraja');
+        $this->assertNotNull($sokarajaPh, 'Pasar Hewan Sokaraja must be present in official facilities');
+        $this->assertSame('Pasar Hewan', $sokarajaPh['tipe_fasilitas']);
+        $this->assertEqualsWithDelta(-7.4581, (float) $sokarajaPh['lat'], 0.05);
+        $this->assertEqualsWithDelta(109.2881, (float) $sokarajaPh['lng'], 0.05);
     }
 
     /**

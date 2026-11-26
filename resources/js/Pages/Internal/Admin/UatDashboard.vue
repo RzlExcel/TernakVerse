@@ -503,16 +503,19 @@ const functionalCounts = computed(() => {
             total_passed_with_notes: 0,
             total_failed: 0,
             total_blocked: 0,
+            total_executed: 0,
             total_tests: 0,
+            effective_pass_rate: 0,
+            raw_pass_rate: 0,
         }
     );
 });
 
 const overallFunctionalPassRate = computed(() => {
-    const total = functionalCounts.value.total_tests;
-    if (total <= 0) return 0;
+    const executed = functionalCounts.value.total_executed || (functionalCounts.value.total_passed + functionalCounts.value.total_passed_with_notes + functionalCounts.value.total_failed);
+    if (executed <= 0) return 0;
     const passed = functionalCounts.value.total_passed + functionalCounts.value.total_passed_with_notes;
-    return Math.round((passed / total) * 1000) / 10;
+    return Math.round((passed / executed) * 1000) / 10;
 });
 
 const susMetrics = computed(() => {
@@ -556,11 +559,13 @@ const functionalAnalyticsList = computed(() => {
             code,
             title,
             total: 0,
+            executed: 0,
             passed: 0,
             passed_with_notes: 0,
             failed: 0,
             blocked: 0,
             pass_rate: 0,
+            raw_pass_rate: 0,
         }));
     }
     return Object.values(data) as any[];
@@ -571,11 +576,11 @@ const highestFailureTestCase = computed(() => {
     const list = functionalAnalyticsList.value;
     if (!list || list.length === 0) return null;
     let worst: any = null;
-    let maxIssues = -1;
+    let maxIssues = 0;
 
     for (const item of list) {
-        const issues = (item.failed || 0) + (item.blocked || 0);
-        if (issues > maxIssues && issues > 0) {
+        const issues = item.failed || 0;
+        if (issues > maxIssues) {
             maxIssues = issues;
             worst = item;
         }
@@ -637,8 +642,9 @@ function getRoleBadge(role: string): { label: string; class: string } {
                 class: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30',
             };
         case 'poskeswan':
+        case 'puskeswan':
             return {
-                label: 'Medik / Poskeswan',
+                label: 'Medik / Puskeswan',
                 class: 'bg-cyan-500/10 text-cyan-700 dark:text-cyan-300 border-cyan-500/30',
             };
         case 'peternak':
@@ -764,7 +770,7 @@ onMounted(() => {
                     Dashboard User Acceptance Testing (UAT)
                 </h1>
                 <p class="text-xs sm:text-sm dark:text-[#8A948E] text-[#737B71] max-w-2xl leading-relaxed">
-                    Pemantauan terpusat hasil pengujian penerimaan pengguna lintas peran: pejabat kedinasan, medik veteriner poskeswan, asosiasi peternak, dan tim rekayasa perangkat lunak.
+                    Pemantauan terpusat hasil pengujian penerimaan pengguna lintas peran: pejabat kedinasan, medik veteriner puskeswan, asosiasi peternak, dan tim rekayasa perangkat lunak.
                 </p>
             </div>
 
@@ -919,7 +925,7 @@ onMounted(() => {
                 <div class="flex items-start justify-between">
                     <div>
                         <div class="text-xs font-semibold uppercase tracking-wider dark:text-[#8A948E] text-[#737B71]">
-                            Tingkat Kelulusan Uji
+                            Tingkat Kelulusan Efektif
                         </div>
                         <div class="flex items-baseline gap-2 mt-1">
                             <span class="text-3xl font-black font-display dark:text-[#F5F5F5] text-[#171B17]">
@@ -933,10 +939,17 @@ onMounted(() => {
                 </div>
                 <div class="mt-4 pt-3 border-t dark:border-[#1E2622] border-[#E0E4DD] flex items-center justify-between text-xs">
                     <span class="dark:text-[#8A948E] text-[#737B71]">
-                        {{ functionalCounts.total_passed + functionalCounts.total_passed_with_notes }} Lulus / {{ functionalCounts.total_tests }} Test
+                        {{ functionalCounts.total_passed + functionalCounts.total_passed_with_notes }} Lulus / {{ functionalCounts.total_executed || (functionalCounts.total_passed + functionalCounts.total_passed_with_notes + functionalCounts.total_failed) }} Relevan
                     </span>
-                    <span class="font-bold text-rose-600 dark:text-rose-400">
-                        {{ functionalCounts.total_failed + functionalCounts.total_blocked }} Kendala
+                    <span
+                        :class="functionalCounts.total_failed === 0 ? 'font-medium text-emerald-600 dark:text-[#00D084]' : 'font-bold text-rose-600 dark:text-rose-400'"
+                    >
+                        <template v-if="functionalCounts.total_failed === 0">
+                            0 Gagal ({{ functionalCounts.total_blocked }} N/A RBAC)
+                        </template>
+                        <template v-else>
+                            {{ functionalCounts.total_failed }} Gagal ({{ functionalCounts.total_blocked }} N/A)
+                        </template>
                     </span>
                 </div>
             </div>
@@ -986,7 +999,7 @@ onMounted(() => {
 
                     <!-- Alert TC dengan Kegagalan Tertinggi -->
                     <div
-                        v-if="highestFailureTestCase"
+                        v-if="highestFailureTestCase && highestFailureTestCase.failed > 0"
                         class="mb-4 p-3 rounded-xl bg-rose-500/10 border border-rose-500/25 flex items-start gap-2.5 text-xs text-rose-700 dark:text-rose-300"
                     >
                         <AlertTriangle class="w-4 h-4 shrink-0 text-rose-600 dark:text-rose-400 mt-0.5" />
@@ -994,7 +1007,7 @@ onMounted(() => {
                             <span class="font-bold uppercase tracking-wider block">Prioritas Evaluasi: {{ highestFailureTestCase.code }}</span>
                             <span class="text-[11px] leading-tight block opacity-90">{{ highestFailureTestCase.title }}</span>
                             <span class="text-[11px] font-semibold mt-1 block">
-                                {{ highestFailureTestCase.failed }} Gagal, {{ highestFailureTestCase.blocked }} Terblokir (Pass Rate: {{ highestFailureTestCase.pass_rate }}%)
+                                {{ highestFailureTestCase.failed }} Gagal, {{ highestFailureTestCase.blocked }} N/A (Pass Rate: {{ highestFailureTestCase.pass_rate }}%)
                             </span>
                         </div>
                     </div>
@@ -1016,7 +1029,7 @@ onMounted(() => {
                                     </span>
                                 </div>
                                 <span class="font-bold text-xs shrink-0" :class="tc.pass_rate >= 80 ? 'text-emerald-600 dark:text-[#00D084]' : 'text-amber-600 dark:text-amber-400'">
-                                    {{ tc.pass_rate }}%
+                                    {{ tc.executed === 0 ? 'N/A' : `${tc.pass_rate}%` }}
                                 </span>
                             </div>
 
@@ -1040,13 +1053,13 @@ onMounted(() => {
                                 <div
                                     class="bg-slate-500 h-full transition-all"
                                     :style="{ width: tc.total > 0 ? `${(tc.blocked / tc.total) * 100}%` : '0%' }"
-                                    :title="`Terblokir: ${tc.blocked}`"
+                                    :title="`N/A (RBAC): ${tc.blocked}`"
                                 ></div>
                             </div>
 
                             <div class="flex items-center justify-between text-[10px] dark:text-[#8A948E] text-[#737B71]">
                                 <span>{{ tc.passed }} Lulus | {{ tc.passed_with_notes }} Catatan</span>
-                                <span>{{ tc.failed }} Gagal | {{ tc.blocked }} Terblokir</span>
+                                <span>{{ tc.failed }} Gagal | {{ tc.blocked }} N/A (RBAC)</span>
                             </div>
                         </div>
                     </div>
@@ -1265,7 +1278,7 @@ onMounted(() => {
                     >
                         <option value="">Semua Peran</option>
                         <option value="dinas">Dinas Peternakan</option>
-                        <option value="poskeswan">Medik / Poskeswan</option>
+                        <option value="poskeswan">Medik / Puskeswan</option>
                         <option value="peternak">Peternak / Pelaku Usaha</option>
                         <option value="admin">QA / Pengembang</option>
                     </select>

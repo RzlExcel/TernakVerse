@@ -3,8 +3,8 @@
 
   <div class="min-h-screen bg-slate-50 dark:bg-[#090909] text-slate-900 dark:text-[#F5F5F5] font-ui antialiased selection:bg-emerald-500 selection:text-slate-950 flex flex-col">
     <!-- ENTERPRISE AGRITECH DINAS HEADER BAR -->
-    <header class="h-14 w-full bg-white dark:bg-[#111111] border-b border-[#E0E4DD] dark:border-[#1E1E1E] px-4 sm:px-6 lg:px-8 flex items-center justify-between sticky top-0 z-40">
-      <div class="flex items-center gap-3 min-w-0">
+    <header class="h-14 w-full bg-white dark:bg-[#111111] border-b border-[#E0E4DD] dark:border-[#1E1E1E] px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sticky top-0 z-40">
+      <div class="flex items-center gap-2.5 sm:gap-3 min-w-0">
         <div class="w-9 h-9 rounded-lg bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-600 dark:text-[#00D084] shrink-0 shadow-xs">
           <Activity class="w-4 h-4 stroke-[2]" />
         </div>
@@ -13,7 +13,7 @@
             <span class="font-display font-bold text-base sm:text-lg tracking-tight text-slate-900 dark:text-[#F5F5F5] truncate">
               TERNAK<span class="text-emerald-600 dark:text-[#00D084]">VERSE</span>
             </span>
-            <span class="text-xs font-semibold px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-[#00D084] border border-emerald-500/30 uppercase tracking-wider shrink-0">
+            <span class="hidden sm:inline-flex text-xs font-semibold px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-[#00D084] border border-emerald-500/30 uppercase tracking-wider shrink-0">
               EKSEKUTIF DINAS
             </span>
           </div>
@@ -24,7 +24,7 @@
       </div>
 
       <!-- Navigation Links & User Profile -->
-      <div class="flex items-center gap-2 sm:gap-3">
+      <div class="flex items-center gap-2 sm:gap-3 shrink-0">
         <nav class="hidden md:flex items-center gap-1.5 bg-slate-100 dark:bg-[#181818] p-1 rounded-lg border border-[#E0E4DD] dark:border-[#1E1E1E] text-xs">
           <Link href="/internal/dinas" class="px-3 py-1 rounded-md font-semibold text-slate-700 dark:text-[#B8C0BC] hover:text-emerald-600 dark:hover:text-[#F5F5F5] hover:bg-white dark:hover:bg-[#111111] transition-colors flex items-center gap-1.5">
             <Map class="w-3.5 h-3.5 text-emerald-600 dark:text-[#00D084]" />
@@ -41,13 +41,13 @@
           </Link>
         </nav>
 
-        <div class="flex items-center gap-2.5 pl-2 border-l border-[#E0E4DD] dark:border-[#1E1E1E]">
+        <div class="flex items-center gap-2 sm:gap-2.5 md:pl-2 md:border-l border-[#E0E4DD] dark:border-[#1E1E1E]">
           <ThemeToggle size="sm" compact />
           <span
-            class="text-xs font-semibold px-2.5 py-0.5 rounded-md uppercase tracking-wider border"
+            class="hidden sm:inline-flex text-xs font-semibold px-2.5 py-0.5 rounded-md uppercase tracking-wider border"
             :class="isAdmin ? 'bg-emerald-500/15 text-emerald-700 dark:text-[#00D084] border-emerald-500/30' : 'bg-teal-500/15 text-teal-700 dark:text-teal-300 border-teal-500/30'"
           >
-            {{ isAdmin ? 'SUPER ADMIN' : (auth?.user?.role?.toUpperCase() || 'STAKEHOLDER') }}
+            {{ roleBadgeLabel }}
           </span>
           <div class="hidden sm:flex flex-col text-right leading-tight">
             <span class="text-xs font-semibold text-slate-800 dark:text-[#F5F5F5]">{{ currentUserName }}</span>
@@ -56,6 +56,29 @@
         </div>
       </div>
     </header>
+
+    <!-- MOBILE NAVIGATION SUB-BAR -->
+    <nav
+      aria-label="Navigasi Cepat Dinas"
+      class="md:hidden border-b border-[#E0E4DD] dark:border-[#1E1E1E] bg-slate-50 dark:bg-[#0E1210] px-3 py-2 flex items-center gap-2 overflow-x-auto"
+    >
+      <Link
+        href="/internal/dinas"
+        class="min-h-[44px] px-3 rounded-lg shrink-0 font-semibold text-xs text-slate-700 dark:text-[#B8C0BC] bg-white dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] hover:text-emerald-600 dark:hover:text-[#F5F5F5] transition-colors inline-flex items-center gap-1.5"
+      >
+        <Map class="w-3.5 h-3.5 text-emerald-600 dark:text-[#00D084] shrink-0" />
+        <span>Peta Interaktif</span>
+      </Link>
+      <Link
+        v-if="isAdmin"
+        href="/internal/admin"
+        class="min-h-[44px] px-3 rounded-lg shrink-0 font-semibold text-xs text-emerald-700 dark:text-[#00D084] bg-emerald-500/10 border border-emerald-500/30 hover:bg-emerald-500/20 transition-colors inline-flex items-center gap-1.5"
+        title="Kembali ke Dashboard Super Admin"
+      >
+        <Database class="w-3.5 h-3.5 text-emerald-600 dark:text-[#00D084] shrink-0" />
+        <span>Panel Admin</span>
+      </Link>
+    </nav>
 
     <!-- EMERGENCY BROADCAST BANNER -->
     <EmergencyBanner class="mx-4 mt-3 sm:mx-6 lg:mx-8 shrink-0" />
@@ -99,7 +122,7 @@
             </div>
 
             <!-- Triwulan Selector -->
-            <div class="flex items-center gap-1 bg-slate-100 dark:bg-[#181818] p-1 rounded-lg border border-[#E0E4DD] dark:border-[#1E1E1E] text-xs">
+            <div class="flex flex-wrap items-center gap-1 w-full sm:w-auto bg-slate-100 dark:bg-[#181818] p-1 rounded-lg border border-[#E0E4DD] dark:border-[#1E1E1E] text-xs">
               <span class="px-2 text-slate-500 dark:text-[#B3B3B3] font-medium">Triwulan:</span>
               <button
                 v-for="tw in [null, 1, 2, 3, 4]"
@@ -429,7 +452,7 @@
                       </span>
                       <span class="font-mono tabular-nums font-bold text-slate-900 dark:text-[#F5F5F5]">Total: {{ sumArray(serie.data).toLocaleString('id-ID') }} kasus</span>
                     </div>
-                    <div class="grid grid-cols-4 gap-2 pt-1">
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
                       <div v-for="(cat, idx) in chartData?.tren_penyakit?.categories || []" :key="cat" class="p-2 rounded bg-white dark:bg-[#111111] border border-[#E0E4DD] dark:border-[#1E1E1E] text-center">
                         <div class="text-[10px] text-slate-500 dark:text-[#B3B3B3]">{{ cat }}</div>
                         <div class="text-xs font-mono tabular-nums font-bold text-slate-900 dark:text-[#F5F5F5] mt-0.5">{{ (serie.data?.[idx] ?? 0).toLocaleString('id-ID') }}</div>
@@ -667,12 +690,15 @@ interface GeoChoroplethItem {
 interface AuthPayload {
   user: {
     id: number
-    nama: string
+    name?: string
+    nama?: string
     email: string
     role: string
-    roles: string[]
-    is_admin: boolean
-    is_stakeholder: boolean
+    roles?: string[]
+    is_superadmin?: boolean
+    is_admin?: boolean
+    is_staff?: boolean
+    is_stakeholder?: boolean
   } | null
 }
 
@@ -700,23 +726,28 @@ const props = defineProps<{
 }>()
 
 const isAdmin = computed(() => {
-  return props.auth?.user?.role === 'admin'
-    || props.auth?.user?.is_admin
-    || (typeof window !== 'undefined' ? localStorage.getItem('ternakverse_role') === 'admin' : false)
+  const role = (props.auth?.user?.role || '').toLowerCase()
+  return role === 'superadmin'
+    || role === 'admin'
+    || role === 'admin_dinas'
+    || Boolean(props.auth?.user?.is_superadmin)
+    || Boolean(props.auth?.user?.is_admin)
+})
+
+const roleBadgeLabel = computed(() => {
+  const role = (props.auth?.user?.role || '').toLowerCase()
+  if (role === 'superadmin' || props.auth?.user?.is_superadmin) return 'SUPER ADMIN'
+  if (role === 'admin' || role === 'admin_dinas' || props.auth?.user?.is_admin) return 'ADMIN DINAS'
+  if (role === 'staff' || role === 'stakeholder' || props.auth?.user?.is_staff || props.auth?.user?.is_stakeholder) return 'STAFF DINAS'
+  return props.auth?.user?.role?.toUpperCase() || 'PENGGUNA'
 })
 
 const currentUserName = computed(() => {
-  if (isAdmin.value) {
-    return props.auth?.user?.nama || (typeof window !== 'undefined' ? localStorage.getItem('ternakverse_name') : null) || 'Satrio Wibowo'
-  }
-  return props.auth?.user?.nama || (typeof window !== 'undefined' ? localStorage.getItem('ternakverse_name') : null) || 'drh. Sulistyo'
+  return props.auth?.user?.nama || props.auth?.user?.name || 'Petugas Dinas'
 })
 
 const currentUserEmail = computed(() => {
-  if (isAdmin.value) {
-    return props.auth?.user?.email || 'admin.diskanak@banyumaskab.go.id'
-  }
-  return props.auth?.user?.email || 'drh.sulistyo@banyumaskab.go.id'
+  return props.auth?.user?.email || '-'
 })
 
 // Developer JSON Contract Inspector — closed by default for Executive UI

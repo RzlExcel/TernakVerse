@@ -5,28 +5,107 @@ declare(strict_types=1);
 namespace App\Services;
 
 use Illuminate\Support\Facades\DB;
+use Throwable;
 
 class CarryingCapacityService
 {
+    public const DEFAULT_ST_SAPI = 1.0;
+
+    public const DEFAULT_ST_KAMBING = 0.14;
+
+    public const DEFAULT_ST_UNGGAS = 0.01;
+
+    public const DEFAULT_HMT_MULTIPLIER = 6.0;
+
+    public function __construct(
+        protected ?SystemGovernanceService $governanceService = null
+    ) {}
+
     /**
-     * Konversi populasi ternak ke Satuan Ternak (ST) sesuai standar Kementan & BPS.
-     * - Sapi Potong / Sapi Perah = 1.0 ST
-     * - Kambing / Domba / Kambing Perah = 0.14 ST
-     * - Unggas (Ayam Potong / Ayam Petelur / Kampung / Itik) = 0.01 ST
+     * Resolve SystemGovernanceService safely for dynamic policy lookups.
+     */
+    protected function resolveGovernanceService(): ?SystemGovernanceService
+    {
+        if ($this->governanceService !== null) {
+            return $this->governanceService;
+        }
+
+        try {
+            if (function_exists('app') && app()->bound(SystemGovernanceService::class)) {
+                return app(SystemGovernanceService::class);
+            }
+
+            if (function_exists('app')) {
+                return app()->make(SystemGovernanceService::class);
+            }
+        } catch (Throwable) {
+            return null;
+        }
+
+        return null;
+    }
+
+    /**
+     * Read positive float setting across canonical & alias keys with safe constant fallback.
+     *
+     * @param  list<string>  $keys
+     */
+    protected function readPolicyFloat(array $keys, float $fallback): float
+    {
+        $service = $this->resolveGovernanceService();
+        if (! $service) {
+            return $fallback;
+        }
+
+        try {
+            foreach ($keys as $key) {
+                $value = $service->get($key, null);
+                if (is_numeric($value) && (float) $value > 0.0) {
+                    return (float) $value;
+                }
+            }
+        } catch (Throwable) {
+            return $fallback;
+        }
+
+        return $fallback;
+    }
+
+    /**
+     * Ambil pengali kapasitas tampung Hijauan Makanan Ternak (ST/Ha) dari kebijakan sistem.
+     */
+    public function getHmtMultiplier(): float
+    {
+        return $this->readPolicyFloat(
+            ['policy.hmt_multiplier', 'policy.hmt_ton_per_ha'],
+            self::DEFAULT_HMT_MULTIPLIER
+        );
+    }
+
+    /**
+     * Konversi populasi ternak ke Satuan Ternak (ST) sesuai kebijakan dinamis Super Admin & standar Kementan/BPS.
+     * - Sapi Potong / Sapi Perah / Kerbau = default 1.0 ST
+     * - Kambing / Domba / Kambing Perah = default 0.14 ST
+     * - Unggas (Ayam Potong / Ayam Petelur / Kampung / Itik) = default 0.01 ST
      */
     public function getConversionFactor(string $kode): float
     {
         $kodeUpper = strtoupper(trim($kode));
 
         return match ($kodeUpper) {
-            'SAPI_POTONG', 'SAPI_PERAH' => 1.0,
-            'KAMBING', 'DOMBA', 'KAMBING_PERAH' => 0.14,
-            'AYAM_POTONG', 'AYAM_TELUR', 'AYAM_KAMPUNG', 'ITIK' => 0.01,
+            'SAPI_POTONG' => $this->readPolicyFloat(['policy.st_sapi_potong', 'policy.conversion_st_sapi'], self::DEFAULT_ST_SAPI),
+            'SAPI_PERAH' => $this->readPolicyFloat(['policy.st_sapi_perah', 'policy.conversion_st_sapi'], self::DEFAULT_ST_SAPI),
+            'KERBAU' => $this->readPolicyFloat(['policy.st_kerbau', 'policy.conversion_st_sapi'], self::DEFAULT_ST_SAPI),
+            'KAMBING', 'KAMBING_PERAH' => $this->readPolicyFloat(['policy.st_kambing', 'policy.conversion_st_kambing'], self::DEFAULT_ST_KAMBING),
+            'DOMBA' => $this->readPolicyFloat(['policy.st_domba', 'policy.conversion_st_kambing'], self::DEFAULT_ST_KAMBING),
+            'AYAM_POTONG', 'AYAM_TELUR', 'AYAM_KAMPUNG', 'ITIK' => $this->readPolicyFloat(['policy.st_unggas', 'policy.conversion_st_unggas'], self::DEFAULT_ST_UNGGAS),
             default => match (true) {
-                str_contains($kodeUpper, 'SAPI') || str_contains($kodeUpper, 'KERBAU') || str_contains($kodeUpper, 'KUDA') => 1.0,
-                str_contains($kodeUpper, 'KAMBING') || str_contains($kodeUpper, 'DOMBA') => 0.14,
-                str_contains($kodeUpper, 'AYAM') || str_contains($kodeUpper, 'UNGGAS') || str_contains($kodeUpper, 'ITIK') => 0.01,
-                default => 0.14,
+                str_contains($kodeUpper, 'KERBAU') => $this->readPolicyFloat(['policy.st_kerbau', 'policy.conversion_st_sapi'], self::DEFAULT_ST_SAPI),
+                str_contains($kodeUpper, 'SAPI') || str_contains($kodeUpper, 'KUDA') => $this->readPolicyFloat(['policy.conversion_st_sapi', 'policy.st_sapi_potong'], self::DEFAULT_ST_SAPI),
+                str_contains($kodeUpper, 'DOMBA') => $this->readPolicyFloat(['policy.st_domba', 'policy.conversion_st_kambing'], self::DEFAULT_ST_KAMBING),
+                str_contains($kodeUpper, 'KAMBING') => $this->readPolicyFloat(['policy.st_kambing', 'policy.conversion_st_kambing'], self::DEFAULT_ST_KAMBING),
+                str_contains($kodeUpper, 'AYAM') || str_contains($kodeUpper, 'UNGGAS') || str_contains($kodeUpper, 'ITIK') => $this->readPolicyFloat(['policy.st_unggas', 'policy.conversion_st_unggas'], self::DEFAULT_ST_UNGGAS),
+                default => $this->readPolicyFloat(['policy.conversion_st_kambing', 'policy.st_kambing'], self::DEFAULT_ST_KAMBING),
             },
         };
     }
@@ -69,8 +148,9 @@ class CarryingCapacityService
         }
         $totalSt = round($totalSt, 2);
 
-        // Kapasitas Tampung Hijauan = Luas HMT * 6.0 ST/ha (standard Kementan 1 Ha rumput gajah menopang 6 ST)
-        $kapasitasTampungSt = round($luasHmtHa * 6.0, 2);
+        // Kapasitas Tampung Hijauan = Luas HMT * hmt_multiplier (default 6.0 ST/ha standar Kementan)
+        $hmtMultiplier = $this->getHmtMultiplier();
+        $kapasitasTampungSt = round($luasHmtHa * $hmtMultiplier, 2);
 
         // Indeks Daya Dukung = Kapasitas Tampung / (Total ST > 0 ? Total ST : 1)
         $denominator = $totalSt > 0.0 ? $totalSt : 1.0;
@@ -107,12 +187,16 @@ class CarryingCapacityService
     {
         $kecamatans = DB::table('kecamatan')->orderBy('id')->get();
 
+        $hmtMultiplier = $this->getHmtMultiplier();
+
         if ($kecamatans->isEmpty()) {
+            $fallbackKapasitas = round(2700.0 * $hmtMultiplier, 2);
+
             return [
                 'total_st' => 0.0,
                 'luas_hmt_ha' => 2700.0,
-                'kapasitas_tampung_st' => 16200.0,
-                'indeks' => 16200.0,
+                'kapasitas_tampung_st' => $fallbackKapasitas,
+                'indeks' => $fallbackKapasitas,
                 'status' => 'SURPLUS',
                 'status_label' => 'Surplus Pakan Hijauan',
                 'by_kecamatan' => [],
@@ -149,7 +233,7 @@ class CarryingCapacityService
             }
             $kecSt = round($kecSt, 2);
 
-            $kecKapasitas = round($kecHmt * 6.0, 2);
+            $kecKapasitas = round($kecHmt * $hmtMultiplier, 2);
             $kecIndeks = round($kecKapasitas / ($kecSt > 0.0 ? $kecSt : 1.0), 2);
             [$kecStatus, $kecStatusLabel] = $this->resolveStatus($kecIndeks);
 

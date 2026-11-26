@@ -1,6 +1,6 @@
 # Project facts: TernakVerse
 
-Facts about this repository, checked 2026-11-16.
+Facts about this repository, checked 2026-11-25.
 
 ## Stack
 - Laravel 12 (laravel/framework ^12.0), PHP 8.2+
@@ -16,7 +16,7 @@ Facts about this repository, checked 2026-11-16.
 - `resources/js/components/ternakverse/` - WebGIS components, ChatbotDrawer, VetaLogo
 - `resources/css/app.css` - Stylesheet with Forest Intelligence GIS tokens & dark mode
 - `config/chatbot.php` - Multi-engine LLM provider, embedding, and vector search
-- `routes/` - `web.php` (views, UAT, admin), `api.php` (chatbot), `auth.php`
+- `routes/` - `web.php` (views, UAT, admin), `public.php` (WebGIS public, Puskeswan CS), `internal.php` (internal API & RBAC), `api.php` (chatbot), `auth.php`, `settings.php`
 - `tests/` - Feature tests (`UiUxTransformationVerificationTest.php`, `Chatbot/`)
 - `storage/`, `vendor/`, `node_modules/`, `.agents/` - Runtime, dependencies, kit
 
@@ -31,14 +31,14 @@ Facts about this repository, checked 2026-11-16.
 - Everything: `node .agents/scripts/verify.mjs`
 
 ## Conventions & Gotchas
-- Dark GIS Command Center: viewport uses `h-[calc(100vh-56px)]` on canvas with root `overflow-hidden` to avoid double scrollbars
+- Dark GIS Command Center: portal shells use `h-screen overflow-hidden` upgraded via scoped `@supports (height: 100dvh)` (`height: 100dvh`) with `flex-1 min-h-0` on main/map containers (replacing legacy `h-[calc(100vh-56px)]`) to avoid mobile browser bar clipping and double scrollbars
 - GeoJSON layers: semi-transparent choropleth (0.45-0.55 opacity, #00B98B outline, weight 3.5) preserves terrain
 - Additive design tokens: variables in `tailwind.config.js` and `app.css` coexist with legacy tokens
 - Inertia assertions: pass `false` as second argument (`$page->component('Public/Portal', false)`)
-- Session persistence: dual session fallback in `HandleInertiaRequests` with `localStorage` keeps Super Admin
+- Session persistence: `HandleInertiaRequests` resolves `Auth` + `authenticated_user_id` session fallback; server Inertia `auth.user` props are single source of truth (legacy `localStorage` identity keys cleared)
 - Database seeding: guard pgsql DDL with `DB::getDriverName() === 'pgsql'` for SQLite test compatibility
 - Vite on Windows: bind `server.host` to '127.0.0.1' in `vite.config.ts` to avoid IPv6 loopback timeouts
-- Multi-role RBAC: supported roles include superadmin, admin_dinas, admin, and stakeholder; auth checks must allow all permitted roles
+- Multi-role RBAC: 4 canonical levels (`superadmin`, `admin`, `staff` read-only+export, `publik` guest) seeded via 4 accounts in `UserRoleSeeder`; `EnsureUserRole` handles role hierarchy (+ legacy `admin_dinas`/`stakeholder` aliases) and `EnsurePermission` enforces permission slugs
 - Analytics performance: Dinas aggregations cached 300s via `Cache::remember`; filter updates use Inertia partial reloads (`only: [...]`)
 - Survey sync: `POST /admin/api/survey-quarterly` upserts populasi_ternak and kasus_penyakit; non-negative counts (`$count >= 0`) allow zero resets
 - Governance: /admin/api/governance endpoints require superadmin and CheckIpAccessAndMaintenance; maintenance bypasses Super Admin & auth routes
@@ -47,3 +47,4 @@ Facts about this repository, checked 2026-11-16.
 - Chatbot domain adaptation: regex word boundaries `\b` isolate root keywords from host words; optional tool parameters omit 'required' in schemas for county queries
 - Inertia CSRF sync: share token via `Inertia::always(fn () => csrf_token())` in `HandleInertiaRequests` and sync to meta in `router.on('navigate')` to prevent 419 errors after login
 - UAT spreadsheet import: `POST /admin/api/uat/import` and CLI `uat:import-google-form` ingest CSV/XLSX/XLS using Bangor et al. (2008) SUS scoring and flexible column matching (L-0038)
+- Puskeswan & CS module: `Puskeswan` (renamed from `Poskeswan`) and `PuskeswanCsContact` (`/admin/api/puskeswan-cs` Super Admin CRUD, `/puskeswan-cs` public endpoint) provide live facility CS contacts for VETA chatbot

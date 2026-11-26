@@ -317,7 +317,7 @@ export function useAdminGovernance() {
             username: '',
             password: '',
             encryption: 'tls',
-            from_address: 'diskanak@banyumaskab.go.id',
+            from_address: 'dinpertan@banyumaskab.go.id',
         },
         geoportal: {
             endpoint_url: 'https://geoportal.banyumaskab.go.id/geoserver/wfs',
@@ -856,6 +856,24 @@ export function useAdminGovernance() {
         }
     }
 
+    async function fetchSecurityPolicies(): Promise<void> {
+        setActionLoading('fetch_security_policies', true);
+        try {
+            const res = await apiRequest<{
+                status: string;
+                data?: Partial<SecurityPolicies>;
+            }>('/admin/api/governance/security-policies');
+            if (res.data && typeof res.data === 'object') {
+                securityPolicies.value = {
+                    ...securityPolicies.value,
+                    ...res.data,
+                };
+            }
+        } finally {
+            setActionLoading('fetch_security_policies', false);
+        }
+    }
+
     async function updateSecurityPolicies(policies: Partial<SecurityPolicies>): Promise<string> {
         setActionLoading('update_security_policies', true);
         try {
@@ -1062,6 +1080,7 @@ export function useAdminGovernance() {
                 fetchQueueStatus(),
                 fetchSessions(),
                 fetchIpRules(),
+                fetchSecurityPolicies(),
                 fetchAuditLogs(),
                 fetchSystemLogs({ limit: 100 }),
                 fetchSystemHealth(),
@@ -1120,6 +1139,7 @@ export function useAdminGovernance() {
         fetchIpRules,
         createIpRule,
         deleteIpRule,
+        fetchSecurityPolicies,
         updateSecurityPolicies,
 
         // Observabilitas & Audit

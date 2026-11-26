@@ -52,12 +52,19 @@ const props = withDefaults(
         layerStates?: Record<string, boolean>;
         mapEngine?: 'real' | 'vector';
         facilities?: FacilityItem[];
+        kecamatanList?: KecamatanData[];
     }>(),
     {
         layerStates: () => ({}),
         mapEngine: 'real',
     }
 );
+
+const activeKecamatanList = computed<KecamatanData[]>(() =>
+    props.kecamatanList && props.kecamatanList.length > 0 ? props.kecamatanList : KECAMATAN_LIST
+);
+
+const liveFacilities = ref<FacilityItem[]>([]);
 
 const emit = defineEmits<{
     (e: 'selectKecamatan', id: string): void;
@@ -171,7 +178,7 @@ const searchResults = computed(() => {
     if (!searchQuery.value.trim()) return [];
     const q = searchQuery.value.toLowerCase().trim();
 
-    const kecResults = KECAMATAN_LIST.filter(
+    const kecResults = activeKecamatanList.value.filter(
         (k) => k.nama.toLowerCase().includes(q) || k.kode_kec.includes(q)
     ).map((k) => ({
         id: k.id,
@@ -236,7 +243,7 @@ const basemapConfigs: Record<
 // Map lookup data atribut berdasarkan nama kecamatan
 const kecDataLookup = computed(() => {
     const mapObj = new Map<string, KecamatanData>();
-    KECAMATAN_LIST.forEach((k) => {
+    activeKecamatanList.value.forEach((k) => {
         mapObj.set(k.nama.toLowerCase(), k);
     });
     return mapObj;
@@ -244,7 +251,7 @@ const kecDataLookup = computed(() => {
 
 // Kecamatan Peringkat 1 untuk Stiker Sorotan
 const topRankKecamatan = computed(() => {
-    const sorted = [...KECAMATAN_LIST].sort(
+    const sorted = [...activeKecamatanList.value].sort(
         (a, b) => getKecamatanMetricValue(b, props.selectedMetric.id) - getKecamatanMetricValue(a, props.selectedMetric.id)
     );
     return sorted[0];
@@ -521,15 +528,29 @@ function renderOfficialGeoJson() {
 
             const metricVal = getKecamatanMetricValue(kec, props.selectedMetric.id);
             const desaCount = getDesaByKecamatan(kec.id).length;
+            const kasusTahun = kec.kasus_tahun ?? kec.tahun ?? 2026;
+            const zonaLabel = kec.zona === 'bahaya' ? 'Bahaya' : kec.zona === 'waspada' ? 'Waspada' : 'Aman';
+            const zonaClass =
+                kec.zona === 'bahaya'
+                    ? 'tv-tooltip-status--bahaya'
+                    : kec.zona === 'waspada'
+                      ? 'tv-tooltip-status--waspada'
+                      : 'tv-tooltip-status--aman';
+            const isDiseaseMetric = props.selectedMetric.kategori === 'Penyakit';
+
             const valText =
                 props.currentRole === 'publik'
-                    ? `<div style="font-size:11px;color:#39D6C0;font-weight:600;font-variant-numeric:tabular-nums;">${desaCount} Desa / Kelurahan</div>`
-                    : `<div style="font-size:11px;color:#39D6C0;font-weight:700;font-variant-numeric:tabular-nums;">${formatAngka(Number(metricVal))} ${props.selectedMetric.satuan} <span style="font-size:10px;color:#A6B7C8;">(${desaCount} Desa)</span></div>`;
+                    ? isDiseaseMetric
+                        ? `<div class="tv-tooltip-status ${zonaClass}">● Status Zona Penyakit (Tahun ${kasusTahun}): ${zonaLabel}</div><div class="tv-tooltip-sub">${desaCount} Desa / Kelurahan</div>`
+                        : `<div class="tv-tooltip-accent">${desaCount} Desa / Kelurahan</div><div class="tv-tooltip-year ${zonaClass}">Status Zona Penyakit (Tahun ${kasusTahun}): ${zonaLabel}</div>`
+                    : isDiseaseMetric
+                      ? `<div class="tv-tooltip-accent">${formatAngka(Number(metricVal))} ${escapeHtml(props.selectedMetric.satuan)} <span class="tv-tooltip-sub">(${desaCount} Desa)</span></div><div class="tv-tooltip-status ${zonaClass}">● Status Zona Penyakit (Tahun ${kasusTahun}): ${zonaLabel}</div>`
+                      : `<div class="tv-tooltip-accent">${formatAngka(Number(metricVal))} ${escapeHtml(props.selectedMetric.satuan)} <span class="tv-tooltip-sub">(${desaCount} Desa)</span></div>`;
 
             layer.bindTooltip(
                 `
-                <div style="font-family:'Inter',sans-serif;font-size:12px;font-weight:800;color:#E8F0F6;text-align:center;">
-                    ${escapeHtml(kec.nama)}
+                <div class="tv-tooltip-box">
+                    <div class="tv-tooltip-title">${escapeHtml(kec.nama)}</div>
                     ${valText}
                 </div>
             `,
@@ -675,22 +696,28 @@ async function renderDesaGeoJson() {
             if (!d) return;
 
             const status = getDesaStatus(d);
+            const parentKec = kecDataLookup.value.get(d.kecamatan_nama.toLowerCase());
+            const kasusTahun = parentKec?.kasus_tahun ?? parentKec?.tahun ?? 2026;
+            const statusClass =
+                status === 'bahaya'
+                    ? 'tv-tooltip-status--bahaya'
+                    : status === 'waspada'
+                      ? 'tv-tooltip-status--waspada'
+                      : 'tv-tooltip-status--aman';
             const metricVal = getDesaMetricValue(d, props.selectedMetric.id);
             const valFormatted = formatAngka(Number(metricVal));
             const desaDetailText =
                 props.currentRole === 'publik'
                     ? `Wilayah ${escapeHtml(d.jenis)} · Kec. ${escapeHtml(d.kecamatan_nama)}`
-                    : `${valFormatted} ${props.selectedMetric.satuan}`;
+                    : `${valFormatted} ${escapeHtml(props.selectedMetric.satuan)}`;
 
             layer.bindTooltip(
                 `
-                <div style="font-family:'Inter',sans-serif;font-size:11px;font-weight:800;color:#F5F5F5;text-align:center;padding:2px 4px;">
-                    <div style="color:#F5F5F5;">${escapeHtml(d.jenis)} ${escapeHtml(d.nama)}</div>
-                    <div style="font-size:10px;font-weight:600;color:#B3B3B3;font-variant-numeric:tabular-nums;">Kec. ${escapeHtml(d.kecamatan_nama)} (${escapeHtml(d.kode_kd)})</div>
-                    <div style="font-size:10px;font-weight:700;margin-top:2px;color:${status === 'bahaya' ? '#DC625F' : status === 'waspada' ? '#E8B84C' : '#20B88A'};">● Status Desa: ${status.toUpperCase()} (${d.pmk || 0} PMK, ${d.lsd || 0} LSD)</div>
-                    <div style="font-size:11px;font-weight:800;color:#39D6C0;margin-top:2px;font-variant-numeric:tabular-nums;">
-                        ${desaDetailText}
-                    </div>
+                <div class="tv-desa-tooltip-box">
+                    <div class="tv-desa-title">${escapeHtml(d.jenis)} ${escapeHtml(d.nama)}</div>
+                    <div class="tv-desa-sub">Kec. ${escapeHtml(d.kecamatan_nama)} (${escapeHtml(d.kode_kd)})</div>
+                    <div class="tv-desa-status ${statusClass}">● Status Zona Penyakit (Tahun ${kasusTahun}): ${status.toUpperCase()} (${d.pmk || 0} PMK, ${d.lsd || 0} LSD)</div>
+                    <div class="tv-desa-metric">${desaDetailText}</div>
                 </div>
             `,
                 {
@@ -860,10 +887,10 @@ function syncHeatmapLayer() {
 
         // 1. Data point per kecamatan
         const maxKecVal = Math.max(
-            ...KECAMATAN_LIST.map((k) => getKecamatanMetricValue(k, props.selectedMetric.id)),
+            ...activeKecamatanList.value.map((k) => getKecamatanMetricValue(k, props.selectedMetric.id)),
             1
         );
-        KECAMATAN_LIST.forEach((kec) => {
+        activeKecamatanList.value.forEach((kec) => {
             const val = getKecamatanMetricValue(kec, props.selectedMetric.id);
             if (val > 0) {
                 const ratio = val / maxKecVal;
@@ -975,15 +1002,16 @@ const BANYUMAS_FACILITIES: FacilityItem[] = [
         jenis_hewan_potong: 'Sapi, Kerbau, Kambing',
         nomor_kontak: '(0281) 632111',
     },
-    // 3 Pasar Hewan Resmi
+    // 2 Pasar Hewan Resmi
     {
         id: 'PH-01',
         nama: 'Pasar Hewan Ajibarang',
         tipe_fasilitas: 'Pasar Hewan',
-        alamat: 'Ajibarang Kulon, Kecamatan Ajibarang, Kabupaten Banyumas',
+        alamat: 'Jl. Pasar Wage, Ajibarang Kulon / Wetan, Kec. Ajibarang, Kab. Banyumas',
+        alamat_lengkap: 'Jl. Pasar Wage, Ajibarang Kulon / Wetan, Kec. Ajibarang, Kab. Banyumas',
         status_operasional: 'Aktif',
-        lat: -7.4112,
-        lng: 109.0768,
+        lat: -7.40690,
+        lng: 109.07420,
         kecamatan: 'Ajibarang',
         hari_pasaran: 'Pon, Wage',
         kapasitas: 1500,
@@ -993,37 +1021,26 @@ const BANYUMAS_FACILITIES: FacilityItem[] = [
         id: 'PH-02',
         nama: 'Pasar Hewan Sokaraja',
         tipe_fasilitas: 'Pasar Hewan',
-        alamat: 'Sokaraja Kidul, Kecamatan Sokaraja, Kabupaten Banyumas',
+        alamat: 'Sokaraja Kidul / Tengah, Kec. Sokaraja, Kab. Banyumas',
+        alamat_lengkap: 'Sokaraja Kidul / Tengah, Kec. Sokaraja, Kab. Banyumas',
         status_operasional: 'Aktif',
-        lat: -7.4589,
-        lng: 109.2612,
+        lat: -7.45810,
+        lng: 109.28810,
         kecamatan: 'Sokaraja',
         hari_pasaran: 'Pon, Kliwon',
         kapasitas: 1000,
         kapasitas_tampung_ekor: 1000,
-    },
-    {
-        id: 'PH-03',
-        nama: 'Pasar Hewan Cilongok / Manisan',
-        tipe_fasilitas: 'Pasar Hewan',
-        alamat: 'Pernasidi Cilongok, Kecamatan Cilongok, Kabupaten Banyumas',
-        status_operasional: 'Aktif',
-        lat: -7.4089,
-        lng: 109.1362,
-        kecamatan: 'Cilongok',
-        hari_pasaran: 'Legi / Manis',
-        kapasitas: 800,
-        kapasitas_tampung_ekor: 800,
     },
     // 2 UPT Puskeswan Resmi
     {
         id: 'PKW-01',
         nama: 'UPT Puskeswan Banyumas',
         tipe_fasilitas: 'Puskeswan',
-        alamat: 'Kejawar, Kecamatan Banyumas, Kabupaten Banyumas',
+        alamat: 'Jl. Pemotongan No. 3, Desa Kedunguter, Kec. Banyumas, Kab. Banyumas',
+        alamat_lengkap: 'Jl. Pemotongan No. 3, Desa Kedunguter, Kec. Banyumas, Kab. Banyumas',
         status_operasional: 'Aktif',
-        lat: -7.5142,
-        lng: 109.2985,
+        lat: -7.51860,
+        lng: 109.29830,
         kecamatan: 'Banyumas',
         wilayah_binaan: 'Banyumas, Somagede, Kalibagor, Patikraja, Tambak, Sumpiuh, Kemranjen',
         penanggung_jawab: 'drh. Heni Puspitasari',
@@ -1033,16 +1050,82 @@ const BANYUMAS_FACILITIES: FacilityItem[] = [
         id: 'PKW-02',
         nama: 'UPT Puskeswan Cilongok',
         tipe_fasilitas: 'Puskeswan',
-        alamat: 'Pernasidi, Kecamatan Cilongok, Kabupaten Banyumas',
+        alamat: 'Jl. Nasional 9 (Jl. Raya Cilongok–Ajibarang), Desa Cikidang, Kec. Cilongok, Kab. Banyumas',
+        alamat_lengkap: 'Jl. Nasional 9 (Jl. Raya Cilongok–Ajibarang), Desa Cikidang, Kec. Cilongok, Kab. Banyumas',
         status_operasional: 'Aktif',
-        lat: -7.4110,
-        lng: 109.1330,
+        lat: -7.40444,
+        lng: 109.12119,
         kecamatan: 'Cilongok',
         wilayah_binaan: 'Cilongok, Ajibarang, Gumelar, Pekuncen, Wangon, Lumbir, Jatilawang',
         penanggung_jawab: 'drh. Agus Santoso',
         nomor_kontak: '(0281) 655432',
     },
 ];
+
+async function loadPublicFacilities(): Promise<void> {
+    if (props.facilities && props.facilities.length > 0) return;
+    try {
+        const res = await fetch('/api/v1/public/rph', {
+            headers: { Accept: 'application/json' },
+        });
+        if (!res.ok) return;
+        const payload = (await res.json().catch(() => null)) as
+            | {
+                  features?: Array<{
+                      geometry?: { coordinates?: [number, number] };
+                      properties?: Record<string, any>;
+                  }>;
+                  data?: Array<Record<string, any>>;
+              }
+            | Array<Record<string, any>>
+            | null;
+
+        let parsed: FacilityItem[] = [];
+        if (payload && !Array.isArray(payload) && Array.isArray(payload.features)) {
+            parsed = payload.features
+                .map((feat, idx) => {
+                    const p = feat.properties ?? {};
+                    const coords = feat.geometry?.coordinates;
+                    const lng = Number(coords?.[0] ?? p.lng ?? p.longitude);
+                    const lat = Number(coords?.[1] ?? p.lat ?? p.latitude);
+                    return {
+                        ...p,
+                        id: p.id ?? `FAC-${idx + 1}`,
+                        nama: p.nama ?? p.nama_rph ?? p.nama_puskeswan ?? p.nama_pasar,
+                        alamat: p.alamat_lengkap ?? p.alamat,
+                        alamat_lengkap: p.alamat_lengkap ?? p.alamat,
+                        lat,
+                        lng,
+                    } as FacilityItem;
+                })
+                .filter((f) => Number.isFinite(f.lat) && Number.isFinite(f.lng));
+        } else {
+            const rows = Array.isArray(payload) ? payload : Array.isArray(payload?.data) ? payload.data : [];
+            parsed = rows
+                .map((row, idx) => {
+                    const lat = Number(row.lat ?? row.latitude);
+                    const lng = Number(row.lng ?? row.longitude);
+                    return {
+                        ...row,
+                        id: row.id ?? `FAC-${idx + 1}`,
+                        nama: row.nama ?? row.nama_rph ?? row.nama_puskeswan ?? row.nama_pasar,
+                        alamat: row.alamat_lengkap ?? row.alamat,
+                        alamat_lengkap: row.alamat_lengkap ?? row.alamat,
+                        lat,
+                        lng,
+                    } as FacilityItem;
+                })
+                .filter((f) => Number.isFinite(f.lat) && Number.isFinite(f.lng));
+        }
+
+        if (parsed.length > 0) {
+            liveFacilities.value = parsed;
+            syncFacilitiesLayer();
+        }
+    } catch {
+        // Fallback ke BANYUMAS_FACILITIES saat offline
+    }
+}
 
 function resolveFacilityType(f: any): 'RPH' | 'Puskeswan' | 'Pasar Hewan' {
     const raw = String(
@@ -1060,17 +1143,6 @@ function resolveFacilityType(f: any): 'RPH' | 'Puskeswan' | 'Pasar Hewan' {
     if (raw.includes('puskeswan') || raw.includes('poskeswan')) return 'Puskeswan';
     if (raw.includes('pasar')) return 'Pasar Hewan';
     return 'Puskeswan';
-}
-
-function getFacilityColor(type: 'RPH' | 'Puskeswan' | 'Pasar Hewan'): string {
-    switch (type) {
-        case 'RPH':
-            return '#EF4444';
-        case 'Puskeswan':
-            return '#00D084';
-        case 'Pasar Hewan':
-            return '#F59E0B';
-    }
 }
 
 function createFacilityIcon(type: 'RPH' | 'Puskeswan' | 'Pasar Hewan'): L.DivIcon {
@@ -1138,69 +1210,63 @@ function createFacilityIcon(type: 'RPH' | 'Puskeswan' | 'Pasar Hewan'): L.DivIco
 function buildFacilityPopupHtml(f: any): string {
     const type = resolveFacilityType(f);
     const rawNama = f.nama || f.nama_rph || f.nama_puskeswan || f.nama_pasar || f.id || 'Fasilitas Peternakan';
-    const rawAlamat = f.alamat || f.alamat_lengkap || 'Kabupaten Banyumas';
+    const rawAlamat = f.alamat_lengkap || f.alamat || 'Kabupaten Banyumas';
     const nama = escapeHtml(rawNama);
     const alamat = escapeHtml(rawAlamat);
     const status = escapeHtml(f.status_operasional || 'Aktif');
 
-    let badgeColor = '#00D084';
-    let badgeBg = 'rgba(0, 208, 132, 0.15)';
-    let badgeBorder = 'rgba(0, 208, 132, 0.35)';
+    const typeBadgeClass =
+        type === 'RPH'
+            ? 'tv-fac-badge--rph'
+            : type === 'Pasar Hewan'
+              ? 'tv-fac-badge--pasar'
+              : 'tv-fac-badge--puskeswan';
     let extraFieldsHtml = '';
 
     if (type === 'RPH') {
-        badgeColor = '#EF4444';
-        badgeBg = 'rgba(239, 68, 68, 0.15)';
-        badgeBorder = 'rgba(239, 68, 68, 0.35)';
         const kap = escapeHtml(f.kapasitas_potong_ekor_hari ?? '-');
         const jenis = escapeHtml(f.jenis_hewan_potong ?? 'Sapi, Kerbau, Kambing');
         extraFieldsHtml = `
-            <div style="display:flex;flex-direction:column;gap:4px;margin-top:8px;padding-top:8px;border-top:1px solid rgba(255,255,255,0.08);font-size:11px;">
-                <div style="color:#94A3B8;">Kapasitas Potong: <strong style="color:#F8FAFC;">${kap} ekor/hari</strong></div>
-                <div style="color:#94A3B8;">Jenis Hewan: <strong style="color:#F8FAFC;">${jenis}</strong></div>
+            <div class="tv-facility-popup-divider">
+                <div class="tv-facility-popup-meta">Kapasitas Potong: <strong class="tv-facility-popup-val">${kap} ekor/hari</strong></div>
+                <div class="tv-facility-popup-meta">Jenis Hewan: <strong class="tv-facility-popup-val">${jenis}</strong></div>
             </div>
         `;
     } else if (type === 'Puskeswan') {
-        badgeColor = '#00D084';
-        badgeBg = 'rgba(0, 208, 132, 0.15)';
-        badgeBorder = 'rgba(0, 208, 132, 0.35)';
         const binaan = escapeHtml(f.wilayah_binaan ?? 'Banyumas Raya');
         const kontak = escapeHtml(f.nomor_kontak ?? f.penanggung_jawab ?? f.dokter_hewan_penanggungjawab ?? '-');
         extraFieldsHtml = `
-            <div style="display:flex;flex-direction:column;gap:4px;margin-top:8px;padding-top:8px;border-top:1px solid rgba(255,255,255,0.08);font-size:11px;">
-                <div style="color:#94A3B8;">Wilayah Binaan: <strong style="color:#F8FAFC;">${binaan}</strong></div>
-                <div style="color:#94A3B8;">Penanggung Jawab / Kontak: <strong style="color:#F8FAFC;">${kontak}</strong></div>
+            <div class="tv-facility-popup-divider">
+                <div class="tv-facility-popup-meta">Wilayah Binaan: <strong class="tv-facility-popup-val">${binaan}</strong></div>
+                <div class="tv-facility-popup-meta">Penanggung Jawab / Kontak: <strong class="tv-facility-popup-val">${kontak}</strong></div>
             </div>
         `;
     } else if (type === 'Pasar Hewan') {
-        badgeColor = '#F59E0B';
-        badgeBg = 'rgba(245, 158, 11, 0.15)';
-        badgeBorder = 'rgba(245, 158, 11, 0.35)';
         const pasaran = escapeHtml(f.hari_pasaran ?? '-');
         const kap = escapeHtml(f.kapasitas ?? f.kapasitas_tampung_ekor ?? '-');
         extraFieldsHtml = `
-            <div style="display:flex;flex-direction:column;gap:4px;margin-top:8px;padding-top:8px;border-top:1px solid rgba(255,255,255,0.08);font-size:11px;">
-                <div style="color:#94A3B8;">Hari Pasaran: <strong style="color:#F8FAFC;">${pasaran}</strong></div>
-                <div style="color:#94A3B8;">Kapasitas: <strong style="color:#F8FAFC;">${kap} ekor</strong></div>
+            <div class="tv-facility-popup-divider">
+                <div class="tv-facility-popup-meta">Hari Pasaran: <strong class="tv-facility-popup-val">${pasaran}</strong></div>
+                <div class="tv-facility-popup-meta">Kapasitas: <strong class="tv-facility-popup-val">${kap} ekor</strong></div>
             </div>
         `;
     }
 
     return `
-        <div style="font-family:'Plus Jakarta Sans',sans-serif;min-width:220px;max-width:280px;background:#0D111A;color:#E2E8F0;padding:12px;border-radius:12px;border:1px solid rgba(255,255,255,0.12);box-shadow:0 12px 30px rgba(0,0,0,0.65);">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
-                <span style="font-size:10px;font-weight:700;color:${badgeColor};background:${badgeBg};border:1px solid ${badgeBorder};padding:2px 7px;border-radius:6px;text-transform:uppercase;letter-spacing:0.04em;">
+        <div class="tv-facility-popup-card">
+            <div class="tv-facility-popup-head">
+                <span class="tv-fac-badge ${typeBadgeClass}">
                     ${type}
                 </span>
-                <span style="font-size:10px;font-weight:600;color:#10B981;background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.3);padding:2px 7px;border-radius:6px;display:flex;align-items:center;gap:4px;">
-                    <span style="width:5px;height:5px;border-radius:50%;background:#10B981;"></span>
+                <span class="tv-fac-status">
+                    <span class="tv-fac-status-dot"></span>
                     ${status}
                 </span>
             </div>
-            <div style="font-size:13px;font-weight:700;color:#F8FAFC;line-height:1.35;margin-bottom:4px;">
+            <div class="tv-facility-popup-title">
                 ${nama}
             </div>
-            <div style="font-size:11px;color:#94A3B8;line-height:1.45;">
+            <div class="tv-facility-popup-addr">
                 ${alamat}
             </div>
             ${extraFieldsHtml}
@@ -1238,9 +1304,12 @@ function syncFacilitiesLayer() {
     }
 
     const markers: L.Layer[] = [];
-    const facilitySource: FacilityItem[] = (props.facilities && props.facilities.length > 0)
-        ? props.facilities
-        : BANYUMAS_FACILITIES;
+    const facilitySource: FacilityItem[] =
+        props.facilities && props.facilities.length > 0
+            ? props.facilities
+            : liveFacilities.value.length > 0
+              ? liveFacilities.value
+              : BANYUMAS_FACILITIES;
 
     facilitySource.forEach((f) => {
         const type = resolveFacilityType(f);
@@ -1259,13 +1328,19 @@ function syncFacilitiesLayer() {
         });
 
         const displayName = f.nama || f.nama_rph || f.nama_puskeswan || f.nama_pasar || 'Fasilitas';
+        const facTypeClass =
+            type === 'RPH'
+                ? 'tv-fac-type--rph'
+                : type === 'Pasar Hewan'
+                  ? 'tv-fac-type--pasar'
+                  : 'tv-fac-type--puskeswan';
 
         // Hover tooltip for quick identity
         marker.bindTooltip(
             `
-            <div style="font-family:'Plus Jakarta Sans',sans-serif;font-size:11px;font-weight:700;color:#F8FAFC;text-align:center;">
-                ${escapeHtml(displayName)}
-                <div style="font-size:10px;color:${getFacilityColor(type)};font-weight:600;">${type} · ${escapeHtml(f.status_operasional || 'Aktif')}</div>
+            <div class="tv-tooltip-box">
+                <div class="tv-tooltip-title">${escapeHtml(displayName)}</div>
+                <div class="tv-tooltip-sub ${facTypeClass}">${type} · ${escapeHtml(f.status_operasional || 'Aktif')}</div>
             </div>
             `,
             { className: 'custom-leaflet-tooltip', offset: [0, -10] }
@@ -1310,13 +1385,14 @@ function syncDiseaseMarkers() {
     if (props.selectedMetric.kategori === 'Penyakit') {
         const markers: L.Layer[] = [];
 
-        KECAMATAN_LIST.forEach((kec) => {
+        activeKecamatanList.value.forEach((kec) => {
             const count =
                 props.selectedMetric.id === 'pmk'
                     ? kec.pmk
                     : props.selectedMetric.id === 'lsd'
                       ? kec.lsd
                       : getKecamatanMetricValue(kec, 'kasus_total');
+            const kasusTahun = kec.kasus_tahun ?? kec.tahun ?? 2026;
             if (count > 0) {
                 const radius = Math.min(8 + Math.sqrt(count) * 6, 26);
 
@@ -1328,7 +1404,10 @@ function syncDiseaseMarkers() {
                         iconAnchor: [radius * 0.9, radius * 0.9],
                     });
                     const marker = L.marker([kec.lat, kec.lng], { icon });
-                    marker.bindTooltip(`${escapeHtml(kec.nama)}: ${count} kasus LSD`, { className: 'custom-leaflet-tooltip' });
+                    marker.bindTooltip(
+                        `<div class="tv-tooltip-box"><div class="tv-tooltip-title">${escapeHtml(kec.nama)}</div><div class="tv-tooltip-status tv-tooltip-status--bahaya">${count} kasus LSD</div><div class="tv-tooltip-year">Data Kasus Tahun ${kasusTahun}</div></div>`,
+                        { className: 'custom-leaflet-tooltip' }
+                    );
                     marker.on('click', () => focusKecamatan(kec));
                     markers.push(marker);
                 } else if (props.selectedMetric.id === 'pmk') {
@@ -1339,7 +1418,10 @@ function syncDiseaseMarkers() {
                         color: '#F5F5F5',
                         weight: 2,
                     });
-                    circle.bindTooltip(`${escapeHtml(kec.nama)}: ${count} kasus PMK`, { className: 'custom-leaflet-tooltip' });
+                    circle.bindTooltip(
+                        `<div class="tv-tooltip-box"><div class="tv-tooltip-title">${escapeHtml(kec.nama)}</div><div class="tv-tooltip-status tv-tooltip-status--bahaya">${count} kasus PMK</div><div class="tv-tooltip-year">Data Kasus Tahun ${kasusTahun}</div></div>`,
+                        { className: 'custom-leaflet-tooltip' }
+                    );
                     circle.on('click', () => focusKecamatan(kec));
                     markers.push(circle);
                 } else {
@@ -1350,7 +1432,10 @@ function syncDiseaseMarkers() {
                         color: '#F5F5F5',
                         weight: 2,
                     });
-                    circle.bindTooltip(`${escapeHtml(kec.nama)}: ${count} total kasus (${kec.pmk || 0} PMK, ${kec.lsd || 0} LSD)`, { className: 'custom-leaflet-tooltip' });
+                    circle.bindTooltip(
+                        `<div class="tv-tooltip-box"><div class="tv-tooltip-title">${escapeHtml(kec.nama)}</div><div class="tv-tooltip-status tv-tooltip-status--bahaya">${count} total kasus (${kec.pmk || 0} PMK, ${kec.lsd || 0} LSD)</div><div class="tv-tooltip-year">Data Kasus Tahun ${kasusTahun}</div></div>`,
+                        { className: 'custom-leaflet-tooltip' }
+                    );
                     circle.on('click', () => focusKecamatan(kec));
                     markers.push(circle);
                 }
@@ -1361,7 +1446,7 @@ function syncDiseaseMarkers() {
     }
 }
 
-// 8. Tooltip / Floating label over selected polygon: dark badge with region name + value
+// 8. Tooltip / Floating label over selected polygon: theme-aware badge with region name + value
 function syncSelectedBadge() {
     if (!map) return;
 
@@ -1372,16 +1457,18 @@ function syncSelectedBadge() {
 
     if (!props.selectedKecamatanId) return;
 
-    const kec = KECAMATAN_LIST.find((k) => k.id === props.selectedKecamatanId);
+    const kec = activeKecamatanList.value.find((k) => k.id === props.selectedKecamatanId);
     if (!kec) return;
 
     const metricVal = getKecamatanMetricValue(kec, props.selectedMetric.id);
     const isPublic = props.currentRole === 'publik';
+    const kasusTahun = kec.kasus_tahun ?? kec.tahun ?? 2026;
 
     let displayVal: string;
     if (isPublic) {
         if (props.selectedMetric.kategori === 'Penyakit') {
-            displayVal = metricVal > 0 ? 'Terdata (Aktif)' : 'Aman';
+            const zonaLabel = kec.zona === 'bahaya' ? 'Bahaya' : kec.zona === 'waspada' ? 'Waspada' : 'Aman';
+            displayVal = `Status Zona: ${zonaLabel} (Tahun ${kasusTahun})`;
         } else {
             const lvl = getClassLevel(metricVal, props.quantiles);
             const labels = [
@@ -1396,16 +1483,19 @@ function syncSelectedBadge() {
     } else {
         const valFormatted = formatAngka(metricVal);
         const unit = props.selectedMetric.satuan || (props.selectedMetric.kategori === 'Penyakit' ? 'kasus' : 'ekor');
-        displayVal = `${valFormatted} ${unit}`;
+        displayVal =
+            props.selectedMetric.kategori === 'Penyakit'
+                ? `${valFormatted} ${unit} (Tahun ${kasusTahun})`
+                : `${valFormatted} ${unit}`;
     }
 
     const html = `
         <div style="pointer-events:none;transform:translate(-50%, -120%);">
-            <div style="background:rgba(23, 23, 23, 0.95);backdrop-filter:blur(10px);border:1.5px solid #00D084;border-radius:12px;padding:6px 12px;box-shadow:0 8px 24px -4px rgba(0,0,0,0.6);display:flex;align-items:center;gap:8px;white-space:nowrap;">
-                <span style="width:8px;height:8px;border-radius:50%;background:#00D084;flex-shrink:0;"></span>
+            <div class="tv-selected-badge">
+                <span class="tv-selected-badge-dot"></span>
                 <div style="display:flex;flex-direction:column;">
-                    <div style="font-family:'Inter',sans-serif;font-size:12px;font-weight:800;color:#F5F5F5;line-height:1.2;">${kec.nama}</div>
-                    <div style="font-family:${isPublic ? "'Inter',sans-serif" : 'monospace'};font-size:11px;font-weight:700;color:#39D6C0;font-variant-numeric:tabular-nums;">${displayVal}</div>
+                    <div class="tv-selected-badge-title">${escapeHtml(kec.nama)}</div>
+                    <div class="tv-selected-badge-val" style="font-family:${isPublic ? "'Inter',sans-serif" : 'monospace'};">${escapeHtml(displayVal)}</div>
                 </div>
             </div>
         </div>
@@ -1477,10 +1567,10 @@ defineExpose({
 
 // Watch props
 watch(
-    () => [props.selectedMetric, props.quantiles, props.currentRole],
+    () => [props.selectedMetric, props.quantiles, props.currentRole, activeKecamatanList.value],
     () => {
-        if (geojsonLayer) {
-            geojsonLayer.setStyle(getFeatureStyle);
+        if (props.layerStates?.batasKecamatan !== false && map) {
+            renderOfficialGeoJson();
         }
         syncDesaLayer();
         syncDiseaseMarkers();
@@ -1501,7 +1591,7 @@ watch(
         syncSelectedBadge();
 
         if (newId && map) {
-            const target = KECAMATAN_LIST.find((k) => k.id === newId);
+            const target = activeKecamatanList.value.find((k) => k.id === newId);
             if (target) {
                 map.flyTo([target.lat, target.lng], 12.5, { animate: true, duration: 0.8 });
             }
@@ -1550,6 +1640,7 @@ watch(selectedDesaId, () => {
 
 onMounted(() => {
     initMap();
+    void loadPublicFacilities();
 });
 
 onUnmounted(() => {
@@ -1568,16 +1659,16 @@ onUnmounted(() => {
 <template>
     <!-- Map Canvas Container: fills 100% of container, dark geospatial command center styling -->
     <div
-        class="relative w-full h-full min-h-[580px] lg:min-h-[720px] flex-1 dark:bg-[#090909] bg-[#F7F9F6] border dark:border-[#1E1E1E] border-[#E0E4DD] rounded-2xl overflow-hidden select-none flex flex-col font-sans shadow-2xl"
+        class="relative w-full h-full min-h-0 flex-1 dark:bg-[#090909] bg-[#F7F9F6] border dark:border-[#1E1E1E] border-[#E0E4DD] rounded-2xl overflow-hidden select-none flex flex-col font-sans shadow-2xl"
     >
         <!-- Leaflet Map Canvas (100% full bleed) -->
         <div ref="mapContainer" class="w-full h-full absolute inset-0 z-0"></div>
 
-        <!-- 1. FLOATING TOP-LEFT SEARCH BAR (top-4 left-4 z-20) -->
-        <div class="absolute top-4 left-4 z-20 w-72 sm:w-84 md:w-96 max-w-[calc(100vw-2rem)]">
+        <!-- 1. FLOATING TOP-LEFT SEARCH BAR -->
+        <div class="absolute top-3 left-3 right-3 sm:top-4 sm:left-4 sm:right-auto sm:w-72 xl:w-96 z-20">
             <div class="relative">
                 <div
-                    class="h-10 dark:bg-[#111513] bg-white border dark:border-[#242D28] border-[#E0E4DD] focus-within:border-[#00D084] rounded-xl px-3.5 flex items-center gap-2.5 shadow-tv-floating transition-colors"
+                    class="h-11 sm:h-10 dark:bg-[#111513] bg-white border dark:border-[#242D28] border-[#E0E4DD] focus-within:border-[#00D084] rounded-xl px-3.5 flex items-center gap-2.5 shadow-tv-floating transition-colors"
                 >
                     <Search class="w-4 h-4 text-[#00D084] shrink-0" />
                     <input
@@ -1601,7 +1692,7 @@ onUnmounted(() => {
                 <!-- Autocomplete Dropdown List for 27 Kecamatan & 331 Desa -->
                 <div
                     v-if="isSearchFocused && searchResults.length > 0"
-                    class="absolute top-11 left-0 right-0 dark:bg-[#111513] bg-white border dark:border-[#242D28] border-[#E0E4DD] rounded-xl p-1.5 shadow-tv-floating z-30 space-y-1 max-h-72 overflow-y-auto"
+                    class="absolute top-12 sm:top-11 left-0 right-0 dark:bg-[#111513] bg-white border dark:border-[#242D28] border-[#E0E4DD] rounded-xl p-1.5 shadow-tv-floating z-30 space-y-1 max-h-72 overflow-y-auto"
                 >
                     <div
                         v-for="res in searchResults"
@@ -1634,12 +1725,21 @@ onUnmounted(() => {
             </div>
         </div>
 
+        <!-- MOBILE COORDINATES CHIP (< 640px, right below Search Bar) -->
+        <div
+            class="flex sm:hidden absolute top-[64px] left-3 z-20 items-center gap-1.5 dark:bg-[#111513]/95 bg-white/95 border dark:border-[#242D28] border-[#E0E4DD] px-2.5 h-8 rounded-lg shadow-tv-floating text-[11px] font-mono tabular-nums dark:text-[#F5F5F5] text-[#171B17] select-none max-w-[calc(100%-1.5rem)] truncate"
+            title="Koordinat Geospasial Aktif (WGS84)"
+        >
+            <Compass class="w-3 h-3 text-[#00D084] shrink-0" />
+            <span class="truncate">{{ formattedCoordinates }}</span>
+        </div>
+
         <!-- FLOATING TOP-RIGHT BADGE SOROTAN (Simetris Sumbu Horizontal & Vertikal) -->
         <div v-if="topRankKecamatan" class="absolute top-4 right-4 z-20 hidden md:flex items-center h-10">
             <button
                 type="button"
                 @click="focusKecamatan(topRankKecamatan)"
-                class="h-10 inline-flex items-center justify-center gap-2 px-3.5 rounded-xl border font-semibold text-xs shadow-tv-floating transition-colors select-none cursor-pointer tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
+                class="h-10 max-w-[205px] xl:max-w-none inline-flex items-center justify-center gap-2 px-3.5 rounded-xl border font-semibold text-xs shadow-tv-floating transition-colors select-none cursor-pointer tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
                 :class="
                     selectedMetric.kategori === 'Penyakit'
                         ? 'bg-[#141A18] border-[#F2B84B]/50 text-[#F2B84B] hover:border-[#F2B84B]'
@@ -1648,10 +1748,10 @@ onUnmounted(() => {
                 :title="`Klik untuk pusatkan peta ke Kecamatan ${topRankKecamatan.nama}`"
             >
                 <span
-                    class="w-2 h-2 rounded-full"
+                    class="w-2 h-2 rounded-full shrink-0"
                     :class="selectedMetric.kategori === 'Penyakit' ? 'bg-[#F2B84B]' : 'bg-[#00D084]'"
                 ></span>
-                <span class="leading-none tracking-normal">
+                <span class="leading-none tracking-normal truncate">
                     {{ selectedMetric.kategori === 'Penyakit' ? 'Zona Terkritis: ' : 'Terbanyak: ' }}
                     <span class="font-bold text-[#F5F5F5]">{{ topRankKecamatan.nama }}</span>
                     <span class="font-mono tabular-nums text-[#B8C0BC]"> ({{ topRankValueFormatted }})</span>
@@ -1659,102 +1759,109 @@ onUnmounted(() => {
             </button>
         </div>
 
-        <!-- 2. FLOATING BOTTOM-LEFT SCALE BAR (bottom-4 left-4 z-20) -->
-        <div class="absolute bottom-4 left-4 z-20 flex flex-wrap items-center gap-2">
-            <!-- Scale Bar Container -->
-            <div
-                class="hidden sm:flex items-center gap-2.5 dark:bg-[#111513] bg-white border dark:border-[#242D28] border-[#E0E4DD] px-3.5 py-2 rounded-xl shadow-tv-floating select-none h-10"
-                title="Skala Geospasial WebGIS Banyumas"
-            >
-                <div class="flex flex-col gap-1">
-                    <div
-                        class="flex justify-between w-32 text-xs font-mono tabular-nums dark:text-[#B8C0BC] text-[#5F675D] leading-none px-0.5"
-                    >
-                        <span>0</span>
-                        <span>{{ scaleValues.mid1 }}</span>
-                        <span>{{ scaleValues.mid2 }}</span>
-                        <span>{{ scaleValues.total }}</span>
-                    </div>
-                    <!-- Crisp Notched Scale Bar Graphic with Ticks -->
-                    <div class="relative w-32 h-2 flex items-center">
-                        <div class="w-full h-1.5 dark:bg-[#090909] bg-[#E0E4DD] border dark:border-[#242D28] border-[#CCD2C8] rounded-[2px] flex overflow-hidden">
-                            <div class="w-1/3 h-full bg-[#00D084]"></div>
-                            <div class="w-1/3 h-full dark:bg-[#090909] bg-[#E0E4DD] border-x dark:border-[#242D28] border-[#CCD2C8]"></div>
-                            <div class="w-1/3 h-full bg-[#00D084]"></div>
-                        </div>
-                        <div class="absolute inset-0 flex justify-between pointer-events-none -top-0.5">
-                            <div class="w-[1.5px] h-3 bg-[#00D084]"></div>
-                            <div class="w-[1px] h-3 bg-[#00D084]/70"></div>
-                            <div class="w-[1px] h-3 bg-[#00D084]/70"></div>
-                            <div class="w-[1.5px] h-3 bg-[#00D084]"></div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Quick Basemap Style Picker -->
-            <div class="relative">
-                <button
-                    type="button"
-                    @click="showBasemapMenu = !showBasemapMenu"
-                    class="h-10 px-3.5 dark:bg-[#111513] bg-white border dark:border-[#242D28] border-[#E0E4DD] hover:border-[#00D084] dark:text-[#F5F5F5] text-[#171B17] rounded-xl text-xs font-semibold flex items-center gap-2 shadow-tv-floating dark:hover:bg-[#181E1B] hover:bg-[#F0F4F1] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
-                    title="Ganti Jenis Basemap Peta"
-                >
-                    <Layers class="w-3.5 h-3.5 text-[#00D084]" />
-                    <span class="hidden sm:inline">{{ basemapConfigs[currentBasemap].label }}</span>
-                </button>
-
-                <!-- Basemap Choices Popover -->
-                <div
-                    v-if="showBasemapMenu"
-                    class="absolute bottom-12 left-0 w-64 dark:bg-[#111513] bg-white border dark:border-[#242D28] border-[#E0E4DD] rounded-xl p-2 shadow-tv-floating z-30 space-y-1"
-                >
-                    <div class="text-xs font-semibold dark:text-[#8A948E] text-[#5F675D] px-2 py-1 uppercase tracking-wider">
-                        Pilihan Basemap:
-                    </div>
-                    <button
-                        v-for="(cfg, key) in basemapConfigs"
-                        :key="key"
-                        type="button"
-                        @click="applyBasemap(key as any)"
-                        class="w-full text-left p-2.5 rounded-lg flex flex-col transition-colors cursor-pointer"
-                        :class="
-                            currentBasemap === key
-                                ? 'dark:bg-[#16241E] bg-[#E8F8F0] border border-[#00D084]'
-                                : 'dark:hover:bg-[#181E1B] hover:bg-[#F0F4F1] border border-transparent'
-                        "
-                    >
-                        <div class="flex items-center justify-between">
-                            <span
-                                class="text-xs font-semibold"
-                                :class="currentBasemap === key ? 'text-[#00D084]' : 'dark:text-[#F5F5F5] text-[#171B17]'"
-                            >
-                                {{ cfg.label }}
-                            </span>
-                            <span v-if="currentBasemap === key" class="w-2 h-2 rounded-full bg-[#00D084]"></span>
-                        </div>
-                        <span class="text-xs dark:text-[#B8C0BC] text-[#5F675D] leading-tight mt-0.5">{{ cfg.desc }}</span>
-                    </button>
-                </div>
-            </div>
-        </div>
-
-        <!-- 3. FLOATING BOTTOM-CENTER-RIGHT COORDINATES CHIP (bottom-4 right-72 sm:right-80 z-20) -->
+        <!-- 2. UNIFIED FLOATING BOTTOM HUD STRIP (Scale Bar + Basemap Picker + Desktop Coordinates) -->
         <div
-            class="absolute bottom-4 right-72 sm:right-80 z-20 hidden sm:flex items-center gap-2 dark:bg-[#111513] bg-white border dark:border-[#242D28] border-[#E0E4DD] px-3.5 h-10 rounded-xl shadow-tv-floating text-xs font-mono tabular-nums dark:text-[#F5F5F5] text-[#171B17] select-none"
-            title="Koordinat Geospasial Aktif (WGS84)"
+            class="absolute bottom-3 left-3 right-3 sm:bottom-4 sm:left-4 sm:right-[88px] flex flex-wrap items-end justify-between gap-2 pointer-events-none"
+            :class="showBasemapMenu ? 'z-50' : 'z-20'"
         >
-            <Compass class="w-3.5 h-3.5 text-[#00D084] shrink-0" />
-            <span>{{ formattedCoordinates }}</span>
+            <!-- Left Group: Scale Bar & Basemap Picker -->
+            <div class="flex items-center gap-2 pointer-events-auto">
+                <!-- Scale Bar Container -->
+                <div
+                    class="hidden sm:flex items-center gap-2.5 dark:bg-[#111513] bg-white border dark:border-[#242D28] border-[#E0E4DD] px-3.5 py-2 rounded-xl shadow-tv-floating select-none h-10"
+                    title="Skala Geospasial WebGIS Banyumas"
+                >
+                    <div class="flex flex-col gap-1">
+                        <div
+                            class="flex justify-between w-24 lg:w-28 xl:w-32 text-xs font-mono tabular-nums dark:text-[#B8C0BC] text-[#5F675D] leading-none px-0.5"
+                        >
+                            <span>0</span>
+                            <span>{{ scaleValues.mid1 }}</span>
+                            <span>{{ scaleValues.mid2 }}</span>
+                            <span>{{ scaleValues.total }}</span>
+                        </div>
+                        <!-- Crisp Notched Scale Bar Graphic with Ticks -->
+                        <div class="relative w-24 lg:w-28 xl:w-32 h-2 flex items-center">
+                            <div class="w-full h-1.5 dark:bg-[#090909] bg-[#E0E4DD] border dark:border-[#242D28] border-[#CCD2C8] rounded-[2px] flex overflow-hidden">
+                                <div class="w-1/3 h-full bg-[#00D084]"></div>
+                                <div class="w-1/3 h-full dark:bg-[#090909] bg-[#E0E4DD] border-x dark:border-[#242D28] border-[#CCD2C8]"></div>
+                                <div class="w-1/3 h-full bg-[#00D084]"></div>
+                            </div>
+                            <div class="absolute inset-0 flex justify-between pointer-events-none -top-0.5">
+                                <div class="w-[1.5px] h-3 bg-[#00D084]"></div>
+                                <div class="w-[1px] h-3 bg-[#00D084]/70"></div>
+                                <div class="w-[1px] h-3 bg-[#00D084]/70"></div>
+                                <div class="w-[1.5px] h-3 bg-[#00D084]"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Quick Basemap Style Picker -->
+                <div class="relative">
+                    <button
+                        type="button"
+                        @click="showBasemapMenu = !showBasemapMenu"
+                        class="w-11 h-11 sm:w-auto sm:h-10 sm:px-3.5 justify-center dark:bg-[#111513] bg-white border dark:border-[#242D28] border-[#E0E4DD] hover:border-[#00D084] dark:text-[#F5F5F5] text-[#171B17] rounded-xl text-xs font-semibold flex items-center gap-2 shadow-tv-floating dark:hover:bg-[#181E1B] hover:bg-[#F0F4F1] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
+                        title="Ganti Jenis Basemap Peta"
+                        aria-label="Ganti Jenis Basemap Peta"
+                    >
+                        <Layers class="w-3.5 h-3.5 text-[#00D084] shrink-0" />
+                        <span class="hidden sm:inline">{{ basemapConfigs[currentBasemap].label }}</span>
+                    </button>
+
+                    <!-- Basemap Choices Popover -->
+                    <div
+                        v-if="showBasemapMenu"
+                        class="absolute bottom-[52px] sm:bottom-12 left-0 w-64 max-w-[calc(100vw-2rem)] dark:bg-[#111513] bg-white border dark:border-[#242D28] border-[#E0E4DD] rounded-xl p-2 shadow-tv-floating z-50 space-y-1"
+                    >
+                        <div class="text-xs font-semibold dark:text-[#8A948E] text-[#5F675D] px-2 py-1 uppercase tracking-wider">
+                            Pilihan Basemap:
+                        </div>
+                        <button
+                            v-for="(cfg, key) in basemapConfigs"
+                            :key="key"
+                            type="button"
+                            @click="applyBasemap(key as any)"
+                            class="w-full text-left p-2.5 rounded-lg flex flex-col transition-colors cursor-pointer"
+                            :class="
+                                currentBasemap === key
+                                    ? 'dark:bg-[#16241E] bg-[#E8F8F0] border border-[#00D084]'
+                                    : 'dark:hover:bg-[#181E1B] hover:bg-[#F0F4F1] border border-transparent'
+                            "
+                        >
+                            <div class="flex items-center justify-between">
+                                <span
+                                    class="text-xs font-semibold"
+                                    :class="currentBasemap === key ? 'text-[#00D084]' : 'dark:text-[#F5F5F5] text-[#171B17]'"
+                                >
+                                    {{ cfg.label }}
+                                </span>
+                                <span v-if="currentBasemap === key" class="w-2 h-2 rounded-full bg-[#00D084]"></span>
+                            </div>
+                            <span class="text-xs dark:text-[#B8C0BC] text-[#5F675D] leading-tight mt-0.5">{{ cfg.desc }}</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right Group: Desktop/Tablet Coordinates Chip (clears bottom-6 right-6 FAB via parent sm:right-[88px]) -->
+            <div
+                class="hidden sm:flex items-center gap-2 pointer-events-auto dark:bg-[#111513] bg-white border dark:border-[#242D28] border-[#E0E4DD] px-3.5 h-10 rounded-xl shadow-tv-floating text-xs font-mono tabular-nums dark:text-[#F5F5F5] text-[#171B17] select-none"
+                title="Koordinat Geospasial Aktif (WGS84)"
+            >
+                <Compass class="w-3.5 h-3.5 text-[#00D084] shrink-0" />
+                <span>{{ formattedCoordinates }}</span>
+            </div>
         </div>
 
-        <!-- 4. FLOATING BOTTOM-RIGHT ZOOM CONTROLS (bottom-24 right-4 z-20) -->
-        <div class="absolute bottom-24 right-4 z-20 flex flex-col gap-2">
+        <!-- 3. FLOATING BOTTOM-RIGHT ZOOM & RECENTER CONTROLS (clears VETA teaser bubble) -->
+        <div class="absolute bottom-[184px] right-3 sm:bottom-[180px] sm:right-4 z-20 flex flex-col gap-2">
             <!-- Recenter Button -->
             <button
                 type="button"
                 @click="recenter"
-                class="w-10 h-10 rounded-xl dark:bg-[#111513] bg-white border dark:border-[#242D28] border-[#E0E4DD] hover:border-[#00D084] dark:text-[#F5F5F5] text-[#171B17] flex items-center justify-center shadow-tv-floating transition-colors hover:text-[#00D084] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
+                class="w-11 h-11 sm:w-10 sm:h-10 rounded-xl dark:bg-[#111513] bg-white border dark:border-[#242D28] border-[#E0E4DD] hover:border-[#00D084] dark:text-[#F5F5F5] text-[#171B17] flex items-center justify-center shadow-tv-floating transition-colors hover:text-[#00D084] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
                 title="Pusatkan Peta ke Banyumas"
                 aria-label="Pusatkan Peta ke Kabupaten Banyumas"
             >
@@ -1768,7 +1875,7 @@ onUnmounted(() => {
                 <button
                     type="button"
                     @click="zoomIn"
-                    class="w-10 h-10 flex items-center justify-center dark:text-[#F5F5F5] text-[#171B17] dark:hover:bg-[#181E1B] hover:bg-[#F0F4F1] hover:text-[#00D084] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#00D084]"
+                    class="w-11 h-11 sm:w-10 sm:h-10 flex items-center justify-center dark:text-[#F5F5F5] text-[#171B17] dark:hover:bg-[#181E1B] hover:bg-[#F0F4F1] hover:text-[#00D084] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#00D084]"
                     title="Perbesar (Zoom In)"
                     aria-label="Perbesar Peta"
                 >
@@ -1777,7 +1884,7 @@ onUnmounted(() => {
                 <button
                     type="button"
                     @click="zoomOut"
-                    class="w-10 h-10 flex items-center justify-center dark:text-[#F5F5F5] text-[#171B17] dark:hover:bg-[#181E1B] hover:bg-[#F0F4F1] hover:text-[#00D084] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#00D084]"
+                    class="w-11 h-11 sm:w-10 sm:h-10 flex items-center justify-center dark:text-[#F5F5F5] text-[#171B17] dark:hover:bg-[#181E1B] hover:bg-[#F0F4F1] hover:text-[#00D084] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#00D084]"
                     title="Perkecil (Zoom Out)"
                     aria-label="Perkecil Peta"
                 >
@@ -1789,43 +1896,353 @@ onUnmounted(() => {
 </template>
 
 <style>
-/* Leaflet Tooltips matching Forest Intelligence Dark & Light GIS */
+/* Leaflet Tooltips matching Forest Intelligence Dark & Light GIS (High-Contrast WCAG AA) */
 .custom-leaflet-tooltip {
-    background-color: #111111 !important;
-    color: #F5F5F5 !important;
-    border: 1px solid #1E1E1E !important;
-    border-radius: 8px !important;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4) !important;
+    background-color: rgba(15, 20, 18, 0.96) !important;
+    color: #F8FAFC !important;
+    border: 1.5px solid #00D084 !important;
+    border-radius: 10px !important;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55) !important;
     padding: 6px 10px !important;
+    backdrop-filter: blur(8px);
 }
 .custom-leaflet-tooltip::before {
     display: none !important;
 }
 
 :root:not(.dark) .custom-leaflet-tooltip {
-    background-color: #FFFFFF !important;
-    color: #171B17 !important;
-    border: 1px solid #E0E4DD !important;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08) !important;
+    background-color: rgba(255, 255, 255, 0.97) !important;
+    color: #111827 !important;
+    border: 1.5px solid #CBD5E1 !important;
+    box-shadow: 0 6px 18px rgba(15, 23, 42, 0.24), 0 0 0 1px rgba(255, 255, 255, 0.85) !important;
 }
 
 .custom-desa-tooltip {
-    background-color: #111111 !important;
-    color: #F5F5F5 !important;
-    border: 1px solid #1E1E1E !important;
-    border-radius: 8px !important;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4) !important;
-    padding: 4px 8px !important;
+    background-color: rgba(15, 20, 18, 0.96) !important;
+    color: #F8FAFC !important;
+    border: 1.5px solid #00D084 !important;
+    border-radius: 10px !important;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55) !important;
+    padding: 6px 10px !important;
+    backdrop-filter: blur(8px);
 }
 .custom-desa-tooltip::before {
     display: none !important;
 }
 
 :root:not(.dark) .custom-desa-tooltip {
-    background-color: #FFFFFF !important;
-    color: #171B17 !important;
-    border: 1px solid #E0E4DD !important;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08) !important;
+    background-color: rgba(255, 255, 255, 0.97) !important;
+    color: #111827 !important;
+    border: 1.5px solid #CBD5E1 !important;
+    box-shadow: 0 6px 18px rgba(15, 23, 42, 0.24), 0 0 0 1px rgba(255, 255, 255, 0.85) !important;
+}
+
+/* Theme-Aware Tooltip Typography */
+.tv-tooltip-box,
+.tv-desa-tooltip-box {
+    font-family: 'Inter', 'Plus Jakarta Sans', sans-serif;
+    text-align: center;
+    padding: 1px 2px;
+    line-height: 1.35;
+}
+
+.tv-tooltip-title,
+.tv-desa-title {
+    font-size: 12px;
+    font-weight: 800;
+    color: #F8FAFC;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.75);
+}
+
+:root:not(.dark) .tv-tooltip-title,
+:root:not(.dark) .tv-desa-title {
+    color: #111827;
+    text-shadow: 0 1px 0 rgba(255, 255, 255, 0.95), 0 0 6px rgba(255, 255, 255, 0.85);
+}
+
+.tv-tooltip-sub,
+.tv-desa-sub {
+    font-size: 10px;
+    font-weight: 600;
+    color: #CBD5E1;
+    font-variant-numeric: tabular-nums;
+}
+
+:root:not(.dark) .tv-tooltip-sub,
+:root:not(.dark) .tv-desa-sub {
+    color: #334155;
+}
+
+.tv-tooltip-accent,
+.tv-desa-metric {
+    font-size: 11px;
+    font-weight: 700;
+    color: #39D6C0;
+    margin-top: 2px;
+    font-variant-numeric: tabular-nums;
+}
+
+:root:not(.dark) .tv-tooltip-accent,
+:root:not(.dark) .tv-desa-metric {
+    color: #047857;
+}
+
+.tv-tooltip-year {
+    font-size: 10px;
+    font-weight: 600;
+    color: #94A3B8;
+    margin-top: 2px;
+}
+
+:root:not(.dark) .tv-tooltip-year {
+    color: #475569;
+}
+
+.tv-tooltip-status,
+.tv-desa-status {
+    font-size: 10px;
+    font-weight: 700;
+    margin-top: 2px;
+}
+
+.tv-tooltip-status--bahaya {
+    color: #F87171 !important;
+}
+:root:not(.dark) .tv-tooltip-status--bahaya {
+    color: #B91C1C !important;
+}
+
+.tv-tooltip-status--waspada {
+    color: #FBBF24 !important;
+}
+:root:not(.dark) .tv-tooltip-status--waspada {
+    color: #B45309 !important;
+}
+
+.tv-tooltip-status--aman {
+    color: #34D399 !important;
+}
+:root:not(.dark) .tv-tooltip-status--aman {
+    color: #047857 !important;
+}
+
+.tv-fac-type--rph {
+    color: #F87171 !important;
+}
+:root:not(.dark) .tv-fac-type--rph {
+    color: #B91C1C !important;
+}
+
+.tv-fac-type--puskeswan {
+    color: #34D399 !important;
+}
+:root:not(.dark) .tv-fac-type--puskeswan {
+    color: #047857 !important;
+}
+
+.tv-fac-type--pasar {
+    color: #FBBF24 !important;
+}
+:root:not(.dark) .tv-fac-type--pasar {
+    color: #B45309 !important;
+}
+
+/* Theme-Aware Selected Polygon Badge */
+.tv-selected-badge {
+    background: rgba(15, 20, 18, 0.96);
+    backdrop-filter: blur(10px);
+    border: 1.5px solid #00D084;
+    border-radius: 12px;
+    padding: 6px 12px;
+    box-shadow: 0 8px 24px -4px rgba(0, 0, 0, 0.6);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    white-space: nowrap;
+}
+
+:root:not(.dark) .tv-selected-badge {
+    background: rgba(255, 255, 255, 0.97);
+    border: 1.5px solid #047857;
+    box-shadow: 0 8px 20px rgba(15, 23, 42, 0.24), 0 0 0 1px rgba(255, 255, 255, 0.85);
+}
+
+.tv-selected-badge-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #00D084;
+    flex-shrink: 0;
+}
+
+:root:not(.dark) .tv-selected-badge-dot {
+    background: #047857;
+}
+
+.tv-selected-badge-title {
+    font-family: 'Inter', sans-serif;
+    font-size: 12px;
+    font-weight: 800;
+    color: #F8FAFC;
+    line-height: 1.2;
+}
+
+:root:not(.dark) .tv-selected-badge-title {
+    color: #111827;
+}
+
+.tv-selected-badge-val {
+    font-size: 11px;
+    font-weight: 700;
+    color: #39D6C0;
+    font-variant-numeric: tabular-nums;
+}
+
+:root:not(.dark) .tv-selected-badge-val {
+    color: #047857;
+}
+
+/* Theme-Aware Facility Popup Card */
+.tv-facility-popup-card {
+    font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+    min-width: 220px;
+    max-width: 280px;
+    background: #0F1412;
+    color: #F8FAFC;
+    padding: 12px;
+    border-radius: 12px;
+    border: 1.5px solid rgba(0, 208, 132, 0.4);
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.65);
+}
+
+:root:not(.dark) .tv-facility-popup-card {
+    background: #FFFFFF;
+    color: #111827;
+    border: 1.5px solid #CBD5E1;
+    box-shadow: 0 10px 26px rgba(15, 23, 42, 0.22);
+}
+
+.tv-facility-popup-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
+.tv-fac-badge {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 6px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    border: 1px solid transparent;
+}
+
+.tv-fac-badge--rph {
+    color: #F87171;
+    background: rgba(239, 68, 68, 0.16);
+    border-color: rgba(239, 68, 68, 0.4);
+}
+:root:not(.dark) .tv-fac-badge--rph {
+    color: #B91C1C;
+    background: #FEE2E2;
+    border-color: #FCA5A5;
+}
+
+.tv-fac-badge--puskeswan {
+    color: #34D399;
+    background: rgba(0, 208, 132, 0.16);
+    border-color: rgba(0, 208, 132, 0.4);
+}
+:root:not(.dark) .tv-fac-badge--puskeswan {
+    color: #047857;
+    background: #D1FAE5;
+    border-color: #6EE7B7;
+}
+
+.tv-fac-badge--pasar {
+    color: #FBBF24;
+    background: rgba(245, 158, 11, 0.16);
+    border-color: rgba(245, 158, 11, 0.4);
+}
+:root:not(.dark) .tv-fac-badge--pasar {
+    color: #B45309;
+    background: #FEF3C7;
+    border-color: #FCD34D;
+}
+
+.tv-fac-status {
+    font-size: 10px;
+    font-weight: 600;
+    color: #34D399;
+    background: rgba(16, 185, 129, 0.14);
+    border: 1px solid rgba(16, 185, 129, 0.35);
+    padding: 2px 7px;
+    border-radius: 6px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+:root:not(.dark) .tv-fac-status {
+    color: #047857;
+    background: #ECFDF5;
+    border-color: #A7F3D0;
+}
+
+.tv-fac-status-dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: currentColor;
+}
+
+.tv-facility-popup-title {
+    font-size: 13px;
+    font-weight: 700;
+    color: #F8FAFC;
+    line-height: 1.35;
+    margin-bottom: 4px;
+}
+:root:not(.dark) .tv-facility-popup-title {
+    color: #111827;
+}
+
+.tv-facility-popup-addr {
+    font-size: 11px;
+    color: #CBD5E1;
+    line-height: 1.45;
+}
+:root:not(.dark) .tv-facility-popup-addr {
+    color: #475569;
+}
+
+.tv-facility-popup-divider {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
+    font-size: 11px;
+}
+:root:not(.dark) .tv-facility-popup-divider {
+    border-top-color: #E2E8F0;
+}
+
+.tv-facility-popup-meta {
+    color: #94A3B8;
+}
+:root:not(.dark) .tv-facility-popup-meta {
+    color: #475569;
+}
+
+.tv-facility-popup-val {
+    color: #F8FAFC;
+}
+:root:not(.dark) .tv-facility-popup-val {
+    color: #111827;
 }
 
 .leaflet-container {
@@ -1859,5 +2276,8 @@ onUnmounted(() => {
 .custom-facility-popup a.leaflet-popup-close-button {
     color: #94A3B8 !important;
     padding: 6px 8px !important;
+}
+:root:not(.dark) .custom-facility-popup a.leaflet-popup-close-button {
+    color: #475569 !important;
 }
 </style>

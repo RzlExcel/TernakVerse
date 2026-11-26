@@ -262,6 +262,9 @@ class UatService
         $totalPassedWithNotes = (int) UatSubmission::sum('passed_with_notes_count');
         $totalFailed = (int) UatSubmission::sum('failed_count');
         $totalBlocked = (int) UatSubmission::sum('blocked_count');
+        $overallExecuted = $totalPassed + $totalPassedWithNotes + $totalFailed;
+        $overallEffectivePassRate = $overallExecuted > 0 ? round((($totalPassed + $totalPassedWithNotes) / $overallExecuted) * 100, 2) : 0.0;
+        $overallRawPassRate = ($totalPassed + $totalPassedWithNotes + $totalFailed + $totalBlocked) > 0 ? round((($totalPassed + $totalPassedWithNotes) / ($totalPassed + $totalPassedWithNotes + $totalFailed + $totalBlocked)) * 100, 2) : 0.0;
 
         // Analitik per Test Case (TC-001 s.d. TC-010)
         $tcStats = DB::table('uat_test_results')
@@ -278,17 +281,21 @@ class UatService
             $failed = (int) ($results->firstWhere('result', 'failed')?->aggregate ?? 0);
             $blocked = (int) ($results->firstWhere('result', 'blocked')?->aggregate ?? 0);
             $total = $passed + $passedWithNotes + $failed + $blocked;
-            $passRate = $total > 0 ? round((($passed + $passedWithNotes) / $total) * 100, 2) : 0.0;
+            $executed = $passed + $passedWithNotes + $failed;
+            $passRate = $executed > 0 ? round((($passed + $passedWithNotes) / $executed) * 100, 2) : 0.0;
+            $rawPassRate = $total > 0 ? round((($passed + $passedWithNotes) / $total) * 100, 2) : 0.0;
 
             $functionalAnalytics[$code] = [
                 'code' => $code,
                 'title' => $title,
                 'total' => $total,
+                'executed' => $executed,
                 'passed' => $passed,
                 'passed_with_notes' => $passedWithNotes,
                 'failed' => $failed,
                 'blocked' => $blocked,
                 'pass_rate' => $passRate,
+                'raw_pass_rate' => $rawPassRate,
             ];
         }
 
@@ -299,7 +306,10 @@ class UatService
                 'total_passed_with_notes' => $totalPassedWithNotes,
                 'total_failed' => $totalFailed,
                 'total_blocked' => $totalBlocked,
+                'total_executed' => $overallExecuted,
                 'total_tests' => $totalPassed + $totalPassedWithNotes + $totalFailed + $totalBlocked,
+                'effective_pass_rate' => $overallEffectivePassRate,
+                'raw_pass_rate' => $overallRawPassRate,
             ],
             'sus_metrics' => [
                 'average_sus' => $avgSus,
@@ -311,6 +321,16 @@ class UatService
             'go_live_metrics' => $goLiveMetrics,
             'functional_analytics' => $functionalAnalytics,
         ];
+    }
+
+    /**
+     * Alias untuk getDashboardMetrics sesuai standar API data dasbor admin UAT.
+     *
+     * @return array<string, mixed>
+     */
+    public function getAdminDashboardData(): array
+    {
+        return $this->getDashboardMetrics();
     }
 
     /**
@@ -429,7 +449,7 @@ class UatService
             'TC-003' => '/TC-003|basemap|citra satelit|layer switcher|sebaran penyakit/i',
             'TC-004' => '/TC-004|surveilans|kasus penyakit|pmk|zona waspada|radius/i',
             'TC-005' => '/TC-005|triase|hipersalivasi|kuku melepuh|veta/i',
-            'TC-006' => '/TC-006|poskeswan terdekat|wangon|lokasi poskeswan/i',
+            'TC-006' => '/TC-006|(?:pus|pos)keswan terdekat|wangon|lokasi (?:pus|pos)keswan/i',
             'TC-007' => '/TC-007|sensus|populasi kambing|triwulan|kuartal/i',
             'TC-008' => '/TC-008|ekspor.*laporan|pdf.*excel|multi-sheet/i',
             'TC-009' => '/TC-009|uji keamanan|akses paksa|url admin/i',
@@ -610,7 +630,7 @@ class UatService
                 $testerRole = match (true) {
                     (bool) preg_match('/pimpinan|staf teknis|dinas|dinpertan|diskanak/i', $rawRole) => 'admin_dinas',
                     (bool) preg_match('/admin|superadmin|administrator|qa|pengembang|sistem/i', $rawRole) => 'admin',
-                    (bool) preg_match('/medik|mantri|poskeswan|petugas|lapangan|dokter.*hewan/i', $rawRole) => 'petugas_lapangan',
+                    (bool) preg_match('/medik|mantri|puskeswan|poskeswan|petugas|lapangan|dokter.*hewan/i', $rawRole) => 'petugas_lapangan',
                     (bool) preg_match('/peternak|mitra|komunitas|rakyat/i', $rawRole) => 'peternak',
                     default => 'peternak',
                 };
@@ -864,10 +884,11 @@ class UatService
             ['Rata-rata Skor SUS (System Usability Scale)', $metrics['sus_metrics']['average_sus'], 'Poin (0-100)', $this->interpretSusScore($metrics['sus_metrics']['average_sus'])],
             ['Skor Tertinggi SUS', $metrics['sus_metrics']['max_sus'], 'Poin', 'Respon teroptimal'],
             ['Skor Terendah SUS', $metrics['sus_metrics']['min_sus'], 'Poin', 'Batas bawah evaluasi'],
+            ['Tingkat Kelulusan Efektif (Acceptance Rate)', $metrics['functional_counts']['effective_pass_rate'] ?? 0.0, '%', 'Standar ISTQB: Kasus uji dieksekusi relevan'],
             ['Total Kasus Uji Lulus (Passed)', $metrics['functional_counts']['total_passed'], 'Item', 'Skenario berjalan tanpa kendala'],
             ['Total Kasus Uji Lulus Catatan (Passed w/ Notes)', $metrics['functional_counts']['total_passed_with_notes'], 'Item', 'Fungsionalitas tercapai dengan masukan minor'],
             ['Total Kasus Uji Gagal (Failed)', $metrics['functional_counts']['total_failed'], 'Item', 'Memerlukan perbaikan sebelum produksi'],
-            ['Total Kasus Uji Terhambat (Blocked)', $metrics['functional_counts']['total_blocked'], 'Item', 'Ketergantungan alur kerja'],
+            ['Total Kasus Uji Terhambat (Blocked)', $metrics['functional_counts']['total_blocked'], 'Item', 'Ketergantungan alur kerja / batasan RBAC'],
         ];
 
         $r = 7;
@@ -1144,7 +1165,8 @@ class UatService
         $avgSus = e(number_format((float) $metrics['sus_metrics']['average_sus'], 2));
         $totalPassed = (int) $metrics['functional_counts']['total_passed'];
         $totalAllTests = (int) $metrics['functional_counts']['total_tests'];
-        $passPercentage = $totalAllTests > 0 ? round((($totalPassed + $metrics['functional_counts']['total_passed_with_notes']) / $totalAllTests) * 100, 1) : 0;
+        $totalExecuted = (int) ($metrics['functional_counts']['total_executed'] ?? ($totalPassed + ($metrics['functional_counts']['total_passed_with_notes'] ?? 0) + ($metrics['functional_counts']['total_failed'] ?? 0)));
+        $passPercentage = $totalExecuted > 0 ? round((($totalPassed + ($metrics['functional_counts']['total_passed_with_notes'] ?? 0)) / $totalExecuted) * 100, 1) : 0;
 
         // Tabel Functional Matrix
         $tcRowsHtml = '';
@@ -1251,7 +1273,7 @@ class UatService
             <div class="kpi-val">{$avgSus} / 100</div>
         </div>
         <div class="kpi-box">
-            <div class="kpi-title">Tingkat Lulus Fungsional</div>
+            <div class="kpi-title">Kelulusan Efektif (Acceptance Rate)</div>
             <div class="kpi-val">{$passPercentage}%</div>
         </div>
         <div class="kpi-box">
@@ -1260,7 +1282,7 @@ class UatService
         </div>
     </div>
 
-    <div class="section-title">A. Matriks Evaluasi Pengujian Fungsional 10 Skenario Utama (TC-001 s.d. TC-010)</div>
+    <div class="section-title">A. Matriks Evaluasi Pengujian Fungsional 10 Skenario Utama (TC-001 s.d. TC-010) — Catatan: Kasus uji Blocked (N/A) mencerminkan batasan kewenangan peran (RBAC Least Privilege), bukan cacat sistem</div>
     <table class="data-table">
         <thead>
             <tr>

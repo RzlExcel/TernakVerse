@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Models\KnowledgeDocument;
+use App\Models\PuskeswanCsContact;
 use App\Services\Chatbot\EmbeddingService;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
@@ -78,6 +79,10 @@ class IngestKnowledgeCommand extends Command
 
         // Kondisi 2: Jika path tidak diisi dan database sudah terisi dokumen
         if ($path === null) {
+            $csIngested = $this->ingestPuskeswanCsContacts();
+            if ($csIngested !== null) {
+                $this->info("\n[SELESAI] Direktori kontak CS Puskeswan aktif berhasil disinkronkan ({$csIngested['chunks_count']} chunks).");
+            }
             $this->warn("\n[INFO] Basis data pengetahuan sudah memiliki {$docCount} dokumen.");
             $this->line("Gunakan opsi '--seed-defaults' untuk menyegarkan 5 pedoman standar Banyumas,");
             $this->line("atau tentukan argumen path: 'php artisan ternakverse:ingest-knowledge storage/docs/pedoman.md'");
@@ -90,7 +95,7 @@ class IngestKnowledgeCommand extends Command
     }
 
     /**
-     * Melakukan seeding 5 dokumen resmi otoritatif Banyumas.
+     * Melakukan seeding 5 dokumen resmi otoritatif Banyumas (+ direktori CS Puskeswan jika tersedia).
      */
     protected function seedDefaultDocuments(): int
     {
@@ -111,7 +116,19 @@ class IngestKnowledgeCommand extends Command
             ];
         }
 
-        $this->info("\n[SELESAI] Berhasil memproses 5 dokumen pedoman resmi Banyumas:");
+        $csResult = $this->ingestPuskeswanCsContacts();
+        if ($csResult !== null) {
+            $totalChunksInserted += $csResult['chunks_count'];
+            $summaryTable[] = [
+                $csResult['id'],
+                Str::limit($csResult['title'], 45),
+                $csResult['category'],
+                $csResult['chunks_count'],
+                $csResult['total_tokens'],
+            ];
+        }
+
+        $this->info("\n[SELESAI] Berhasil memproses ".count($summaryTable).' dokumen pedoman resmi Banyumas:');
         $this->table(
             ['ID', 'Judul Dokumen', 'Kategori', 'Jumlah Chunk', 'Total Token Est.'],
             $summaryTable
@@ -120,6 +137,69 @@ class IngestKnowledgeCommand extends Command
         $this->info("\nTotal potongan vektor (chunks) terindeks: {$totalChunksInserted} chunks.");
 
         return Command::SUCCESS;
+    }
+
+    /**
+     * Ingest direktori kontak CS Puskeswan aktif dari tabel puskeswan_cs_contacts (jika ada).
+     *
+     * @return array{id: int, title: string, category: string, chunks_count: int, total_tokens: int}|null
+     */
+    protected function ingestPuskeswanCsContacts(): ?array
+    {
+        if (! Schema::hasTable('puskeswan_cs_contacts')) {
+            return null;
+        }
+
+        $contacts = PuskeswanCsContact::query()
+            ->aktif()
+            ->orderBy('urutan')
+            ->orderBy('id')
+            ->get();
+
+        if ($contacts->isEmpty()) {
+            $staleDoc = KnowledgeDocument::where('slug', 'direktori-cs-puskeswan-banyumas')->first();
+            if ($staleDoc !== null) {
+                DB::transaction(function () use ($staleDoc): void {
+                    $staleDoc->chunks()->delete();
+                    $staleDoc->delete();
+                });
+            }
+
+            return null;
+        }
+
+        $lines = [
+            '# Direktori Kontak Resmi Customer Service (CS) Puskeswan Dinas Pertanian Kabupaten Banyumas',
+            '',
+            'Definisi: Daftar resmi petugas layanan dan nomor kontak WhatsApp/Telepon UPT Puskeswan di bawah Dinas Pertanian Kabupaten Banyumas untuk konsultasi kesehatan hewan, pelaporan kasus penyakit ternak (PMK, LSD, Anthrax), vaksinasi, dan layanan SKKH.',
+            '',
+            'SOP: Daftar Kontak CS Puskeswan Aktif:',
+        ];
+
+        foreach ($contacts as $idx => $contact) {
+            $num = $idx + 1;
+            $jabatan = $contact->jabatan ? " ({$contact->jabatan})" : '';
+            $telp = $contact->nomor_telepon ? " | Telepon: {$contact->nomor_telepon}" : '';
+            $wilayah = $contact->wilayah_layanan ? " | Wilayah Layanan: {$contact->wilayah_layanan}" : '';
+            $jam = $contact->jam_layanan ? " | Jam Layanan: {$contact->jam_layanan}" : '';
+            $waUrl = $contact->whatsapp_url ? " | Tautan WhatsApp: {$contact->whatsapp_url}" : '';
+            $lines[] = "{$num}. {$contact->nama_puskeswan} — Petugas: {$contact->nama_petugas}{$jabatan} | WhatsApp: {$contact->nomor_whatsapp}{$telp}{$wilayah}{$jam}{$waUrl}";
+        }
+
+        return $this->storeDocumentWithChunks([
+            'title' => 'Direktori Kontak Resmi CS Puskeswan Dinas Pertanian Kabupaten Banyumas',
+            'slug' => 'direktori-cs-puskeswan-banyumas',
+            'source_type' => 'direktori_layanan',
+            'author' => 'Dinas Pertanian Kabupaten Banyumas',
+            'file_path' => 'database/puskeswan_cs_contacts',
+            'published_year' => (int) date('Y'),
+            'content' => implode("\n", $lines),
+            'metadata' => [
+                'kategori' => 'kontak_puskeswan',
+                'tingkat_otoritas' => 'Dinas Pertanian Kabupaten Banyumas',
+                'jumlah_kontak' => $contacts->count(),
+            ],
+        ]);
     }
 
     /**
@@ -170,7 +250,7 @@ class IngestKnowledgeCommand extends Command
                 'title' => $title,
                 'slug' => $slug,
                 'source_type' => $category === 'regulasi' ? 'regulasi' : 'pedoman_klinis',
-                'author' => $source === 'dinas' ? 'Diskanak Banyumas' : 'Kementan RI',
+                'author' => $source === 'dinas' ? 'Dinas Pertanian Kabupaten Banyumas' : 'Kementan RI',
                 'file_path' => $filePath,
                 'published_year' => (int) date('Y'),
                 'content' => $rawContent,
@@ -481,12 +561,12 @@ class IngestKnowledgeCommand extends Command
                 'title' => 'Pedoman Pengendalian dan Penanggulangan PMK Banyumas 2024',
                 'slug' => 'pedoman-pmk-banyumas-2024',
                 'source_type' => 'pedoman_klinis',
-                'author' => 'Diskanak Banyumas',
+                'author' => 'Dinas Pertanian Kabupaten Banyumas',
                 'file_path' => 'knowledge/pmk_banyumas_2024.md',
                 'published_year' => 2024,
                 'metadata' => [
                     'kategori' => 'pmk',
-                    'tingkat_otoritas' => 'Dinas Perikanan dan Peternakan Kabupaten Banyumas & Kementan RI',
+                    'tingkat_otoritas' => 'Dinas Pertanian Kabupaten Banyumas & Kementan RI',
                     'spesies_terkait' => ['sapi potong', 'sapi perah', 'kerbau', 'kambing', 'domba', 'babi'],
                     'tingkat_risiko' => 'DARURAT (Kritis)',
                 ],
@@ -516,19 +596,19 @@ Pengendalian: Dekontaminasi, Desinfeksi, dan Pengendalian Lingkungan:
 2. Ban kendaraan pengangkut dan alas kaki wajib disemprot desinfektan sebelum memasuki atau meninggalkan area peternakan.
 3. Kotoran ternak, sisa pakan, dan alas jerami dari kandang tertular wajib dikumpulkan dan ditimbun di lubang tertutup untuk proses pengomposan panas (minimal 60°C) atau dibakar.
 
-Tata Laksana Terapi Suportif dan Kontak Darurat Poskeswan Banyumas:
+Tata Laksana Terapi Suportif dan Kontak Darurat Puskeswan Banyumas:
 Pengobatan pada ternak tertular bersifat suportif simtomatik untuk meredakan demam, mengurangi nyeri kuku/mulut, dan mencegah infeksi sekunder bakteri:
 - Pembersihan luka mukosa mulut dengan larutan garam dapur hangat atau larutan asam sitrat encer.
 - Pembersihan luka sela kuku dengan larutan antiseptik povidone iodine 10% dilanjutkan penyemprotan oxytetracycline spray (CTC/OTC spray).
 - Pemberian antipiretik/analgesik injeksi (seperti Paracetamol atau Meloxicam) serta injeksi multivitamin dosis tinggi (Vitamin A, D, E, B-kompleks) dan ATP.
 - Injeksi antibiotik broad-spectrum (penisilin-streptomisin atau oksitetrasiklin) oleh dokter hewan berwenang jika timbul komplikasi infeksi bakteri pada kuku.
 
-Kontak Darurat Pusat Kesehatan Hewan (Poskeswan) Diskanak Banyumas (Layanan 24 Jam):
-- Poskeswan Purwokerto: Hotline 0812-3456-7890 / (0281) 635123 (Wilayah layanan: Purwokerto Utara, Purwokerto Selatan, Purwokerto Barat, Purwokerto Timur, Baturraden, Kedungbanteng).
-- Poskeswan Sokaraja: Hotline 0812-3456-7891 (Wilayah layanan: Sokaraja, Kembaran, Kalibagor, Patikraja).
-- Poskeswan Ajibarang: Hotline 0812-3456-7892 (Wilayah layanan: Ajibarang, Pekuncen, Cilongok, Karanglewas).
-- Poskeswan Wangon: Hotline 0812-3456-7893 (Wilayah layanan: Wangon, Jatilawang, Rawalo, Purwojati, Gumelar, Lumbir).
-- Poskeswan Tambak: Hotline 0812-3456-7894 (Wilayah layanan: Tambak, Sumpiuh, Kemranjen, Somagede).
+Kontak Darurat Pusat Kesehatan Hewan (Puskeswan) Dinas Pertanian Kabupaten Banyumas (Layanan 24 Jam):
+- Puskeswan Purwokerto: Hotline 0812-3456-7890 / (0281) 635123 (Wilayah layanan: Purwokerto Utara, Purwokerto Selatan, Purwokerto Barat, Purwokerto Timur, Baturraden, Kedungbanteng).
+- Puskeswan Sokaraja: Hotline 0812-3456-7891 (Wilayah layanan: Sokaraja, Kembaran, Kalibagor, Patikraja).
+- Puskeswan Ajibarang: Hotline 0812-3456-7892 (Wilayah layanan: Ajibarang, Pekuncen, Cilongok, Karanglewas).
+- Puskeswan Wangon: Hotline 0812-3456-7893 (Wilayah layanan: Wangon, Jatilawang, Rawalo, Purwojati, Gumelar, Lumbir).
+- Puskeswan Tambak: Hotline 0812-3456-7894 (Wilayah layanan: Tambak, Sumpiuh, Kemranjen, Somagede).
 Pelaporan wajib dilakukan dalam tempo maksimal 1x24 jam sejak ditemukannya indikasi gejala klinis.
 MARKDOWN
             ],
@@ -538,12 +618,12 @@ MARKDOWN
                 'title' => 'Pedoman Kesiapsiagaan Lumpy Skin Disease (LSD) Ternak Sapi',
                 'slug' => 'pedoman-lsd-ternak-sapi',
                 'source_type' => 'pedoman_klinis',
-                'author' => 'Kementan RI & Diskanak Banyumas',
+                'author' => 'Kementan RI & Dinas Pertanian Kabupaten Banyumas',
                 'file_path' => 'knowledge/pedoman_lsd_sapi.md',
                 'published_year' => 2024,
                 'metadata' => [
                     'kategori' => 'lsd',
-                    'tingkat_otoritas' => 'Kementan RI & Dinas Perikanan dan Peternakan Kabupaten Banyumas',
+                    'tingkat_otoritas' => 'Kementan RI & Dinas Pertanian Kabupaten Banyumas',
                     'spesies_terkait' => ['sapi potong', 'sapi perah', 'kerbau'],
                     'tingkat_risiko' => 'WASPADA (Moderat)',
                 ],
@@ -571,7 +651,7 @@ SOP: Pengendalian Vektor Serangga Penghisap Darah:
 Pengendalian: Vaksinasi dan Penanganan Medis Kuratif:
 1. Vaksinasi Homolog Capripoxvirus:
    - Vaksinasi menggunakan homologous Live Attenuated Neethling strain merupakan metode proteksi paling efektif untuk membentuk kekebalan imunitas kawanan (herd immunity).
-   - Seluruh sapi sehat berusia di atas 3 bulan di wilayah terancam atau zona kuning/merah wajib menerima vaksinasi tahunan sesuai alokasi vaksin Diskanak Banyumas.
+   - Seluruh sapi sehat berusia di atas 3 bulan di wilayah terancam atau zona kuning/merah wajib menerima vaksinasi tahunan sesuai alokasi vaksin Dinas Pertanian Kabupaten Banyumas.
 2. Penanganan Ternak Tertular:
    - Karantina dan isolasi ternak tertular dari kelompok sapi sehat untuk meminimalkan paparan vektor serangga.
    - Perawatan luka topikal: semprotkan obat anti-larvasida (misal Gusanex spray atau larutan Cypermethrin encer) dan salep antiseptik pada nodul yang pecah guna mencegah myiasis.
@@ -586,12 +666,12 @@ MARKDOWN
                 'title' => 'Standar Operasional Prosedur (SOP) Biosekuriti Kandang Peternakan Rakyat Banyumas',
                 'slug' => 'sop-biosekuriti-kandang-banyumas',
                 'source_type' => 'sop',
-                'author' => 'Diskanak Banyumas',
+                'author' => 'Dinas Pertanian Kabupaten Banyumas',
                 'file_path' => 'knowledge/sop_biosekuriti_kandang.md',
                 'published_year' => 2023,
                 'metadata' => [
                     'kategori' => 'biosecurity',
-                    'tingkat_otoritas' => 'Dinas Perikanan dan Peternakan Kabupaten Banyumas',
+                    'tingkat_otoritas' => 'Dinas Pertanian Kabupaten Banyumas',
                     'spesies_terkait' => ['sapi potong', 'sapi perah', 'kambing', 'domba', 'unggas'],
                     'tingkat_risiko' => 'PENCEGAHAN & SANITASI',
                 ],
@@ -616,7 +696,7 @@ SOP: Prosedur Karantina Ternak Baru (Masa Isolasi 14 Hari):
    - Dilakukan pengecekan suhu rektal harian pagi dan sore.
    - Pemeriksaan kondisi mukosa mulut, kuku, permukaan kulit, dan nafsu makan.
    - Pemberian pakan dan air minum dilakukan setelah seluruh ternak di kandang sehat selesai dilayani guna mencegah kontaminasi silang.
-   - Lapor kepada petugas teknis peternakan/Poskeswan setempat untuk verifikasi status kesehatan dan pelaksanaan vaksinasi sebelum penggabungan kawanan.
+   - Lapor kepada petugas teknis peternakan/Puskeswan setempat untuk verifikasi status kesehatan dan pelaksanaan vaksinasi sebelum penggabungan kawanan.
 
 Pengendalian: Pembatasan Tamu, Kendaraan Pedagang, dan Pengelolaan Limbah Feses:
 1. Pembatasan Pengunjung dan Pedagang Ternak (Belantik):
@@ -652,13 +732,13 @@ Definisi: Peraturan Daerah Kabupaten Banyumas Nomor 7 Tahun 2023 merupakan landa
 
 SOP: Kewajiban Surat Keterangan Kesehatan Hewan (SKKH):
 1. Pasal 28 ayat (1): Setiap orang atau badan usaha yang melalulintaskan hewan ternak (sapi potong, sapi perah, kerbau, kambing, domba, babi, dan unggas) ke luar daerah, masuk ke wilayah Kabupaten Banyumas, maupun antar-pasar hewan di dalam Kabupaten Banyumas WAJIB dilengkapi Surat Keterangan Kesehatan Hewan (SKKH) yang sah.
-2. Penerbitan SKKH hanya dapat dilakukan oleh Dokter Hewan Berwenang / Medik Veteriner yang ditunjuk secara resmi oleh Kepala Dinas Perikanan dan Peternakan Kabupaten Banyumas setelah dilakukan pemeriksaan fisik klinis langsung pada hewan.
+2. Penerbitan SKKH hanya dapat dilakukan oleh Dokter Hewan Berwenang / Medik Veteriner yang ditunjuk secara resmi oleh Kepala Dinas Pertanian Kabupaten Banyumas setelah dilakukan pemeriksaan fisik klinis langsung pada hewan.
 3. Masa berlaku SKKH antarwilayah adalah 1 x 24 jam untuk pengiriman hewan potong langsung ke RPH, atau maksimal 3 hari kalender untuk keperluan pemeliharaan/bibit sejak tanggal diterbitkan.
 4. Pengelola pasar hewan (Pasar Hewan Ajibarang, Sokaraja, dan pasar hewan lainnya di Banyumas) dilarang mengizinkan hewan ternak memasuki area tambat pasar tanpa verifikasi fisik dokumen SKKH asli oleh petugas pos jaga terpadu.
 
 Pengendalian: Kewajiban Pelaporan Kasus 1x24 Jam dan Pengawasan Peredaran:
 1. Pelaporan Penyakit Hewan Menular Strategis (PHMS):
-   - Pasal 35 ayat (2): Peternak, pemilik hewan, dokter hewan praktek mandiri, dan aparat desa WAJIB melaporkan dugaan kejadian penyakit menular strategis (seperti PMK, LSD, Anthrax, Rabies, Brucellosis, Avian Influenza) kepada Diskanak Banyumas atau Poskeswan terdekat dalam waktu paling lambat 1 x 24 jam sejak ditemukannya tanda klinis awal.
+   - Pasal 35 ayat (2): Peternak, pemilik hewan, dokter hewan praktek mandiri, dan aparat desa WAJIB melaporkan dugaan kejadian penyakit menular strategis (seperti PMK, LSD, Anthrax, Rabies, Brucellosis, Avian Influenza) kepada Dinas Pertanian Kabupaten Banyumas atau Puskeswan terdekat dalam waktu paling lambat 1 x 24 jam sejak ditemukannya tanda klinis awal.
    - Pelanggaran terhadap kewajiban pelaporan yang menyebabkan meluasnya wabah penyakit dapat dikenai sanksi administratif hingga sanksi pidana.
 2. Pengawasan Peredaran Daging dan Karkas:
    - Daging segar atau beku yang diedarkan di pasar tradisional dan pasar modern Banyumas wajib berasal dari Rumah Potong Hewan (RPH) resmi yang mengantongi Nomor Kontrol Veteriner (NKV) dan sertifikat Halal BPJPH.
@@ -680,12 +760,12 @@ MARKDOWN
                 'title' => 'Petunjuk Teknis Rumah Potong Hewan (RPH) dan Penjaminan Daging ASUH (Aman, Sehat, Utuh, Halal)',
                 'slug' => 'juknis-rph-penjaminan-daging-asuh',
                 'source_type' => 'pedoman_klinis',
-                'author' => 'Diskanak Banyumas & BPJPH',
+                'author' => 'Dinas Pertanian Kabupaten Banyumas & BPJPH',
                 'file_path' => 'knowledge/juknis_rph_daging_asuh.md',
                 'published_year' => 2023,
                 'metadata' => [
                     'kategori' => 'rph_asuh',
-                    'tingkat_otoritas' => 'Diskanak Banyumas & Badan Penyelenggara Jaminan Produk Halal (BPJPH)',
+                    'tingkat_otoritas' => 'Dinas Pertanian Kabupaten Banyumas & Badan Penyelenggara Jaminan Produk Halal (BPJPH)',
                     'spesies_terkait' => ['sapi potong', 'kerbau', 'kambing', 'domba', 'unggas'],
                     'tingkat_risiko' => 'KESMAVET & PENJAMINAN HALAL',
                 ],
@@ -721,7 +801,7 @@ Pengendalian: Prosedur Pemeriksaan Postmortem dan Penjaminan Mutu Karkas:
    - Jantung dan Limpa: Memastikan tidak ada pembengkakan limpa akut hemoragik (tanda patognomonik antraks) serta memeriksa otot jantung dari sistiserkosis (Cysticercus bovis).
    - Limfonodus Karkas: Insisi limfonodus preskapularis, mediastinalis, dan retromamaria untuk memastikan tidak ada abses atau peradangan sistemik.
 2. Penandaan Cap/Stempel Karkas:
-   - Karkas yang dinyatakan sehat dan layak pangan diberi cap/stempel resmi daging RPH berwarna ungu food-grade Diskanak Banyumas yang memuat nomor registrasi dan tanggal pemotongan.
+   - Karkas yang dinyatakan sehat dan layak pangan diberi cap/stempel resmi daging RPH berwarna ungu food-grade Dinas Pertanian Kabupaten Banyumas yang memuat nomor registrasi dan tanggal pemotongan.
    - Daging karkas segera dimasukkan ke ruang pendingin (chilling room) bersuhu 0°C - 4°C untuk menjaga rantai dingin (cold chain) sebelum didistribusikan ke pasar rakyat dan konsumen.
 MARKDOWN
             ],

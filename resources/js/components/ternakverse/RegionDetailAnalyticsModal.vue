@@ -412,7 +412,7 @@ function exportRegionCsv() {
         'Ayam Petelur (ekor)',
         'Kasus Aktif PMK',
         'Kasus Aktif LSD',
-        'Fasilitas Poskeswan / RPH',
+        'Fasilitas Puskeswan / RPH',
         'Luas Kebun HMT (Ha)',
         'Latitude Centroid',
         'Longitude Centroid'
@@ -505,7 +505,7 @@ onUnmounted(() => {
         @click.self="emit('close')"
     >
         <div
-            class="dark:bg-[#111111] bg-[#FFFFFF] border dark:border-[#1E1E1E] border-[#E0E4DD] rounded-2xl w-full max-w-4xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden animate-in zoom-in-95 duration-150 font-ui dark:text-[#F5F5F5] text-[#171B17] transition-colors"
+            class="dark:bg-[#111111] bg-[#FFFFFF] border dark:border-[#1E1E1E] border-[#E0E4DD] rounded-2xl w-full max-w-4xl max-h-[90dvh] flex flex-col shadow-2xl overflow-hidden animate-in zoom-in-95 duration-150 font-ui dark:text-[#F5F5F5] text-[#171B17] transition-colors"
         >
             <!-- ==================================================== -->
             <!-- MODAL HEADER                                         -->
@@ -521,16 +521,18 @@ onUnmounted(() => {
                             </h2>
                             <span class="px-2.5 py-0.5 rounded-full border text-[11px] font-semibold flex items-center gap-1.5" :class="zonaConfig.badgeClass">
                                 <span class="w-1.5 h-1.5 rounded-full bg-current"></span>
-                                <span>{{ zonaConfig.label }}</span>
+                                <span>{{ zonaConfig.label }} (Tahun {{ kecamatan.kasus_tahun || kecamatan.tahun || 2026 }})</span>
                             </span>
                         </div>
                         <div class="flex flex-wrap items-center gap-2 sm:gap-3 text-xs dark:text-[#B3B3B3] text-[#6E776D] font-mono">
                             <span>Kode BPS: <strong class="dark:text-slate-200 text-[#171B17]">{{ kecamatan.kode_kec }}</strong></span>
                             <span>•</span>
+                            <span>Data Penyakit: <strong class="dark:text-slate-200 text-[#171B17]">Tahun {{ kecamatan.kasus_tahun || kecamatan.tahun || 2026 }}</strong></span>
+                            <span>•</span>
                             <span>Pembaruan: <strong class="dark:text-slate-200 text-[#171B17]">{{ kecamatan.last_updated }}</strong></span>
                             <span>•</span>
                             <span class="px-2 py-0.5 rounded dark:bg-[#063D2D] bg-[#F4F5F2] dark:text-[#00D084] text-[#171B17] font-semibold border dark:border-[#00D084]/30 border-[#E0E4DD]">
-                                {{ currentRole === 'admin' ? 'Akses Super Admin' : currentRole === 'dinas' ? 'Akses Dinas Peternakan' : 'Portal Publik' }}
+                                {{ currentRole === 'admin' ? 'Akses Super Admin' : currentRole === 'dinas' ? 'Akses Dinas Pertanian' : 'Portal Publik' }}
                             </span>
                         </div>
                     </div>
@@ -542,8 +544,9 @@ onUnmounted(() => {
                             v-if="currentRole !== 'publik'"
                             type="button"
                             @click="exportRegionCsv"
-                            class="h-9 px-3 rounded-xl dark:bg-[#181818] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] dark:hover:border-[#00D084]/40 hover:border-[#171B17] dark:text-[#F5F5F5] text-[#171B17] dark:hover:text-[#00D084] hover:text-black text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                            class="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 h-11 sm:h-9 px-3 rounded-xl dark:bg-[#181818] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] dark:hover:border-[#00D084]/40 hover:border-[#171B17] dark:text-[#F5F5F5] text-[#171B17] dark:hover:text-[#00D084] hover:text-black text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                             title="Ekspor Data Wilayah (CSV)"
+                            aria-label="Ekspor Data Wilayah (CSV)"
                         >
                             <Download class="w-3.5 h-3.5 dark:text-[#00D084] text-[#171B17]" />
                             <span class="hidden sm:inline">Ekspor CSV</span>
@@ -554,8 +557,9 @@ onUnmounted(() => {
                             v-if="currentRole === 'admin'"
                             type="button"
                             @click="emit('editRegion', kecamatan); emit('close');"
-                            class="h-9 px-3 rounded-xl dark:bg-[#00D084] dark:text-[#062117] hover:dark:bg-[#00F0A0] bg-[#171B17] text-white hover:bg-[#2A312A] font-bold text-xs inline-flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs"
+                            class="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 h-11 sm:h-9 px-3 rounded-xl dark:bg-[#00D084] dark:text-[#062117] hover:dark:bg-[#00F0A0] bg-[#171B17] text-white hover:bg-[#2A312A] font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-xs"
                             title="Edit Data Wilayah Ini"
+                            aria-label="Edit Data Wilayah Ini"
                         >
                             <Pencil class="w-3.5 h-3.5 stroke-[2.2]" />
                             <span class="hidden sm:inline">Edit Data</span>
@@ -565,7 +569,7 @@ onUnmounted(() => {
                         <button
                             type="button"
                             @click="emit('close')"
-                            class="w-9 h-9 rounded-xl dark:bg-[#181818] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] dark:text-[#B3B3B3] text-[#444C43] hover:text-rose-500 hover:border-rose-500/40 flex items-center justify-center transition-colors cursor-pointer"
+                            class="w-11 h-11 sm:w-9 sm:h-9 rounded-xl dark:bg-[#181818] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] dark:text-[#B3B3B3] text-[#444C43] hover:text-rose-500 hover:border-rose-500/40 flex items-center justify-center transition-colors cursor-pointer"
                             title="Tutup (Esc)"
                             aria-label="Tutup Detail Wilayah"
                         >
@@ -575,9 +579,9 @@ onUnmounted(() => {
                 </div>
 
                 <!-- 3-Stat Key Metrics Header Strip -->
-                <div class="grid grid-cols-3 gap-2.5 sm:gap-3 mt-4 pt-3 border-t dark:border-[#1E1E1E] border-[#E0E4DD]">
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-3 mt-4 pt-3 border-t dark:border-[#1E1E1E] border-[#E0E4DD]">
                     <!-- Luas Wilayah -->
-                    <div class="dark:bg-[#181818] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] rounded-xl p-2.5 flex items-center gap-3">
+                    <div class="dark:bg-[#181818] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] rounded-xl p-2.5 flex items-center gap-3 min-w-0">
                         <div class="w-9 h-9 rounded-lg dark:bg-[#181818] dark:text-[#00D084] dark:border-[#1E1E1E] bg-[#F4F5F2] text-[#171B17] border border-[#E0E4DD] flex items-center justify-center shrink-0">
                             <MapPin class="w-4 h-4" />
                         </div>
@@ -590,26 +594,26 @@ onUnmounted(() => {
                     </div>
 
                     <!-- Total Desa -->
-                    <div class="dark:bg-[#181818] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] rounded-xl p-2.5 flex items-center gap-3">
+                    <div class="dark:bg-[#181818] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] rounded-xl p-2.5 flex items-center gap-3 min-w-0">
                         <div class="w-9 h-9 rounded-lg dark:bg-[#181818] dark:text-[#00D084] dark:border-[#1E1E1E] bg-[#F4F5F2] text-[#171B17] border border-[#E0E4DD] flex items-center justify-center shrink-0">
                             <Building2 class="w-4 h-4" />
                         </div>
                         <div class="min-w-0">
                             <span class="text-[10px] uppercase font-semibold dark:text-[#B3B3B3] text-[#6E776D] block tracking-wider">Total Desa</span>
-                            <span class="text-sm sm:text-base font-bold font-mono dark:text-white text-[#171B17] tabular-nums block">
+                            <span class="text-sm sm:text-base font-bold font-mono dark:text-white text-[#171B17] tabular-nums truncate block">
                                 {{ desaList.length }} Desa/Kel.
                             </span>
                         </div>
                     </div>
 
                     <!-- Total Peternak -->
-                    <div class="dark:bg-[#181818] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] rounded-xl p-2.5 flex items-center gap-3">
+                    <div class="dark:bg-[#181818] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] rounded-xl p-2.5 flex items-center gap-3 min-w-0">
                         <div class="w-9 h-9 rounded-lg dark:bg-[#181818] dark:text-[#00D084] dark:border-[#1E1E1E] bg-[#F4F5F2] text-[#171B17] border border-[#E0E4DD] flex items-center justify-center shrink-0">
                             <Users class="w-4 h-4" />
                         </div>
                         <div class="min-w-0">
                             <span class="text-[10px] uppercase font-semibold dark:text-[#B3B3B3] text-[#6E776D] block tracking-wider">Peternak Terdata</span>
-                            <span class="text-sm sm:text-base font-bold font-mono dark:text-white text-[#171B17] tabular-nums block">
+                            <span class="text-sm sm:text-base font-bold font-mono dark:text-white text-[#171B17] tabular-nums truncate block">
                                 {{ formatAngka(estimatedFarmers) }} Peternak
                             </span>
                         </div>
@@ -617,11 +621,11 @@ onUnmounted(() => {
                 </div>
 
                 <!-- Internal Tab Navigation -->
-                <div class="flex items-center gap-2 mt-4 pt-2 border-t dark:border-[#1E1E1E] border-[#E0E4DD] overflow-x-auto">
+                <div class="flex items-center gap-2 mt-4 pt-2 border-t dark:border-[#1E1E1E] border-[#E0E4DD] overflow-x-auto no-scrollbar">
                     <button
                         type="button"
                         @click="activeTab = 'ringkasan'"
-                        class="px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                        class="px-3.5 py-1.5 min-h-[40px] sm:min-h-0 shrink-0 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
                         :class="activeTab === 'ringkasan'
                             ? 'dark:bg-[#063D2D] bg-[#171B17] text-white border dark:border-[#00D084]/40 border-[#171B17] dark:text-[#00D084]'
                             : 'dark:bg-[#181818] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] dark:text-[#B3B3B3] text-[#6E776D] hover:dark:text-[#F5F5F5] hover:text-[#171B17]'"
@@ -632,7 +636,7 @@ onUnmounted(() => {
                     <button
                         type="button"
                         @click="activeTab = 'desa'"
-                        class="px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1.5"
+                        class="px-3.5 py-1.5 min-h-[40px] sm:min-h-0 shrink-0 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1.5"
                         :class="activeTab === 'desa'
                             ? 'dark:bg-[#063D2D] bg-[#171B17] text-white border dark:border-[#00D084]/40 border-[#171B17] dark:text-[#00D084]'
                             : 'dark:bg-[#181818] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] dark:text-[#B3B3B3] text-[#6E776D] hover:dark:text-[#F5F5F5] hover:text-[#171B17]'"
@@ -644,7 +648,7 @@ onUnmounted(() => {
                         v-if="currentRole !== 'publik'"
                         type="button"
                         @click="activeTab = 'surveilans'"
-                        class="px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1.5"
+                        class="px-3.5 py-1.5 min-h-[40px] sm:min-h-0 shrink-0 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1.5"
                         :class="activeTab === 'surveilans'
                             ? 'dark:bg-[#063D2D] bg-[#171B17] text-white border dark:border-[#00D084]/40 border-[#171B17] dark:text-[#00D084]'
                             : 'dark:bg-[#181818] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] dark:text-[#B3B3B3] text-[#6E776D] hover:dark:text-[#F5F5F5] hover:text-[#171B17]'"
@@ -657,7 +661,7 @@ onUnmounted(() => {
                         v-if="currentRole === 'admin'"
                         type="button"
                         @click="activeTab = 'spasial'"
-                        class="px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1.5"
+                        class="px-3.5 py-1.5 min-h-[40px] sm:min-h-0 shrink-0 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1.5"
                         :class="activeTab === 'spasial'
                             ? 'dark:bg-[#063D2D] bg-[#171B17] text-white border dark:border-[#00D084]/40 border-[#171B17] dark:text-[#00D084]'
                             : 'dark:bg-[#181818] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] dark:text-[#B3B3B3] text-[#6E776D] hover:dark:text-[#F5F5F5] hover:text-[#171B17]'"
@@ -671,7 +675,7 @@ onUnmounted(() => {
             <!-- ==================================================== -->
             <!-- MODAL BODY                                           -->
             <!-- ==================================================== -->
-            <div class="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5 custom-scroll">
+            <div class="flex-1 overflow-y-auto overflow-x-hidden p-4 sm:p-6 space-y-5 custom-scroll">
                 
                 <!-- TAB 1: RINGKASAN & KOMODITAS -->
                 <div v-if="activeTab === 'ringkasan'" class="space-y-5">
@@ -954,11 +958,11 @@ onUnmounted(() => {
                                 <div class="flex items-center gap-2 dark:text-[#00D084] text-[#171B17]">
                                     <Building2 class="w-4 h-4" />
                                     <h4 class="font-bold text-xs uppercase tracking-wider dark:text-slate-200 text-[#171B17]">
-                                        Poskeswan &amp; RPH Wilayah
+                                        Puskeswan &amp; RPH Wilayah
                                     </h4>
                                 </div>
                                 <p class="text-xs dark:text-[#B3B3B3] text-[#6E776D] leading-relaxed">
-                                    Wilayah ini dilayani oleh <strong class="dark:text-[#00D084] text-[#171B17] font-mono">{{ kecamatan.poskeswan }} Unit</strong> Pos Pelayanan Kesehatan Hewan (Poskeswan) dan Rumah Potong Hewan (RPH) berstandar ASUH (Aman, Sehat, Utuh, dan Halal).
+                                    Wilayah ini dilayani oleh <strong class="dark:text-[#00D084] text-[#171B17] font-mono">{{ kecamatan.poskeswan }} Unit</strong> Pusat Kesehatan Hewan (Puskeswan) dan Rumah Potong Hewan (RPH) berstandar ASUH (Aman, Sehat, Utuh, dan Halal).
                                 </p>
                                 <div class="text-[11px] dark:text-slate-300 text-[#444C43] font-mono pt-1">
                                     ✓ Layanan Vaksinasi PMK &amp; LSD Gratis<br />
@@ -1061,7 +1065,7 @@ onUnmounted(() => {
                                     </span>
                                 </div>
                                 <div class="dark:bg-[#181818] bg-white border dark:border-[#1E1E1E] border-[#E0E4DD] rounded-xl p-2.5">
-                                    <span class="dark:text-[#B3B3B3] text-[#6E776D] text-[11px] block">Poskeswan / RPH:</span>
+                                    <span class="dark:text-[#B3B3B3] text-[#6E776D] text-[11px] block">Puskeswan / RPH:</span>
                                     <span class="font-mono font-bold dark:text-white text-[#171B17] text-sm tabular-nums">
                                         {{ kecamatan.poskeswan || 0 }} Unit Aktif
                                     </span>
@@ -1216,7 +1220,7 @@ onUnmounted(() => {
                                         <AlertTriangle class="w-4 h-4" />
                                     </div>
                                     <h4 class="font-display font-bold text-sm dark:text-white text-[#171B17]">
-                                        Penyakit Mulut &amp; Kuku (PMK)
+                                        Penyakit Mulut &amp; Kuku (PMK) — Tahun {{ kecamatan.kasus_tahun || kecamatan.tahun || 2026 }}
                                     </h4>
                                 </div>
                                 <span class="px-2.5 py-0.5 rounded-full text-xs font-mono font-bold" :class="kecamatan.pmk > 0 ? 'bg-rose-500/20 text-rose-400 border border-rose-500/30' : 'dark:bg-emerald-500/20 dark:text-emerald-400 dark:border-emerald-500/30 bg-[#F4F5F2] text-[#171B17] border border-[#E0E4DD]'">
@@ -1246,7 +1250,7 @@ onUnmounted(() => {
                                         <ShieldAlert class="w-4 h-4" />
                                     </div>
                                     <h4 class="font-display font-bold text-sm dark:text-white text-[#171B17]">
-                                        Lumpy Skin Disease (LSD)
+                                        Lumpy Skin Disease (LSD) — Tahun {{ kecamatan.kasus_tahun || kecamatan.tahun || 2026 }}
                                     </h4>
                                 </div>
                                 <span class="px-2.5 py-0.5 rounded-full text-xs font-mono font-bold" :class="kecamatan.lsd > 0 ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30' : 'dark:bg-emerald-500/20 dark:text-emerald-400 dark:border-emerald-500/30 bg-[#F4F5F2] text-[#171B17] border border-[#E0E4DD]'">
@@ -1263,7 +1267,7 @@ onUnmounted(() => {
                                 </div>
                                 <div class="flex justify-between">
                                     <span>Kesiagaan Obat:</span>
-                                    <strong class="dark:text-white text-[#171B17]">Stok Poskeswan Aman</strong>
+                                    <strong class="dark:text-white text-[#171B17]">Stok Puskeswan Aman</strong>
                                 </div>
                             </div>
                         </div>
@@ -1354,6 +1358,13 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+.no-scrollbar::-webkit-scrollbar {
+    display: none;
+}
+.no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+}
 .custom-scroll::-webkit-scrollbar {
     width: 5px;
     height: 5px;

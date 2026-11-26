@@ -112,7 +112,7 @@ const modules = [
                     <div class="space-y-2">
                         <div class="inline-flex items-center gap-2 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-700 dark:text-[#00D084]">
                             <Building2 class="h-3.5 w-3.5" />
-                            <span>Dinas Perikanan dan Peternakan Kabupaten Banyumas</span>
+                            <span>Dinas Pertanian Kabupaten Banyumas</span>
                         </div>
                         <h1 class="text-2xl font-bold tracking-tight text-slate-900 dark:text-[#F5F5F5]">
                             Dasbor Terpadu Peternakan Banyumas
@@ -173,7 +173,7 @@ const modules = [
                             {{ totalPoskeswan }}
                         </div>
                         <div class="mt-1 text-xs text-slate-500 dark:text-[#B3B3B3]">
-                            Unit Poskeswan &amp; RPH Aktif
+                            Unit Puskeswan &amp; RPH Aktif
                         </div>
                     </div>
                 </div>

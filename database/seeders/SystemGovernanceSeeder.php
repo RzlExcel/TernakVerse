@@ -531,7 +531,7 @@ class SystemGovernanceSeeder extends Seeder
             ],
             [
                 'key' => 'integration.smtp_from',
-                'value' => 'diskanak@banyumaskab.go.id',
+                'value' => 'dinpertan@banyumaskab.go.id',
                 'type' => 'string',
                 'group' => 'integration',
                 'description' => 'Alamat email pengirim resmi sistem',

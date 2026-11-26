@@ -49,7 +49,7 @@ const normalizedCardId = computed<'card-populasi' | 'card-produksi' | 'card-peny
     if (raw.includes('penyakit') || raw.includes('pmk') || raw.includes('lsd') || raw.includes('wabah')) {
         return 'card-penyakit';
     }
-    if (raw.includes('fasilitas') || raw.includes('rph') || raw.includes('poskeswan')) {
+    if (raw.includes('fasilitas') || raw.includes('rph') || raw.includes('puskeswan') || raw.includes('poskeswan')) {
         return 'card-fasilitas';
     }
     return 'card-populasi';
@@ -60,7 +60,7 @@ const DEFAULT_RPH_LIST: RphItem[] = [
     { id: 1, nama: 'Tambaksogra', kecamatan: 'Sumbang', pengelola: 'Pemerintah Kab. Banyumas', kapasitas: 50, jenis: 'Sapi & Kambing', status: 'Aktif Operasional', lat: -7.3852, lng: 109.2512 },
     { id: 2, nama: 'Sokaraja Lor', kecamatan: 'Sokaraja', pengelola: 'Pemerintah Kab. Banyumas', kapasitas: 40, jenis: 'Sapi', status: 'Aktif Operasional', lat: -7.4589, lng: 109.2845 },
     { id: 3, nama: 'Kradenan Sumpiuh', kecamatan: 'Sumpiuh', pengelola: 'Pemerintah Kab. Banyumas', kapasitas: 35, jenis: 'Sapi', status: 'Aktif Operasional', lat: -7.6120, lng: 109.3541 },
-    { id: 4, nama: 'Wangon', kecamatan: 'Wangon', pengelola: 'UPTD Diskanak', kapasitas: 30, jenis: 'Sapi & Kambing', status: 'Aktif Operasional', lat: -7.5187, lng: 109.0531 },
+    { id: 4, nama: 'Wangon', kecamatan: 'Wangon', pengelola: 'UPTD Dinas Pertanian', kapasitas: 30, jenis: 'Sapi & Kambing', status: 'Aktif Operasional', lat: -7.5187, lng: 109.0531 },
     { id: 5, nama: 'Ajibarang', kecamatan: 'Ajibarang', pengelola: 'Pemerintah Kab. Banyumas', kapasitas: 25, jenis: 'Sapi', status: 'Aktif Operasional', lat: -7.4124, lng: 109.0721 },
 ];
 
@@ -343,7 +343,7 @@ const donutCardSubtitle = computed(() => {
         case 'card-penyakit':
             return `Perbandingan sebaran PMK dan LSD di Banyumas (${yearLabel.value})`;
         case 'card-fasilitas':
-            return 'Sebaran Poskeswan & Rumah Potong Hewan Resmi';
+            return 'Sebaran Puskeswan & Rumah Potong Hewan Resmi';
         case 'card-populasi':
         default:
             return `Persentase populasi ternak berdasarkan jenis (${yearLabel.value})`;
@@ -451,7 +451,7 @@ const rawDonutSegments = computed<RawDonutSegment[]>(() => {
             const tot = m.totalFasilitas;
             return [
                 {
-                    label: 'Poskeswan',
+                    label: 'Puskeswan',
                     percentage: tot > 0 ? Math.round((m.poskeswanCount / tot) * 1000) / 10 : 0,
                     count: `${m.poskeswanCount} unit`,
                     color: '#32B9D0',

@@ -4,6 +4,7 @@ use App\Http\Controllers\Internal\AdminDataController;
 use App\Http\Controllers\Internal\DinasDashboardController;
 use App\Http\Controllers\Internal\MasterDataManagementController;
 use App\Http\Controllers\Internal\RbacManagementController;
+use App\Http\Middleware\EnsurePermission;
 use App\Http\Middleware\EnsureUserRole;
 use App\Models\AuditLog;
 use App\Services\ZoningEngineService;
@@ -17,7 +18,7 @@ use Illuminate\Support\Facades\Route;
 |--------------------------------------------------------------------------
 */
 
-Route::middleware([EnsureUserRole::class.':superadmin,admin,admin_dinas,stakeholder'])->group(function () {
+Route::middleware([EnsureUserRole::class.':superadmin,admin,admin_dinas,staff,stakeholder'])->group(function () {
 
     // =========================================================================
     // 1. DINAS DASHBOARD CONTROLLER (PETA, ANALITIK ECHARTS, LAPORAN RESMI)
@@ -42,53 +43,101 @@ Route::middleware([EnsureUserRole::class.':superadmin,admin,admin_dinas,stakehol
     });
 
     // =========================================================================
-    // 2. ADMIN DATA CONTROLLER (CRUD RESOURCE & AUDIT TRAIL)
+    // 2. ADMIN DATA CONTROLLER — OPERASIONAL (Admin & Super Admin)
     // =========================================================================
     Route::prefix('admin')->middleware(EnsureUserRole::class.':superadmin,admin,admin_dinas')->group(function () {
 
         // CRUD Populasi Ternak
-        Route::get('/populasi', [AdminDataController::class, 'indexPopulasi']);
-        Route::post('/populasi', [AdminDataController::class, 'storePopulasi']);
-        Route::get('/populasi/{id}', [AdminDataController::class, 'showPopulasi']);
-        Route::match(['put', 'patch'], '/populasi/{id}', [AdminDataController::class, 'updatePopulasi']);
-        Route::delete('/populasi/{id}', [AdminDataController::class, 'destroyPopulasi']);
+        Route::get('/populasi', [AdminDataController::class, 'indexPopulasi'])
+            ->middleware(EnsurePermission::class.':population.view');
+        Route::post('/populasi', [AdminDataController::class, 'storePopulasi'])
+            ->middleware(EnsurePermission::class.':population.create');
+        Route::get('/populasi/{id}', [AdminDataController::class, 'showPopulasi'])
+            ->middleware(EnsurePermission::class.':population.view');
+        Route::match(['put', 'patch'], '/populasi/{id}', [AdminDataController::class, 'updatePopulasi'])
+            ->middleware(EnsurePermission::class.':population.update');
+        Route::delete('/populasi/{id}', [AdminDataController::class, 'destroyPopulasi'])
+            ->middleware(EnsurePermission::class.':population.delete');
 
         // CRUD Produksi Ternak
-        Route::get('/produksi', [AdminDataController::class, 'indexProduksi']);
-        Route::post('/produksi', [AdminDataController::class, 'storeProduksi']);
-        Route::get('/produksi/{id}', [AdminDataController::class, 'showProduksi']);
-        Route::match(['put', 'patch'], '/produksi/{id}', [AdminDataController::class, 'updateProduksi']);
-        Route::delete('/produksi/{id}', [AdminDataController::class, 'destroyProduksi']);
+        Route::get('/produksi', [AdminDataController::class, 'indexProduksi'])
+            ->middleware(EnsurePermission::class.':production.view');
+        Route::post('/produksi', [AdminDataController::class, 'storeProduksi'])
+            ->middleware(EnsurePermission::class.':production.create');
+        Route::get('/produksi/{id}', [AdminDataController::class, 'showProduksi'])
+            ->middleware(EnsurePermission::class.':production.view');
+        Route::match(['put', 'patch'], '/produksi/{id}', [AdminDataController::class, 'updateProduksi'])
+            ->middleware(EnsurePermission::class.':production.update');
+        Route::delete('/produksi/{id}', [AdminDataController::class, 'destroyProduksi'])
+            ->middleware(EnsurePermission::class.':production.delete');
 
         // CRUD Kasus Penyakit (Wabah PMK & LSD)
-        Route::get('/penyakit', [AdminDataController::class, 'indexKasus']);
-        Route::post('/penyakit', [AdminDataController::class, 'storeKasus']);
-        Route::get('/penyakit/{id}', [AdminDataController::class, 'showKasus']);
-        Route::match(['put', 'patch'], '/penyakit/{id}', [AdminDataController::class, 'updateKasus']);
-        Route::delete('/penyakit/{id}', [AdminDataController::class, 'destroyKasus']);
+        Route::get('/penyakit', [AdminDataController::class, 'indexKasus'])
+            ->middleware(EnsurePermission::class.':disease.view');
+        Route::post('/penyakit', [AdminDataController::class, 'storeKasus'])
+            ->middleware(EnsurePermission::class.':disease.create');
+        Route::get('/penyakit/{id}', [AdminDataController::class, 'showKasus'])
+            ->middleware(EnsurePermission::class.':disease.view');
+        Route::match(['put', 'patch'], '/penyakit/{id}', [AdminDataController::class, 'updateKasus'])
+            ->middleware(EnsurePermission::class.':disease.update');
+        Route::delete('/penyakit/{id}', [AdminDataController::class, 'destroyKasus'])
+            ->middleware(EnsurePermission::class.':disease.delete');
 
         // CRUD Fasilitas Geospasial RPH
-        Route::get('/rph', [AdminDataController::class, 'indexRph']);
-        Route::post('/rph', [AdminDataController::class, 'storeRph']);
-        Route::get('/rph/{id}', [AdminDataController::class, 'showRph']);
-        Route::match(['put', 'patch'], '/rph/{id}', [AdminDataController::class, 'updateRph']);
-        Route::delete('/rph/{id}', [AdminDataController::class, 'destroyRph']);
+        Route::get('/rph', [AdminDataController::class, 'indexRph'])
+            ->middleware(EnsurePermission::class.':webgis.view');
+        Route::post('/rph', [AdminDataController::class, 'storeRph'])
+            ->middleware(EnsurePermission::class.':webgis.manage_points');
+        Route::get('/rph/{id}', [AdminDataController::class, 'showRph'])
+            ->middleware(EnsurePermission::class.':webgis.view');
+        Route::match(['put', 'patch'], '/rph/{id}', [AdminDataController::class, 'updateRph'])
+            ->middleware(EnsurePermission::class.':webgis.manage_points');
+        Route::delete('/rph/{id}', [AdminDataController::class, 'destroyRph'])
+            ->middleware(EnsurePermission::class.':webgis.manage_points');
 
         // Konfigurasi Parameter EWS & Rekalkulasi
-        Route::get('/ews/parameter', [AdminDataController::class, 'getParameters']);
-        Route::get('/ews/parameters', [AdminDataController::class, 'getParameters']);
-        Route::match(['post', 'put'], '/ews/parameter', [AdminDataController::class, 'updateParameters']);
-        Route::match(['post', 'put'], '/ews/parameters', [AdminDataController::class, 'updateParameters']);
+        Route::get('/ews/parameter', [AdminDataController::class, 'getParameters'])
+            ->middleware(EnsurePermission::class.':ews.view');
+        Route::get('/ews/parameters', [AdminDataController::class, 'getParameters'])
+            ->middleware(EnsurePermission::class.':ews.view');
+        Route::match(['post', 'put'], '/ews/parameter', [AdminDataController::class, 'updateParameters'])
+            ->middleware(EnsurePermission::class.':ews.manage_threshold');
+        Route::match(['post', 'put'], '/ews/parameters', [AdminDataController::class, 'updateParameters'])
+            ->middleware(EnsurePermission::class.':ews.manage_threshold');
         Route::post('/ews/kalkulasi-ulang', fn (ZoningEngineService $eng) => response()->json([
             'status' => 'success',
             'data' => $eng->recalculateZoning((int) date('Y'), (int) ceil(date('n') / 3)),
-        ]));
+        ]))->middleware(EnsurePermission::class.':ews.recalculate');
 
         // Ekspor Geospasial KUGI & ISO 19115 XML
-        Route::get('/geospasial/ekspor-kugi', [AdminDataController::class, 'eksporKugi']);
-        Route::get('/kugi/export', [AdminDataController::class, 'eksporKugi']);
-        Route::get('/geospasial/metadata-iso', [AdminDataController::class, 'eksporIsoXml']);
-        Route::get('/iso-xml/export', [AdminDataController::class, 'eksporIsoXml']);
+        Route::get('/geospasial/ekspor-kugi', [AdminDataController::class, 'eksporKugi'])
+            ->middleware(EnsurePermission::class.':reports.export_kugi');
+        Route::get('/kugi/export', [AdminDataController::class, 'eksporKugi'])
+            ->middleware(EnsurePermission::class.':reports.export_kugi');
+        Route::get('/geospasial/metadata-iso', [AdminDataController::class, 'eksporIsoXml'])
+            ->middleware(EnsurePermission::class.':reports.export_iso_xml');
+        Route::get('/iso-xml/export', [AdminDataController::class, 'eksporIsoXml'])
+            ->middleware(EnsurePermission::class.':reports.export_iso_xml');
+
+        // Master Data Management Routes — Operasional Lapangan
+        Route::prefix('master-data')->group(function () {
+            Route::post('/fasilitas', [MasterDataManagementController::class, 'storeFasilitas'])
+                ->middleware(EnsurePermission::class.':webgis.manage_points');
+            Route::match(['put', 'patch'], '/fasilitas/{id}', [MasterDataManagementController::class, 'updateFasilitas'])
+                ->middleware(EnsurePermission::class.':webgis.manage_points');
+            Route::delete('/fasilitas/{id}', [MasterDataManagementController::class, 'destroyFasilitas'])
+                ->middleware(EnsurePermission::class.':webgis.manage_points');
+            Route::match(['put', 'patch'], '/kecamatan/{id}/hmt', [MasterDataManagementController::class, 'updateKecamatanHmt'])
+                ->middleware(EnsurePermission::class.':population.update,webgis.manage_layers');
+            Route::post('/survey-quarterly', [MasterDataManagementController::class, 'storeSurveyQuarterly'])
+                ->middleware(EnsurePermission::class.':population.create,population.update,disease.create,disease.update');
+        });
+    });
+
+    // =========================================================================
+    // 3. ADMINISTRASI SISTEM (Super Admin Only + Fine-Grained Permission)
+    // =========================================================================
+    Route::prefix('admin')->middleware(EnsureUserRole::class.':superadmin')->group(function () {
 
         // Audit Trail Logging Forensik
         Route::get('/audit-logs', function () {
@@ -97,18 +146,14 @@ Route::middleware([EnsureUserRole::class.':superadmin,admin,admin_dinas,stakehol
                     ->orderByDesc('created_at')
                     ->paginate(50)
             );
-        });
+        })->middleware(EnsurePermission::class.':audit.view');
 
-        // Master Data Management Routes
+        // Master Data Configuration Routes (Super Admin Only)
         Route::prefix('master-data')->group(function () {
             Route::get('/', [MasterDataManagementController::class, 'index']);
             Route::post('/komoditas', [MasterDataManagementController::class, 'storeKomoditas']);
             Route::match(['put', 'patch'], '/komoditas/{id}', [MasterDataManagementController::class, 'updateKomoditas']);
             Route::delete('/komoditas/{id}', [MasterDataManagementController::class, 'destroyKomoditas']);
-            Route::post('/fasilitas', [MasterDataManagementController::class, 'storeFasilitas']);
-            Route::match(['put', 'patch'], '/fasilitas/{id}', [MasterDataManagementController::class, 'updateFasilitas']);
-            Route::delete('/fasilitas/{id}', [MasterDataManagementController::class, 'destroyFasilitas']);
-            Route::match(['put', 'patch'], '/kecamatan/{id}/hmt', [MasterDataManagementController::class, 'updateKecamatanHmt']);
             Route::get('/diseases', [MasterDataManagementController::class, 'indexDiseases']);
             Route::post('/diseases', [MasterDataManagementController::class, 'storeDisease']);
             Route::match(['put', 'patch'], '/diseases/{id}', [MasterDataManagementController::class, 'updateDisease']);
@@ -119,18 +164,24 @@ Route::middleware([EnsureUserRole::class.':superadmin,admin,admin_dinas,stakehol
             Route::delete('/production-categories/{id}', [MasterDataManagementController::class, 'destroyProductionCategory']);
             Route::get('/maintenance-status', [MasterDataManagementController::class, 'maintenanceStatus']);
             Route::post('/clear-cache', [MasterDataManagementController::class, 'clearCache']);
-            Route::post('/survey-quarterly', [MasterDataManagementController::class, 'storeSurveyQuarterly']);
         });
 
-        // Dynamic RBAC Management Routes
+        // Dynamic RBAC Management Routes (Super Admin Only + Fine-Grained Permission)
         Route::prefix('rbac')->group(function () {
-            Route::get('/roles', [RbacManagementController::class, 'indexRoles']);
-            Route::post('/roles', [RbacManagementController::class, 'storeRole']);
-            Route::put('/roles/{id}', [RbacManagementController::class, 'updateRole']);
-            Route::delete('/roles/{id}', [RbacManagementController::class, 'destroyRole']);
-            Route::get('/permissions', [RbacManagementController::class, 'indexPermissions']);
-            Route::get('/matrix', [RbacManagementController::class, 'matrix']);
-            Route::post('/assign', [RbacManagementController::class, 'assignPermissions']);
+            Route::get('/roles', [RbacManagementController::class, 'indexRoles'])
+                ->middleware(EnsurePermission::class.':rbac.view');
+            Route::post('/roles', [RbacManagementController::class, 'storeRole'])
+                ->middleware(EnsurePermission::class.':rbac.manage_roles');
+            Route::put('/roles/{id}', [RbacManagementController::class, 'updateRole'])
+                ->middleware(EnsurePermission::class.':rbac.manage_roles');
+            Route::delete('/roles/{id}', [RbacManagementController::class, 'destroyRole'])
+                ->middleware(EnsurePermission::class.':rbac.manage_roles');
+            Route::get('/permissions', [RbacManagementController::class, 'indexPermissions'])
+                ->middleware(EnsurePermission::class.':rbac.view');
+            Route::get('/matrix', [RbacManagementController::class, 'matrix'])
+                ->middleware(EnsurePermission::class.':rbac.view');
+            Route::post('/assign', [RbacManagementController::class, 'assignPermissions'])
+                ->middleware(EnsurePermission::class.':rbac.manage_permissions');
         });
     });
 

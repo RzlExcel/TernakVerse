@@ -56,8 +56,13 @@ final class UiUxTransformationVerificationTest extends TestCase
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page->component('Internal/DinasPortal', false));
 
-        $admin = new User(['id' => 1, 'name' => 'Super Admin', 'email' => 'admin@banyumaskab.go.id', 'role' => 'admin', 'aktif' => true]);
+        $admin = new User(['id' => 1, 'name' => 'Admin Dinas', 'email' => 'faiz.admin@banyumaskab.go.id', 'role' => 'admin', 'aktif' => true]);
         $this->actingAs($admin)->get('/internal/admin')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->component('Internal/AdminPortal', false));
+
+        $superadmin = new User(['id' => 99, 'name' => 'Super Admin', 'email' => 'superadmin@banyumaskab.go.id', 'role' => 'superadmin', 'aktif' => true]);
+        $this->actingAs($superadmin)->get('/internal/admin')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page->component('Internal/AdminPortal', false));
     }
@@ -373,13 +378,14 @@ final class UiUxTransformationVerificationTest extends TestCase
             'PANEL ADMIN',
             'Ctrl + K',
             '1 Okt 2026 - 31 Okt 2026',
-            'Satrio Wibowo',
+            'props.userName',
             'Portal Publik',
             'WebGIS Dinas',
         ];
         foreach ($topBarContracts as $contract) {
             $this->assertStringContainsString($contract, $topBarContent, "AdminTopBar.vue must contain '{$contract}'");
         }
+        $this->assertStringNotContainsString('Satrio Wibowo', $topBarContent, "AdminTopBar.vue must not contain removed placeholder 'Satrio Wibowo'");
 
         // 2. Verify AdminSidebarNav.vue contracts
         $sidebarPath = resource_path('js/components/ternakverse/admin/AdminSidebarNav.vue');
@@ -397,11 +403,12 @@ final class UiUxTransformationVerificationTest extends TestCase
             'Ekspor Laporan',
             'Pengaturan Akun',
             'Sistem Berjalan Normal',
-            'Dinas Perikanan dan Peternakan Kabupaten Banyumas',
+            'Dinas Pertanian Kabupaten Banyumas',
         ];
         foreach ($sidebarContracts as $contract) {
             $this->assertStringContainsString($contract, $sidebarContent, "AdminSidebarNav.vue must contain '{$contract}'");
         }
+        $this->assertStringNotContainsString('Dinas Perikanan', $sidebarContent, "AdminSidebarNav.vue must not contain legacy 'Dinas Perikanan' agency name");
 
         // 3. Verify AdminWelcomeBanner.vue contracts
         $welcomeBannerPath = resource_path('js/components/ternakverse/admin/dashboard/AdminWelcomeBanner.vue');
@@ -409,13 +416,14 @@ final class UiUxTransformationVerificationTest extends TestCase
         $welcomeBannerContent = (string) file_get_contents($welcomeBannerPath);
         $welcomeContracts = [
             'Selamat Datang',
-            'Satrio Wibowo',
+            'Ringkasan Operasional Peternakan',
             'Impor Data',
             '+ Tambah Komoditas',
         ];
         foreach ($welcomeContracts as $contract) {
             $this->assertStringContainsString($contract, $welcomeBannerContent, "AdminWelcomeBanner.vue must contain '{$contract}'");
         }
+        $this->assertStringNotContainsString('Satrio Wibowo', $welcomeBannerContent, "AdminWelcomeBanner.vue must not contain removed placeholder 'Satrio Wibowo'");
 
         // 4. Verify AdminKpiCards.vue contracts
         $kpiCardsPath = resource_path('js/components/ternakverse/admin/dashboard/AdminKpiCards.vue');
@@ -504,8 +512,13 @@ final class UiUxTransformationVerificationTest extends TestCase
         }
 
         // 10. Verify /internal/admin route renders Internal/AdminPortal component
-        $admin = new User(['id' => 1, 'name' => 'Super Admin', 'email' => 'admin@banyumaskab.go.id', 'role' => 'admin', 'aktif' => true]);
+        $admin = new User(['id' => 1, 'name' => 'Admin Dinas', 'email' => 'faiz.admin@banyumaskab.go.id', 'role' => 'admin', 'aktif' => true]);
         $this->actingAs($admin)->get('/internal/admin')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->component('Internal/AdminPortal', false));
+
+        $superadmin = new User(['id' => 99, 'name' => 'Super Admin', 'email' => 'superadmin@banyumaskab.go.id', 'role' => 'superadmin', 'aktif' => true]);
+        $this->actingAs($superadmin)->get('/internal/admin')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page->component('Internal/AdminPortal', false));
     }

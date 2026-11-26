@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue';
+import { getCsrfToken, refreshCsrfToken } from '@/lib/csrf';
 import {
     Database,
     Layers,
@@ -76,6 +77,7 @@ export interface DiseaseParameterZonasi {
     penyakit_id?: number;
     jendela_hari_aktif?: number;
     ambang_kuning_maks?: number;
+    ambang_merah_min?: number;
 }
 
 export interface DiseaseItem {
@@ -283,7 +285,7 @@ const fasilitasForm = ref<{
     nama_rph: '',
     alamat_lengkap: '',
     tipe_fasilitas: 'RPH',
-    status_operasional: 'Aktif Operasional',
+    status_operasional: 'Aktif',
     lat: -7.4243,
     lng: 109.2302,
     hari_pasaran: '',
@@ -337,7 +339,7 @@ const diseaseForm = ref<{
     tingkat_bahaya: 'Tinggi',
     masa_inkubasi_hari: 14,
     ambang_kuning: 5,
-    ambang_merah: 5,
+    ambang_merah: 6,
     deskripsi: '',
 });
 
@@ -368,12 +370,32 @@ const productionToDelete = ref<ProductionCategoryItem | null>(null);
 // -----------------------------------------------------------------------------
 // CSRF & HTTP CLIENT HELPER
 // -----------------------------------------------------------------------------
-function getCsrfToken(): string {
-    const meta = document.querySelector('meta[name="csrf-token"]') as HTMLMetaElement | null;
-    if (meta?.content) return meta.content;
-    const cookieMatch = document.cookie.match(/XSRF-TOKEN=([^;]+)/);
-    if (cookieMatch && cookieMatch[1]) return decodeURIComponent(cookieMatch[1]);
-    return '';
+async function csrfFetch(url: string, init: RequestInit = {}): Promise<Response> {
+    const buildHeaders = (csrfToken: string): Record<string, string> => ({
+        Accept: 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+        ...((init.headers as Record<string, string> | undefined) ?? {}),
+        'X-CSRF-TOKEN': csrfToken,
+    });
+
+    let response = await fetch(url, {
+        ...init,
+        credentials: 'include',
+        headers: buildHeaders(getCsrfToken()),
+    });
+
+    if (response.status === 419) {
+        const freshToken = await refreshCsrfToken();
+        if (freshToken) {
+            response = await fetch(url, {
+                ...init,
+                credentials: 'include',
+                headers: buildHeaders(freshToken),
+            });
+        }
+    }
+
+    return response;
 }
 
 function notify(message: string): void {
@@ -643,13 +665,10 @@ async function saveKomoditas(): Promise<void> {
             payload.kode = komoditasForm.value.kode.trim().toUpperCase();
         }
 
-        const response = await fetch(url, {
+        const response = await csrfFetch(url, {
             method,
             headers: {
                 'Content-Type': 'application/json',
-                'Accept': 'application/json',
-                'X-Requested-With': 'XMLHttpRequest',
-                'X-CSRF-TOKEN': getCsrfToken(),
             },
             body: JSON.stringify(payload),
         });
@@ -680,13 +699,8 @@ async function executeDeleteKomoditas(): Promise<void> {
 
     isSaving.value = true;
     try {
-        const response = await fetch(`/admin/api/commodities/${komoditasToDelete.value.id}`, {
+        const response = await csrfFetch(`/admin/api/commodities/${komoditasToDelete.value.id}`, {
             method: 'DELETE',
-            headers: {
-                'Accept': 'application/json',
-                'X-Requested-With': 'XMLHttpRequest',
-                'X-CSRF-TOKEN': getCsrfToken(),
-            },
         });
 
         const resData = await response.json();
@@ -709,6 +723,23 @@ async function executeDeleteKomoditas(): Promise<void> {
 // -----------------------------------------------------------------------------
 // CRUD - FASILITAS
 // -----------------------------------------------------------------------------
+function normalizeFacilityStatus(raw?: string | null): 'Aktif' | 'Renovasi' | 'Tidak Aktif' {
+    const val = String(raw ?? '').trim().toLowerCase();
+    if (val === 'renovasi' || val.includes('pemeliharaan') || val.includes('renov')) {
+        return 'Renovasi';
+    }
+    if (
+        val === 'tidak aktif' ||
+        val.includes('non-aktif') ||
+        val.includes('nonaktif') ||
+        val.includes('tutup') ||
+        val.includes('inactive')
+    ) {
+        return 'Tidak Aktif';
+    }
+    return 'Aktif';
+}
+
 function openCreateFasilitasModal(): void {
     isEditingFasilitas.value = false;
     const defaultKecId = kecamatanList.value.length > 0 ? kecamatanList.value[0]?.id ?? null : null;
@@ -717,7 +748,7 @@ function openCreateFasilitasModal(): void {
         nama_rph: '',
         alamat_lengkap: '',
         tipe_fasilitas: 'RPH',
-        status_operasional: 'Aktif Operasional',
+        status_operasional: 'Aktif',
         lat: -7.4243,
         lng: 109.2302,
         hari_pasaran: '',
@@ -736,7 +767,7 @@ function openEditFasilitasModal(item: FasilitasItem): void {
         nama_rph: item.nama_rph,
         alamat_lengkap: item.alamat_lengkap,
         tipe_fasilitas: item.tipe_fasilitas,
-        status_operasional: item.status_operasional,
+        status_operasional: normalizeFacilityStatus(item.status_operasional),
         lat: item.lat ?? item.latitude ?? -7.4243,
         lng: item.lng ?? item.longitude ?? 109.2302,
         hari_pasaran: item.hari_pasaran || '',
@@ -786,7 +817,7 @@ async function saveFasilitas(): Promise<void> {
             nama_rph: fasilitasForm.value.nama_rph.trim(),
             alamat_lengkap: fasilitasForm.value.alamat_lengkap.trim(),
             tipe_fasilitas: fasilitasForm.value.tipe_fasilitas,
-            status_operasional: fasilitasForm.value.status_operasional,
+            status_operasional: normalizeFacilityStatus(fasilitasForm.value.status_operasional),
             lat: latNum,
             lng: lngNum,
             hari_pasaran: fasilitasForm.value.hari_pasaran.trim() || null,
@@ -795,13 +826,10 @@ async function saveFasilitas(): Promise<void> {
             nomor_kontak: fasilitasForm.value.nomor_kontak.trim() || null,
         };
 
-        const response = await fetch(url, {
+        const response = await csrfFetch(url, {
             method,
             headers: {
                 'Content-Type': 'application/json',
-                'Accept': 'application/json',
-                'X-Requested-With': 'XMLHttpRequest',
-                'X-CSRF-TOKEN': getCsrfToken(),
             },
             body: JSON.stringify(payload),
         });
@@ -832,13 +860,8 @@ async function executeDeleteFasilitas(): Promise<void> {
 
     isSaving.value = true;
     try {
-        const response = await fetch(`/admin/api/facilities/${fasilitasToDelete.value.id}`, {
+        const response = await csrfFetch(`/admin/api/facilities/${fasilitasToDelete.value.id}`, {
             method: 'DELETE',
-            headers: {
-                'Accept': 'application/json',
-                'X-Requested-With': 'XMLHttpRequest',
-                'X-CSRF-TOKEN': getCsrfToken(),
-            },
         });
 
         const resData = await response.json();
@@ -880,13 +903,10 @@ async function saveKecamatanHmt(): Promise<void> {
 
     isSaving.value = true;
     try {
-        const response = await fetch(`/admin/api/kecamatan/${hmtForm.value.id}/hmt`, {
+        const response = await csrfFetch(`/admin/api/kecamatan/${hmtForm.value.id}/hmt`, {
             method: 'PUT',
             headers: {
                 'Content-Type': 'application/json',
-                'Accept': 'application/json',
-                'X-Requested-With': 'XMLHttpRequest',
-                'X-CSRF-TOKEN': getCsrfToken(),
             },
             body: JSON.stringify({ luas_hmt_ha: luas }),
         });
@@ -920,7 +940,7 @@ function openCreateDiseaseModal(): void {
         tingkat_bahaya: 'Tinggi',
         masa_inkubasi_hari: 14,
         ambang_kuning: 5,
-        ambang_merah: 5,
+        ambang_merah: 6,
         deskripsi: '',
     };
     isModalDiseaseOpen.value = true;
@@ -929,6 +949,8 @@ function openCreateDiseaseModal(): void {
 function openEditDiseaseModal(item: DiseaseItem): void {
     isEditingDisease.value = true;
     const pz = item.parameter_zonasi || item.parameterZonasi;
+    const ambangKuningMaks = pz?.ambang_kuning_maks ?? 5;
+    const ambangMerahMin = Math.max(pz?.ambang_merah_min ?? ambangKuningMaks + 1, ambangKuningMaks + 1);
     diseaseForm.value = {
         id: item.id,
         kode: item.kode,
@@ -937,8 +959,8 @@ function openEditDiseaseModal(item: DiseaseItem): void {
         hewan_rentan: item.hewan_rentan || '',
         tingkat_bahaya: item.tingkat_bahaya || 'Tinggi',
         masa_inkubasi_hari: pz?.jendela_hari_aktif ?? 14,
-        ambang_kuning: pz?.ambang_kuning_maks ?? 5,
-        ambang_merah: pz?.ambang_kuning_maks ?? 5,
+        ambang_kuning: ambangKuningMaks,
+        ambang_merah: ambangMerahMin,
         deskripsi: '',
     };
     isModalDiseaseOpen.value = true;
@@ -955,6 +977,21 @@ async function saveDisease(): Promise<void> {
         return;
     }
 
+    const ambangKuningMaks = Number(diseaseForm.value.ambang_kuning);
+    const ambangMerahMin = Number(diseaseForm.value.ambang_merah);
+
+    if (!Number.isFinite(ambangKuningMaks) || ambangKuningMaks < 1) {
+        notify('Ambang kasus kuning harus berupa angka minimal 1.');
+        return;
+    }
+
+    if (!Number.isFinite(ambangMerahMin) || ambangMerahMin <= ambangKuningMaks) {
+        notify('Ambang kasus merah harus lebih besar dari ambang kasus kuning (ambang_merah_min > ambang_kuning_maks).');
+        return;
+    }
+
+    const validatedAmbangMerahMin = Math.max(ambangMerahMin, ambangKuningMaks + 1);
+
     isSaving.value = true;
     try {
         const url = isEditingDisease.value
@@ -966,7 +1003,8 @@ async function saveDisease(): Promise<void> {
             nama: diseaseForm.value.nama.trim(),
             nama_latin: diseaseForm.value.nama_latin.trim() || null,
             tingkat_bahaya: diseaseForm.value.tingkat_bahaya,
-            ambang_kuning_maks: Number(diseaseForm.value.ambang_kuning) || 5,
+            ambang_kuning_maks: ambangKuningMaks,
+            ambang_merah_min: validatedAmbangMerahMin,
             jendela_hari_aktif: Number(diseaseForm.value.masa_inkubasi_hari) || 14,
         };
 
@@ -975,13 +1013,10 @@ async function saveDisease(): Promise<void> {
             payload.fcode = 'CA0010';
         }
 
-        const response = await fetch(url, {
+        const response = await csrfFetch(url, {
             method,
             headers: {
                 'Content-Type': 'application/json',
-                'Accept': 'application/json',
-                'X-Requested-With': 'XMLHttpRequest',
-                'X-CSRF-TOKEN': getCsrfToken(),
             },
             body: JSON.stringify(payload),
         });
@@ -1012,13 +1047,8 @@ async function executeDeleteDisease(): Promise<void> {
 
     isSaving.value = true;
     try {
-        const response = await fetch(`/admin/api/diseases/${diseaseToDelete.value.id}`, {
+        const response = await csrfFetch(`/admin/api/diseases/${diseaseToDelete.value.id}`, {
             method: 'DELETE',
-            headers: {
-                'Accept': 'application/json',
-                'X-Requested-With': 'XMLHttpRequest',
-                'X-CSRF-TOKEN': getCsrfToken(),
-            },
         });
 
         const resData = await response.json();
@@ -1087,13 +1117,10 @@ async function saveProductionCategory(): Promise<void> {
             satuan: productionForm.value.satuan.trim(),
         };
 
-        const response = await fetch(url, {
+        const response = await csrfFetch(url, {
             method,
             headers: {
                 'Content-Type': 'application/json',
-                'Accept': 'application/json',
-                'X-Requested-With': 'XMLHttpRequest',
-                'X-CSRF-TOKEN': getCsrfToken(),
             },
             body: JSON.stringify(payload),
         });
@@ -1124,13 +1151,8 @@ async function executeDeleteProductionCategory(): Promise<void> {
 
     isSaving.value = true;
     try {
-        const response = await fetch(`/admin/api/production-categories/${productionToDelete.value.id}`, {
+        const response = await csrfFetch(`/admin/api/production-categories/${productionToDelete.value.id}`, {
             method: 'DELETE',
-            headers: {
-                'Accept': 'application/json',
-                'X-Requested-With': 'XMLHttpRequest',
-                'X-CSRF-TOKEN': getCsrfToken(),
-            },
         });
 
         const resData = await response.json();
@@ -1680,7 +1702,7 @@ onMounted(() => {
                                     <div>
                                         <span
                                             class="px-2 py-0.5 rounded-full text-[10px] font-semibold border"
-                                            :class="item.status_operasional.includes('Aktif')
+                                            :class="/^aktif/i.test(item.status_operasional)
                                                 ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
                                                 : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20'"
                                         >
@@ -2338,9 +2360,9 @@ onMounted(() => {
                                 v-model="fasilitasForm.status_operasional"
                                 class="w-full h-9 px-3 rounded-lg bg-[#F4F5F2] dark:bg-[#1E1E1E] border border-[#E0E4DD] dark:border-[#293129] text-[#171B17] dark:text-[#F5F5F5] focus:outline-none focus:border-[#00D084]"
                             >
-                                <option value="Aktif Operasional">Aktif Operasional</option>
-                                <option value="Pemeliharaan Terjadwal">Pemeliharaan Terjadwal</option>
-                                <option value="Non-Aktif Sementara">Non-Aktif Sementara</option>
+                                <option value="Aktif">Aktif Operasional</option>
+                                <option value="Renovasi">Pemeliharaan / Renovasi</option>
+                                <option value="Tidak Aktif">Tidak Aktif</option>
                             </select>
                         </div>
 
@@ -2652,7 +2674,7 @@ onMounted(() => {
                         />
                     </div>
 
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
                         <div>
                             <label class="block font-semibold text-[#171B17] dark:text-[#F5F5F5] mb-1">
                                 Masa Inkubasi / Jendela Aktif (Hari) *
@@ -2681,7 +2703,23 @@ onMounted(() => {
                                 class="w-full h-9 px-3 rounded-lg bg-[#F4F5F2] dark:bg-[#1E1E1E] border border-[#E0E4DD] dark:border-[#293129] text-[#171B17] dark:text-[#F5F5F5] font-mono focus:outline-none focus:border-[#00D084]"
                             />
                             <p class="text-[10px] text-[#737B71] dark:text-[#858585] mt-0.5">
-                                Kasus 1 s/d ambang ini = Zona Kuning; Di atas ambang = Zona Merah.
+                                Kasus 1 s/d ambang ini = Zona Kuning.
+                            </p>
+                        </div>
+
+                        <div>
+                            <label class="block font-semibold text-[#171B17] dark:text-[#F5F5F5] mb-1">
+                                Ambang Kasus Merah (Bahaya) *
+                            </label>
+                            <input
+                                v-model="diseaseForm.ambang_merah"
+                                type="number"
+                                :min="Math.max(2, Number(diseaseForm.ambang_kuning || 1) + 1)"
+                                placeholder="6"
+                                class="w-full h-9 px-3 rounded-lg bg-[#F4F5F2] dark:bg-[#1E1E1E] border border-[#E0E4DD] dark:border-[#293129] text-[#171B17] dark:text-[#F5F5F5] font-mono focus:outline-none focus:border-[#00D084]"
+                            />
+                            <p class="text-[10px] text-[#737B71] dark:text-[#858585] mt-0.5">
+                                Minimal kasus Zona Merah (wajib lebih besar dari ambang kuning).
                             </p>
                         </div>
                     </div>

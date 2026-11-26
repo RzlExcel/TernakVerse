@@ -991,7 +991,7 @@ class MultiEngineLlmDriver implements LlmDriverInterface
                 $rekomendasi = match ($zona) {
                     'MERAH' => 'Pengawasan ketat lalu lintas ternak, pembatasan operasional pasar hewan terpadu, dan desinfeksi berkala bio-portal.',
                     'KUNING' => 'Vaksinasi massal ternak rentan, surveilans klinis aktif harian, dan kewajiban SKKH lintas batas.',
-                    default => 'Pertahankan biosekuriti kandang optimal, pemantauan rutin poskeswan, dan pelaporan berkala.',
+                    default => 'Pertahankan biosekuriti kandang optimal, pemantauan rutin Puskeswan, dan pelaporan berkala.',
                 };
 
                 return "### Status Zonasi Epidemiologi Ternak: {$wilayah}\n\n".
@@ -1080,7 +1080,7 @@ class MultiEngineLlmDriver implements LlmDriverInterface
                             "   - Status: {$status}{$kapasitas}\n";
                     }
 
-                    $output .= "\nSeluruh fasilitas resmi dipantau oleh medik veteriner berwenang Dinas Perikanan dan Peternakan Kabupaten Banyumas.";
+                    $output .= "\nSeluruh fasilitas resmi dipantau oleh medik veteriner berwenang Dinas Pertanian Kabupaten Banyumas.";
 
                     return $output;
                 }
@@ -1092,7 +1092,7 @@ class MultiEngineLlmDriver implements LlmDriverInterface
                     "3. **RPH Sokaraja**: Melayani pemotongan sapi dan kambing untuk area timur Banyumas.\n".
                     "4. **Pasar Hewan Ajibarang**: Pusat perdagangan ternak ruminansia Banyumas Barat (Hari Pasaran: Pon & Wage).\n".
                     "5. **Pasar Hewan Sokaraja**: Pusat perdagangan ternak Banyumas Timur (Hari Pasaran: Kliwon).\n".
-                    "6. **UPT Puskeswan Purwokerto & Cilongok**: Layanan medik veteriner, vaksinasi, dan penerbitan SKKH.\n\n".
+                    "6. **UPT Puskeswan Banyumas & Cilongok**: Layanan medik veteriner, vaksinasi, dan penerbitan SKKH.\n\n".
                     'Seluruh pemotongan wajib melalui pemeriksaan kesehatan hewan oleh medik veteriner sebelum dan sesudah dipotong.';
             }
         }
@@ -1110,11 +1110,11 @@ class MultiEngineLlmDriver implements LlmDriverInterface
                 "2. **Isolasi Lokasi Bangkai:** Pasang pembatas di sekitar kandang. Dilarang mendekati bangkai tanpa APD lengkap.\n".
                 "3. **Tutup Lubang Alami:** Sumbat lubang hidung, mulut, dan anus ternak dengan kapas atau kain yang dibasahi desinfektan pekat.\n".
                 "4. **Penguburan Aman:** Kubur bangkai sedalam minimal 2 meter di lokasi kejadian, lapisi dasar dan atas kubur dengan kapur tohor (gamping).\n".
-                "5. **Segera Lapor:** Hubungi UPT Poskeswan terdekat untuk investigasi epidemiologi resmi.\n\n".
-                "#### Kontak Darurat Poskeswan Kabupaten Banyumas:\n".
-                "- **Poskeswan Purwokerto:** 0812-3456-7890\n".
-                "- **Poskeswan Ajibarang / Cilongok:** 0812-3456-7892\n".
-                '- **Poskeswan Sokaraja:** 0812-3456-7891';
+                "5. **Segera Lapor:** Hubungi UPT Puskeswan terdekat untuk investigasi epidemiologi resmi.\n\n".
+                "#### Kontak Darurat Puskeswan Kabupaten Banyumas:\n".
+                "- **Puskeswan Purwokerto:** 0812-3456-7890\n".
+                "- **Puskeswan Ajibarang / Cilongok:** 0812-3456-7892\n".
+                '- **Puskeswan Sokaraja:** 0812-3456-7891';
         }
 
         // D. Clinical Triage: Bloat / Timpani / Kembung
@@ -1133,7 +1133,7 @@ class MultiEngineLlmDriver implements LlmDriverInterface
                 "4. **Gerakkan Ternak:** Ajak ternak berjalan perlahan; jangan biarkan ternak berbaring rebah.\n".
                 "5. **Hentikan Rumput Basah:** Hindari pemberian rumput muda yang basah berembun atau legum berlebihan.\n".
                 "6. **Trokar Darurat:** Pada kondisi kritis darurat asfiksia, tindakan trokarisasi hanya boleh dilakukan oleh tenaga medis veteriner terlatih.\n\n".
-                'Segera hubungi dokter hewan Poskeswan (Hotline: 0812-3456-7892) jika kembung tidak mereda dalam 30 menit.';
+                'Segera hubungi dokter hewan Puskeswan (Hotline: 0812-3456-7892) jika kembung tidak mereda dalam 30 menit.';
         }
 
         // E. Clinical Triage: Scabies / Gudik
@@ -1149,7 +1149,7 @@ class MultiEngineLlmDriver implements LlmDriverInterface
                 "2. **Pembersihan Kerak:** Mandikan ternak dengan air sabun hangat, gosok lembut kerak kulit menggunakan sikat halus agar pori-pori terbuka.\n".
                 "3. **Pengobatan Topikal:** Oleskan salep belerang (sulfur 10%), minyak neem, atau campuran belerang dan minyak kelapa pada area kulit yang berkerak.\n".
                 "4. **Sanitasi Kandang:** Bersihkan kandang dan semprot dengan desinfektan atau akarisida, lalu jemur peralatan kandang di bawah sinar matahari.\n".
-                '5. **Injeksi Antiparasit:** Hubungi petugas Poskeswan setempat untuk pemberian injeksi antiparasit (ivermectin) subkutan oleh tenaga medik veteriner.';
+                '5. **Injeksi Antiparasit:** Hubungi petugas Puskeswan setempat untuk pemberian injeksi antiparasit (ivermectin) subkutan oleh tenaga medik veteriner.';
         }
 
         // F. Clinical Triage: Mastitis / Ambing Radang
@@ -1164,7 +1164,7 @@ class MultiEngineLlmDriver implements LlmDriverInterface
                 "1. **Pemerahan Tuntas (Stripping):** Perah susu dari puting yang sakit sampai benar-benar tuntas 3-4 kali sehari. **Susu mastitis dilarang dikonsumsi atau dicampur ke tangki susu sehat!**\n".
                 "2. **Kompres & Cuci Antiseptik:** Kompres ambing dengan air hangat dan cuci/dipping puting menggunakan larutan antiseptik iodophor 0.5% sebelum dan sesudah perah.\n".
                 "3. **Sanitasi Alas Kandang:** Pastikan lantai kandang selalu kering dan bersih untuk mencegah masuknya bakteri lingkungan ke lubang puting.\n".
-                '4. **Terapi Medis:** Hubungi dokter hewan Poskeswan untuk pemberian antibiotik intramamari khusus mastitis. Jangan memberikan antibiotik sembarangan tanpa petunjuk dokter.';
+                '4. **Terapi Medis:** Hubungi dokter hewan Puskeswan untuk pemberian antibiotik intramamari khusus mastitis. Jangan memberikan antibiotik sembarangan tanpa petunjuk dokter.';
         }
 
         // G. Edukasi Daging ASUH & Ciri Daging Sehat vs Glonggongan/Celeng
@@ -1197,13 +1197,13 @@ class MultiEngineLlmDriver implements LlmDriverInterface
         ) {
             return "### Prosedur Pengurusan SKKH (Surat Keterangan Kesehatan Hewan) Banyumas\n\n".
                 "Surat Keterangan Kesehatan Hewan (SKKH) adalah dokumen wajib bagi setiap pengiriman ternak keluar atau masuk wilayah Kabupaten Banyumas guna mencegah penularan PMK, LSD, dan Anthrax.\n\n".
-                "#### Prosedur Pengurusan di Poskeswan:\n".
+                "#### Prosedur Pengurusan di Puskeswan:\n".
                 "1. **Ternak Memiliki Ear Tag:** Ternak wajib memiliki identitas resmi (barcode anting telinga Identik PKH).\n".
-                "2. **Pemeriksaan Fisik Klinis:** Medik veteriner Poskeswan memeriksa suhu tubuh, cermin hidung, mulut, kuku, serta riwayat vaksinasi ternak.\n".
+                "2. **Pemeriksaan Fisik Klinis:** Medik veteriner Puskeswan memeriksa suhu tubuh, cermin hidung, mulut, kuku, serta riwayat vaksinasi ternak.\n".
                 "3. **Wilayah Asal Aman:** Ternak harus berasal dari kecamatan non-karantina (bukan zona merah aktif).\n".
                 "4. **Desinfeksi Kendaraan:** Armada truk pengangkut wajib disemprot larutan desinfektan sebelum ternak dimuat.\n".
                 "5. **Masa Berlaku:** SKKH berlaku selama 1 sampai 3 hari sejak tanggal diterbitkan untuk perjalanan ke wilayah tujuan.\n\n".
-                'Layanan pengurusan SKKH dapat dilakukan di UPT Poskeswan Purwokerto, Ajibarang, Sokaraja, Wangon, atau Tambak.';
+                'Layanan pengurusan SKKH dapat dilakukan di UPT Puskeswan Purwokerto, Ajibarang, Sokaraja, Wangon, atau Tambak.';
         }
 
         // I. Fasilitas Pasar Hewan & Puskeswan
@@ -1239,8 +1239,8 @@ class MultiEngineLlmDriver implements LlmDriverInterface
                 "- **Zona Hijau:** Wilayah aman (0 kasus aktif). Perdagangan ternak normal dengan tetap melengkapi SKKH.\n\n".
                 "#### 2. Fitur Interaktif WebGIS:\n".
                 "- **Filter Penyakit & Komoditas:** Pilih layer PMK, LSD, atau komoditas sapi potong, perah, kambing, domba, dan unggas pada panel kontrol.\n".
-                "- **Klik Poligon Kecamatan:** Klik pada wilayah kecamatan untuk melihat popup statistik populasi, riwayat triwulan, dan kontak Poskeswan.\n".
-                '- **Layer Fasilitas:** Aktifkan titik lokasi RPH dan Poskeswan untuk mengetahui fasilitas terdekat dari lokasi Anda.';
+                "- **Klik Poligon Kecamatan:** Klik pada wilayah kecamatan untuk melihat popup statistik populasi, riwayat triwulan, dan kontak Puskeswan.\n".
+                '- **Layer Fasilitas:** Aktifkan titik lokasi RPH dan Puskeswan untuk mengetahui fasilitas terdekat dari lokasi Anda.';
         }
 
         // K. Sapaan Ramah & Dialek Lokal Banyumasan
@@ -1255,7 +1255,7 @@ class MultiEngineLlmDriver implements LlmDriverInterface
                 "2. **Cek Suhu & Rumen:** Priksa punapa awake benter (demam) utawi wetenge kembung (blenduk).\n".
                 "3. **Paringi Ombe Toya Anget:** Campur toya anget kaliyan gendhis abrit (gula aren) lan sakedhik sarem kangge mulihaken tenaga ternak.\n".
                 "4. **Pisah Kandang:** Candhak ternak ingkang gering wonten kandang kusus supados mboten nular.\n\n".
-                'Ampun diparingi obat kimia/antibiotik sembarangan. Mangga langsung kontak Poskeswan Banyumas (Hotline: 0812-3456-7892) supados dokter hewan enggal maringi tindakan.';
+                'Ampun diparingi obat kimia/antibiotik sembarangan. Mangga langsung kontak Puskeswan Banyumas (Hotline: 0812-3456-7892) supados dokter hewan enggal maringi tindakan.';
         }
 
         // L. Out-of-Scope (Coding, Politik, Resep Masakan Umum)
@@ -1287,13 +1287,13 @@ class MultiEngineLlmDriver implements LlmDriverInterface
                 "3. **Perawatan Suportif:** Berikan pakan lunak (rumput muda dicacah halus, bekatul hangat) dan air minum bersih yang dicampur gula merah/aren untuk menjaga energi tubuh.\n".
                 "4. **Perawatan Luka Lokal:** Oleskan larutan gliserin atau boraks gliserin pada lesi bibir/lidah secara hati-hati.\n".
                 "5. **Peringatan Kritis:** **DILARANG KERAS** memberikan antibiotik sembarangan tanpa resep/petunjuk dokter hewan berwenang!\n\n".
-                "#### Kontak Darurat Poskeswan Kabupaten Banyumas:\n".
-                "- **Poskeswan Purwokerto:** 0812-3456-7890 (Purwokerto Utara, Selatan, Barat, Timur)\n".
-                "- **Poskeswan Ajibarang:** 0812-3456-7892 (Ajibarang, Cilongok, Pekuncen, Gumelar)\n".
-                "- **Poskeswan Sokaraja:** 0812-3456-7891 (Sokaraja, Banyumas, Kalibagor, Patikraja)\n".
-                "- **Poskeswan Wangon:** 0812-3456-7893 (Wangon, Jatilawang, Rawalo, Lumbir)\n".
-                "- **Poskeswan Tambak:** 0812-3456-7894 (Tambak, Sumpiuh, Kemranjen)\n\n".
-                'Segera hubungi Poskeswan di atas agar petugas medik veteriner dapat melakukan inspeksi dan penanganan resmi di lokasi.';
+                "#### Kontak Darurat Puskeswan Kabupaten Banyumas:\n".
+                "- **Puskeswan Purwokerto:** 0812-3456-7890 (Purwokerto Utara, Selatan, Barat, Timur)\n".
+                "- **Puskeswan Ajibarang:** 0812-3456-7892 (Ajibarang, Cilongok, Pekuncen, Gumelar)\n".
+                "- **Puskeswan Sokaraja:** 0812-3456-7891 (Sokaraja, Banyumas, Kalibagor, Patikraja)\n".
+                "- **Puskeswan Wangon:** 0812-3456-7893 (Wangon, Jatilawang, Rawalo, Lumbir)\n".
+                "- **Puskeswan Tambak:** 0812-3456-7894 (Tambak, Sumpiuh, Kemranjen)\n\n".
+                'Segera hubungi Puskeswan di atas agar petugas medik veteriner dapat melakukan inspeksi dan penanganan resmi di lokasi.';
         }
 
         // N. Clinical Triage: Warning (WASPADA) LSD / Parasit Kulit
@@ -1308,7 +1308,7 @@ class MultiEngineLlmDriver implements LlmDriverInterface
                 "1. Lakukan isolasi ternak dan kendalikan vektor serangga (lalat, nyamuk, caplak) menggunakan kelambu kandang atau repelen ramah lingkungan.\n".
                 "2. Bersihkan luka luar pada kulit dengan antiseptik povidone-iodine untuk mencegah infeksi sekunder bakteri.\n".
                 "3. Pastikan kebersihan lantai kandang selalu kering dan tidak becek.\n".
-                '4. Hubungi petugas Poskeswan setempat untuk penjadwalan pemeriksaan medik dan pengobatan antibiotik/antiinflamasi terukur.';
+                '4. Hubungi petugas Puskeswan setempat untuk penjadwalan pemeriksaan medik dan pengobatan antibiotik/antiinflamasi terukur.';
         }
 
         // O. General Inquiries & Greetings

@@ -4,20 +4,26 @@ use App\Http\Controllers\AdminAuditLogController;
 use App\Http\Controllers\AdminPanelController;
 use App\Http\Controllers\DinasDashboardController;
 use App\Http\Controllers\Internal\MasterDataManagementController;
+use App\Http\Controllers\Internal\PuskeswanCsContactController;
 use App\Http\Controllers\Internal\SystemGovernanceController;
 use App\Http\Controllers\Internal\UatAdminController;
+use App\Http\Controllers\Internal\UserManagementController;
 use App\Http\Controllers\UatController;
 use App\Http\Middleware\CheckIpAccessAndMaintenance;
+use App\Http\Middleware\EnsurePermission;
 use App\Http\Middleware\EnsureUserRole;
 use App\Models\AuditLog;
 use App\Models\User;
+use App\Services\SystemGovernanceService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
 use Inertia\Inertia;
+use Laravel\Fortify\Features;
 
 /*
 |--------------------------------------------------------------------------
@@ -40,7 +46,7 @@ $publicPortalHandler = function (Request $request) {
             return redirect()->route('internal.admin');
         }
 
-        if ($role === 'stakeholder' || $role === 'dinas') {
+        if ($role && in_array($role, ['staff', 'stakeholder', 'dinas'], true)) {
             return redirect()->route('internal.dinas');
         }
     }
@@ -78,74 +84,89 @@ Route::get('/login', function () {
 })->name('login');
 
 Route::post('/internal/login', function (Request $request) {
-    $roleInput = (string) $request->input('role', 'dinas');
-    $roleSlug = ($roleInput === 'admin') ? 'admin' : 'stakeholder';
-    $emailInput = trim((string) $request->input('email', ''));
-    $email = $emailInput !== '' ? $emailInput : ($roleSlug === 'admin' ? 'admin.diskanak@banyumaskab.go.id' : 'drh.sulistyo@banyumaskab.go.id');
-    $password = (string) $request->input('password', '');
-
-    $authenticatedUser = null;
-    $dbOffline = false;
-
-    // Coba autentikasi via database jika koneksi aktif
-    try {
-        DB::connection()->getPdo();
-    } catch (Throwable) {
-        $dbOffline = true;
+    if (is_string($request->input('email'))) {
+        $request->merge([
+            'email' => strtolower(trim($request->input('email'))),
+        ]);
     }
 
-    if (! $dbOffline) {
-        try {
-            // Jika akun aparatur standar belum ada di database pada environment local/testing, lakukan auto-seed
-            if (app()->environment('local', 'testing')
-                && ! User::where('email', $email)->exists()
-                && in_array($email, ['drh.sulistyo@banyumaskab.go.id', 'admin.diskanak@banyumaskab.go.id', 'superadmin@banyumaskab.go.id', 'admin@banyumaskab.go.id', 'dinas@banyumaskab.go.id'], true)
-            ) {
-                Artisan::call('db:seed', ['--class' => 'Database\\Seeders\\UserRoleSeeder', '--force' => true]);
-            }
+    $validated = $request->validate([
+        'email' => ['required', 'email'],
+        'password' => ['required', 'string'],
+    ]);
 
-            if (Auth::attempt(['email' => $email, 'password' => $password])) {
-                $authenticatedUser = Auth::user();
+    $email = strtolower(trim((string) $validated['email']));
+    $password = (string) $validated['password'];
 
-                if (! (bool) $authenticatedUser->aktif) {
-                    Auth::logout();
+    // Penegakan kebijakan dinamis security.max_login_attempts per kombinasi email + IP
+    $loginThrottleKey = 'internal-login:'.sha1($email.'|'.(string) ($request->ip() ?? '127.0.0.1'));
+    $maxLoginAttempts = 5;
+    try {
+        $maxLoginAttempts = max(3, (int) app(SystemGovernanceService::class)->get('security.max_login_attempts', 5));
+    } catch (Throwable) {
+        $maxLoginAttempts = 5;
+    }
 
-                    try {
-                        if (Schema::hasTable('audit_logs') && class_exists(AuditLog::class)) {
-                            AuditLog::create([
-                                'user_id' => $authenticatedUser->id,
-                                'action' => 'LOGIN_FAILED',
-                                'table_name' => 'users',
-                                'record_id' => $authenticatedUser->id,
-                                'old_values' => null,
-                                'new_values' => [
-                                    'email' => $email,
-                                    'reason' => 'account_inactive',
-                                ],
-                                'ip_address' => $request->ip(),
-                                'user_agent' => $request->userAgent(),
-                                'created_at' => now(),
-                            ]);
-                        }
-                    } catch (Throwable) {
-                    }
+    if (RateLimiter::tooManyAttempts($loginThrottleKey, $maxLoginAttempts)) {
+        $seconds = RateLimiter::availableIn($loginThrottleKey);
+        $lockoutMessage = "Terlalu banyak percobaan login gagal. Silakan coba lagi dalam {$seconds} detik.";
 
-                    return back()->withErrors([
-                        'email' => 'Akun Anda dinonaktifkan. Hubungi Super Admin.',
-                    ]);
-                }
-            } else {
+        if ($request->expectsJson()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => $lockoutMessage,
+                'errors' => [
+                    'email' => [$lockoutMessage],
+                ],
+            ], 422);
+        }
+
+        return back()->withErrors([
+            'email' => $lockoutMessage,
+        ]);
+    }
+
+    $canonicalSeedEmails = [
+        'superadmin@banyumaskab.go.id',
+        'faiz.admin@banyumaskab.go.id',
+        'kusbiono.staff@banyumaskab.go.id',
+        'utami.staff@banyumaskab.go.id',
+    ];
+
+    $authenticatedUser = null;
+    $inactiveBlocked = false;
+
+    try {
+        DB::connection()->getPdo();
+
+        // Jika akun aparatur kanonik belum ada di database pada environment local/testing, lakukan auto-seed
+        if (app()->environment('local', 'testing')
+            && in_array($email, $canonicalSeedEmails, true)
+            && ! User::query()->whereRaw('LOWER(email) = ?', [$email])->exists()
+        ) {
+            Artisan::call('db:seed', ['--class' => 'Database\\Seeders\\UserRoleSeeder', '--force' => true]);
+        }
+
+        $lookupEmail = User::query()->whereRaw('LOWER(email) = ?', [$email])->value('email') ?? $email;
+
+        if (Auth::attempt(['email' => $lookupEmail, 'password' => $password])) {
+            $candidate = Auth::user();
+
+            if (! (bool) $candidate->aktif) {
+                $inactiveBlocked = true;
+                Auth::logout();
+
                 try {
                     if (Schema::hasTable('audit_logs') && class_exists(AuditLog::class)) {
                         AuditLog::create([
-                            'user_id' => null,
+                            'user_id' => $candidate->id,
                             'action' => 'LOGIN_FAILED',
                             'table_name' => 'users',
-                            'record_id' => null,
+                            'record_id' => $candidate->id,
                             'old_values' => null,
                             'new_values' => [
                                 'email' => $email,
-                                'reason' => 'invalid_credentials',
+                                'reason' => 'account_inactive',
                             ],
                             'ip_address' => $request->ip(),
                             'user_agent' => $request->userAgent(),
@@ -154,54 +175,64 @@ Route::post('/internal/login', function (Request $request) {
                     }
                 } catch (Throwable) {
                 }
+            } elseif (
+                Features::enabled(Features::twoFactorAuthentication())
+                && method_exists($candidate, 'hasEnabledTwoFactorAuthentication')
+                && $candidate->hasEnabledTwoFactorAuthentication()
+            ) {
+                Auth::logout();
+                $request->session()->put([
+                    'login.id' => $candidate->getKey(),
+                    'login.remember' => false,
+                ]);
+                RateLimiter::clear($loginThrottleKey);
 
-                return back()->withErrors([
-                    'email' => 'Kredensial yang diberikan tidak cocok dengan data kami.',
+                return redirect()->route('two-factor.login');
+            } else {
+                $authenticatedUser = $candidate;
+            }
+        }
+    } catch (Throwable) {
+        $authenticatedUser = null;
+    }
+
+    if ($inactiveBlocked) {
+        RateLimiter::hit($loginThrottleKey, 60);
+
+        return back()->withErrors([
+            'email' => 'Akun Anda dinonaktifkan. Hubungi Super Admin.',
+        ]);
+    }
+
+    if (! $authenticatedUser) {
+        RateLimiter::hit($loginThrottleKey, 60);
+
+        try {
+            if (Schema::hasTable('audit_logs') && class_exists(AuditLog::class)) {
+                AuditLog::create([
+                    'user_id' => null,
+                    'action' => 'LOGIN_FAILED',
+                    'table_name' => 'users',
+                    'record_id' => null,
+                    'old_values' => null,
+                    'new_values' => [
+                        'email' => $email,
+                        'reason' => 'invalid_credentials',
+                    ],
+                    'ip_address' => $request->ip(),
+                    'user_agent' => $request->userAgent(),
+                    'created_at' => now(),
                 ]);
             }
         } catch (Throwable) {
-            $dbOffline = true;
         }
+
+        return back()->withErrors([
+            'email' => 'Kredensial yang diberikan tidak cocok dengan data kami.',
+        ]);
     }
 
-    // Fallback akun in-memory HANYA jika DB offline DAN environment testing
-    if (! $authenticatedUser) {
-        if ($dbOffline && app()->environment('testing')) {
-            $authenticatedUser = new User([
-                'id' => $roleSlug === 'admin' ? 1 : 2,
-                'nama' => $roleSlug === 'admin' ? 'Super Administrator' : 'drh. Sulistyo (Petugas Dinas)',
-                'name' => $roleSlug === 'admin' ? 'Super Administrator' : 'drh. Sulistyo (Petugas Dinas)',
-                'email' => $email,
-                'role' => $roleSlug,
-                'aktif' => true,
-            ]);
-            Auth::login($authenticatedUser);
-        } else {
-            try {
-                if (Schema::hasTable('audit_logs') && class_exists(AuditLog::class)) {
-                    AuditLog::create([
-                        'user_id' => null,
-                        'action' => 'LOGIN_FAILED',
-                        'table_name' => 'users',
-                        'record_id' => null,
-                        'old_values' => null,
-                        'new_values' => [
-                            'email' => $email,
-                            'reason' => 'invalid_credentials',
-                        ],
-                        'ip_address' => $request->ip(),
-                        'user_agent' => $request->userAgent(),
-                        'created_at' => now(),
-                    ]);
-                }
-            } catch (Throwable) {
-            }
-
-            return back()->withErrors([
-                'email' => 'Kredensial yang diberikan tidak cocok dengan data kami.',
-            ]);
-        }
-    }
+    RateLimiter::clear($loginThrottleKey);
 
     try {
         if (Schema::hasTable('audit_logs') && class_exists(AuditLog::class)) {
@@ -235,6 +266,10 @@ Route::post('/internal/login', function (Request $request) {
         return redirect()->route('internal.admin');
     }
 
+    if (in_array($authenticatedUser->role, ['staff', 'stakeholder'], true)) {
+        return redirect()->route('internal.dinas');
+    }
+
     return redirect()->route('internal.dinas');
 })->middleware('throttle:10,1')->name('internal.login.submit');
 
@@ -258,8 +293,8 @@ Route::get('/csrf-token', function () {
     ])->header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
 })->middleware('throttle:60,1')->name('csrf.token');
 
-// 3. PORTAL DINAS (Analisis Kuantitatif & Kewaspadaan Wabah)
-Route::middleware([CheckIpAccessAndMaintenance::class, EnsureUserRole::class.':superadmin,admin_dinas,admin,stakeholder'])->group(function () {
+// 3. PORTAL DINAS (Analisis Kuantitatif & Kewaspadaan Wabah — Read-Only untuk Staff/Stakeholder)
+Route::middleware([CheckIpAccessAndMaintenance::class, EnsureUserRole::class.':superadmin,admin_dinas,admin,staff,stakeholder'])->group(function () {
     Route::get('/internal/dinas', function () {
         return Inertia::render('Internal/DinasPortal');
     })->name('internal.dinas');
@@ -272,7 +307,7 @@ Route::middleware([CheckIpAccessAndMaintenance::class, EnsureUserRole::class.':s
     Route::get('/internal/laporan/ekspor-excel', fn (Request $r) => app(App\Http\Controllers\Internal\DinasDashboardController::class)->downloadLaporan($r->merge(['format' => 'excel'])))->name('internal.laporan.excel');
 });
 
-// 4. PANEL ADMIN TEKNIS (Staf Teknis - Tata Letak 1160px & CRUD Data)
+// 4. PANEL ADMIN TEKNIS — OPERASIONAL (Admin & Super Admin)
 Route::middleware([CheckIpAccessAndMaintenance::class, EnsureUserRole::class.':superadmin,admin_dinas,admin'])->group(function () {
     Route::get('/internal/admin', function () {
         return Inertia::render('Internal/AdminPortal');
@@ -281,22 +316,57 @@ Route::middleware([CheckIpAccessAndMaintenance::class, EnsureUserRole::class.':s
     // Dasbor UAT Internal
     Route::get('/internal/admin/uat', [UatAdminController::class, 'dashboard'])->name('internal.admin.uat');
 
-    // Panel Admin Proteksi Penuh & Audit Logs
+    // Panel Admin Operasional & Preferensi Profil Pribadi
     Route::prefix('admin')->name('admin.')->group(function () {
         Route::get('/panel', [AdminPanelController::class, 'index'])->name('panel');
-        Route::get('/audit-logs', [AdminAuditLogController::class, 'index'])->name('audit-logs');
 
-        // Master Data Management API (Komoditas, Fasilitas RPH, Lahan HMT, Penyakit, Produksi, Maintenance)
         Route::prefix('api')->name('api.')->group(function () {
+            Route::match(['patch', 'put'], '/profile/preferences', [UserManagementController::class, 'updateOwnPreferences'])->name('profile.preferences.update');
+
+            Route::post('/facilities', [MasterDataManagementController::class, 'storeFasilitas'])
+                ->middleware(EnsurePermission::class.':webgis.manage_points')
+                ->name('facilities.store');
+            Route::put('/facilities/{id}', [MasterDataManagementController::class, 'updateFasilitas'])
+                ->middleware(EnsurePermission::class.':webgis.manage_points')
+                ->name('facilities.update');
+            Route::delete('/facilities/{id}', [MasterDataManagementController::class, 'destroyFasilitas'])
+                ->middleware(EnsurePermission::class.':webgis.manage_points')
+                ->name('facilities.destroy');
+            Route::put('/kecamatan/{id}/hmt', [MasterDataManagementController::class, 'updateKecamatanHmt'])
+                ->middleware(EnsurePermission::class.':population.update,webgis.manage_layers')
+                ->name('kecamatan.hmt.update');
+            Route::post('/survey-quarterly', [MasterDataManagementController::class, 'storeSurveyQuarterly'])
+                ->middleware(EnsurePermission::class.':population.create,population.update,disease.create,disease.update')
+                ->name('survey.quarterly.store');
+
+            // UAT Administration API
+            Route::prefix('uat')->name('uat.')->group(function () {
+                Route::get('/dashboard', [UatAdminController::class, 'apiDashboardData'])->name('dashboard');
+                Route::get('/submissions', [UatAdminController::class, 'apiSubmissions'])->name('submissions');
+                Route::get('/submissions/{id}', [UatAdminController::class, 'apiSubmissionDetail'])->name('submissions.detail');
+                Route::delete('/submissions/{id}', [UatAdminController::class, 'destroy'])->name('submissions.destroy');
+                Route::get('/export/pdf', [UatAdminController::class, 'exportPdf'])->name('export.pdf');
+                Route::get('/export/excel', [UatAdminController::class, 'exportExcel'])->name('export.excel');
+                Route::get('/submissions/{id}/export/pdf', [UatAdminController::class, 'exportSinglePdf'])->name('submissions.export.pdf');
+                Route::post('/import', [UatAdminController::class, 'importSpreadsheet'])->name('import');
+            });
+        });
+    });
+});
+
+// 4B. PANEL ADMINISTRASI SISTEM (Super Admin Only — Audit, Master Data Config, User Management, Governance)
+Route::middleware([CheckIpAccessAndMaintenance::class, EnsureUserRole::class.':superadmin'])->group(function () {
+    Route::prefix('admin')->name('admin.')->group(function () {
+        Route::get('/audit-logs', [AdminAuditLogController::class, 'index'])
+            ->middleware(EnsurePermission::class.':audit.view')
+            ->name('audit-logs');
+
+        Route::prefix('api')->name('api.')->group(function () {
+            // Master Data Config API (Komoditas, Penyakit, Kategori Produksi, Maintenance)
             Route::get('/master-data', [MasterDataManagementController::class, 'index'])->name('master-data');
             Route::post('/commodities', [MasterDataManagementController::class, 'storeKomoditas'])->name('commodities.store');
             Route::put('/commodities/{id}', [MasterDataManagementController::class, 'updateKomoditas'])->name('commodities.update');
             Route::delete('/commodities/{id}', [MasterDataManagementController::class, 'destroyKomoditas'])->name('commodities.destroy');
-            Route::post('/facilities', [MasterDataManagementController::class, 'storeFasilitas'])->name('facilities.store');
-            Route::put('/facilities/{id}', [MasterDataManagementController::class, 'updateFasilitas'])->name('facilities.update');
-            Route::delete('/facilities/{id}', [MasterDataManagementController::class, 'destroyFasilitas'])->name('facilities.destroy');
-            Route::put('/kecamatan/{id}/hmt', [MasterDataManagementController::class, 'updateKecamatanHmt'])->name('kecamatan.hmt.update');
-            Route::post('/survey-quarterly', [MasterDataManagementController::class, 'storeSurveyQuarterly'])->name('survey.quarterly.store');
 
             // CRUD Penyakit & Parameter EWS
             Route::get('/diseases', [MasterDataManagementController::class, 'indexDiseases'])->name('diseases.index');
@@ -314,16 +384,28 @@ Route::middleware([CheckIpAccessAndMaintenance::class, EnsureUserRole::class.':s
             Route::get('/maintenance/status', [MasterDataManagementController::class, 'maintenanceStatus'])->name('maintenance.status');
             Route::post('/maintenance/clear-cache', [MasterDataManagementController::class, 'clearCache'])->name('maintenance.clear-cache');
 
-            // UAT Administration API
-            Route::prefix('uat')->name('uat.')->group(function () {
-                Route::get('/dashboard', [UatAdminController::class, 'apiDashboardData'])->name('dashboard');
-                Route::get('/submissions', [UatAdminController::class, 'apiSubmissions'])->name('submissions');
-                Route::get('/submissions/{id}', [UatAdminController::class, 'apiSubmissionDetail'])->name('submissions.detail');
-                Route::delete('/submissions/{id}', [UatAdminController::class, 'destroy'])->name('submissions.destroy');
-                Route::get('/export/pdf', [UatAdminController::class, 'exportPdf'])->name('export.pdf');
-                Route::get('/export/excel', [UatAdminController::class, 'exportExcel'])->name('export.excel');
-                Route::get('/submissions/{id}/export/pdf', [UatAdminController::class, 'exportSinglePdf'])->name('submissions.export.pdf');
-                Route::post('/import', [UatAdminController::class, 'importSpreadsheet'])->name('import');
+            // Kontak CS Puskeswan (Super Admin Only)
+            Route::prefix('puskeswan-cs')->name('puskeswan-cs.')->group(function () {
+                Route::get('/', [PuskeswanCsContactController::class, 'index'])->name('index');
+                Route::post('/', [PuskeswanCsContactController::class, 'store'])->name('store');
+                Route::put('/{id}', [PuskeswanCsContactController::class, 'update'])->name('update');
+                Route::delete('/{id}', [PuskeswanCsContactController::class, 'destroy'])->name('destroy');
+            });
+
+            // Manajemen Pengguna Internal (Super Admin Only + Fine-Grained Permission)
+            Route::prefix('users')->name('users.')->group(function () {
+                Route::get('/', [UserManagementController::class, 'index'])
+                    ->middleware(EnsurePermission::class.':users.view')
+                    ->name('index');
+                Route::post('/', [UserManagementController::class, 'store'])
+                    ->middleware(EnsurePermission::class.':users.create')
+                    ->name('store');
+                Route::put('/{id}', [UserManagementController::class, 'update'])
+                    ->middleware(EnsurePermission::class.':users.update')
+                    ->name('update');
+                Route::delete('/{id}', [UserManagementController::class, 'destroy'])
+                    ->middleware(EnsurePermission::class.':users.delete')
+                    ->name('destroy');
             });
 
             // Governance & System Administration (Super Admin Only)
@@ -356,6 +438,7 @@ Route::middleware([CheckIpAccessAndMaintenance::class, EnsureUserRole::class.':s
                 Route::get('/ip-rules', [SystemGovernanceController::class, 'indexIpAccessRules'])->name('ip-rules.index');
                 Route::post('/ip-rules', [SystemGovernanceController::class, 'storeIpAccessRule'])->name('ip-rules.store');
                 Route::delete('/ip-rules/{id}', [SystemGovernanceController::class, 'destroyIpAccessRule'])->name('ip-rules.destroy');
+                Route::get('/security-policies', [SystemGovernanceController::class, 'indexSecurityPolicies'])->name('security-policies.index');
                 Route::match(['put', 'post'], '/security-policies', [SystemGovernanceController::class, 'updateSecurityPolicies'])->name('security-policies.update');
 
                 // 5. Observability & Auditing
@@ -375,6 +458,37 @@ Route::middleware([CheckIpAccessAndMaintenance::class, EnsureUserRole::class.':s
 // 5. DISPATCHER DASHBOARD (Redirect cerdas sesuai peran pengguna setelah autentikasi)
 Route::get('/dashboard', function (Request $request) {
     $user = $request->user();
+    if ($user && $user->aktif === false) {
+        try {
+            Auth::guard('web')->logout();
+        } catch (Throwable) {
+            // Guard non-session tidak mendukung logout()
+        }
+
+        if ($request->hasSession()) {
+            $request->session()->forget([
+                'authenticated_user_id',
+                'authenticated_role',
+                'authenticated_email',
+                'authenticated_name',
+            ]);
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+        }
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'status' => 'error',
+                'error_code' => 'ACCOUNT_INACTIVE',
+                'message' => 'Akun Anda dinonaktifkan. Hubungi Super Admin.',
+            ], 403);
+        }
+
+        return redirect()->route('internal.login')->withErrors([
+            'email' => 'Akun Anda dinonaktifkan. Hubungi Super Admin.',
+        ]);
+    }
+
     if ($user && in_array($user->role, ['superadmin', 'admin', 'admin_dinas'], true)) {
         return redirect()->route('internal.admin');
     }

@@ -31,6 +31,8 @@ final class ComprehensiveRbacAuditTest extends TestCase
 
     protected User $admin;
 
+    protected User $staff;
+
     protected User $stakeholder;
 
     protected User $inactiveUser;
@@ -60,6 +62,7 @@ final class ComprehensiveRbacAuditTest extends TestCase
                 $gov->set('banner.message', '');
                 $gov->set('banner.level', '');
                 $gov->setFeature('maintenance_banner', false);
+                $gov->invalidateIpRulesCache();
             } catch (\Throwable) {
             }
         }
@@ -107,6 +110,20 @@ final class ComprehensiveRbacAuditTest extends TestCase
         $this->admin->role = 'admin';
         $this->admin->save();
 
+        $this->staff = User::firstOrCreate(
+            ['email' => 'staff.audit@banyumaskab.go.id'],
+            [
+                'name' => 'Staff Dinas Audit',
+                'nama' => 'Staff Dinas Audit',
+                'role' => 'staff',
+                'password' => bcrypt('AuditPassword123!'),
+                'aktif' => true,
+            ]
+        );
+        $this->staff->aktif = true;
+        $this->staff->role = 'staff';
+        $this->staff->save();
+
         $this->stakeholder = User::firstOrCreate(
             ['email' => 'stakeholder.audit@banyumaskab.go.id'],
             [
@@ -145,6 +162,7 @@ final class ComprehensiveRbacAuditTest extends TestCase
                 $gov->set('banner.message', '');
                 $gov->set('banner.level', '');
                 $gov->setFeature('maintenance_banner', false);
+                $gov->invalidateIpRulesCache();
             } catch (\Throwable) {
             }
         }
@@ -281,142 +299,203 @@ final class ComprehensiveRbacAuditTest extends TestCase
         // RBAC Roles API
         $this->getJson('/api/v1/internal/admin/rbac/roles')
             ->assertStatus(401);
+
+        // User Management & Puskeswan CS APIs
+        $this->getJson('/admin/api/users')
+            ->assertStatus(401);
+
+        $this->getJson('/admin/api/puskeswan-cs')
+            ->assertStatus(401);
     }
 
     // =========================================================================
-    // 2. STAKEHOLDER / DINAS ROLE (role: stakeholder) AUDIT MATRIX
+    // 2. STAFF & STAKEHOLDER / DINAS ROLE (role: staff & stakeholder) AUDIT MATRIX
     // =========================================================================
 
     /**
-     * Requirement 2.1: Stakeholder can access Dinas portal, dashboard, and executive PDF report.
+     * Requirement 2.1: Staff and Stakeholder can access Dinas portal, dashboard, and executive PDF/Excel reports.
      */
     public function test_stakeholder_can_access_dinas_portal_and_dashboard_and_export_pdf(): void
     {
-        $this->actingAs($this->stakeholder)
-            ->get('/internal/dinas')
-            ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page->component('Internal/DinasPortal', false));
+        $readOnlyUsers = [
+            'staff' => $this->staff,
+            'stakeholder' => $this->stakeholder,
+        ];
 
-        $this->actingAs($this->stakeholder)
-            ->get('/dinas/dashboard')
-            ->assertOk();
+        foreach ($readOnlyUsers as $user) {
+            $this->actingAs($user)
+                ->get('/internal/dinas')
+                ->assertOk()
+                ->assertInertia(fn (Assert $page) => $page->component('Internal/DinasPortal', false));
 
-        // PDF download with parameter
-        $pdfResponse = $this->actingAs($this->stakeholder)
-            ->get('/internal/laporan/ekspor-pdf?tahun=2026');
-        $pdfResponse->assertOk();
-        $pdfResponse->assertHeader('Content-Type', 'application/pdf');
+            $this->actingAs($user)
+                ->get('/dinas/dashboard')
+                ->assertOk();
 
-        // PDF download default year
-        $pdfDefault = $this->actingAs($this->stakeholder)
-            ->get('/internal/laporan/ekspor-pdf');
-        $pdfDefault->assertOk();
-        $pdfDefault->assertHeader('Content-Type', 'application/pdf');
+            // PDF download with parameter
+            $pdfResponse = $this->actingAs($user)
+                ->get('/internal/laporan/ekspor-pdf?tahun=2026');
+            $pdfResponse->assertOk();
+            $pdfResponse->assertHeader('Content-Type', 'application/pdf');
+
+            // PDF download default year
+            $pdfDefault = $this->actingAs($user)
+                ->get('/internal/laporan/ekspor-pdf');
+            $pdfDefault->assertOk();
+            $pdfDefault->assertHeader('Content-Type', 'application/pdf');
+
+            // Excel download
+            $excelResponse = $this->actingAs($user)
+                ->get('/internal/laporan/ekspor-excel?tahun=2026');
+            $excelResponse->assertOk();
+            $excelResponse->assertHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        }
     }
 
     /**
-     * Requirement 2.2: Stakeholder is forbidden from accessing Admin portal and Master Data.
+     * Requirement 2.2: Staff and Stakeholder are forbidden from accessing Admin portal, Master Data, Users, and CS.
      */
     public function test_stakeholder_is_forbidden_from_admin_portal_and_master_data(): void
     {
-        // Internal Admin SPA portal
-        $this->actingAs($this->stakeholder)
-            ->get('/internal/admin')
-            ->assertForbidden();
+        $readOnlyUsers = [
+            'staff' => $this->staff,
+            'stakeholder' => $this->stakeholder,
+        ];
 
-        $this->actingAs($this->stakeholder)
-            ->getJson('/internal/admin')
-            ->assertStatus(403)
-            ->assertJsonPath('status', 'error')
-            ->assertJsonPath('error_code', 'RBAC_FORBIDDEN');
+        foreach ($readOnlyUsers as $user) {
+            // Internal Admin SPA portal
+            $this->actingAs($user)
+                ->get('/internal/admin')
+                ->assertForbidden();
 
-        // Admin panel & audit logs
-        $this->actingAs($this->stakeholder)
-            ->get('/admin/panel')
-            ->assertForbidden();
+            $this->actingAs($user)
+                ->getJson('/internal/admin')
+                ->assertStatus(403)
+                ->assertJsonPath('status', 'error')
+                ->assertJsonPath('error_code', 'RBAC_FORBIDDEN');
 
-        $this->actingAs($this->stakeholder)
-            ->get('/admin/audit-logs')
-            ->assertForbidden();
+            // Admin panel & audit logs
+            $this->actingAs($user)
+                ->get('/admin/panel')
+                ->assertForbidden();
 
-        // Master Data endpoints
-        $this->actingAs($this->stakeholder)
-            ->getJson('/admin/api/master-data')
-            ->assertStatus(403);
+            $this->actingAs($user)
+                ->get('/admin/audit-logs')
+                ->assertForbidden();
 
-        $this->actingAs($this->stakeholder)
-            ->getJson('/api/v1/internal/admin/master-data')
-            ->assertStatus(403);
+            // Master Data, User Management, CS, and Operational Admin APIs
+            $this->actingAs($user)
+                ->getJson('/admin/api/master-data')
+                ->assertStatus(403);
+
+            $this->actingAs($user)
+                ->getJson('/api/v1/internal/admin/master-data')
+                ->assertStatus(403);
+
+            $this->actingAs($user)
+                ->getJson('/admin/api/users')
+                ->assertStatus(403);
+
+            $this->actingAs($user)
+                ->getJson('/admin/api/puskeswan-cs')
+                ->assertStatus(403);
+
+            $this->actingAs($user)
+                ->getJson('/api/v1/internal/admin/populasi')
+                ->assertStatus(403);
+        }
     }
 
     /**
-     * Requirement 2.3: Stakeholder is forbidden from Governance and RBAC management.
+     * Requirement 2.3: Staff and Stakeholder are forbidden from Governance and RBAC management.
      */
     public function test_stakeholder_is_forbidden_from_governance_and_rbac_management(): void
     {
-        // Governance State
-        $this->actingAs($this->stakeholder)
-            ->getJson('/admin/api/governance/state')
-            ->assertStatus(403);
+        $readOnlyUsers = [
+            'staff' => $this->staff,
+            'stakeholder' => $this->stakeholder,
+        ];
 
-        // Governance Features
-        $this->actingAs($this->stakeholder)
-            ->putJson('/admin/api/governance/features', ['feature' => 'ai_chatbot', 'enabled' => true])
-            ->assertStatus(403);
+        foreach ($readOnlyUsers as $user) {
+            // Governance State
+            $this->actingAs($user)
+                ->getJson('/admin/api/governance/state')
+                ->assertStatus(403);
 
-        // Governance Thematic Intervals
-        $this->actingAs($this->stakeholder)
-            ->getJson('/admin/api/governance/thematic-intervals')
-            ->assertStatus(403);
+            // Governance Features
+            $this->actingAs($user)
+                ->putJson('/admin/api/governance/features', ['feature' => 'ai_chatbot', 'enabled' => true])
+                ->assertStatus(403);
 
-        // Governance Backups
-        $this->actingAs($this->stakeholder)
-            ->getJson('/admin/api/governance/backups')
-            ->assertStatus(403);
+            // Governance Thematic Intervals
+            $this->actingAs($user)
+                ->getJson('/admin/api/governance/thematic-intervals')
+                ->assertStatus(403);
 
-        // RBAC Management APIs
-        $this->actingAs($this->stakeholder)
-            ->getJson('/api/v1/internal/admin/rbac/roles')
-            ->assertStatus(403);
+            // Governance Backups
+            $this->actingAs($user)
+                ->getJson('/admin/api/governance/backups')
+                ->assertStatus(403);
 
-        $this->actingAs($this->stakeholder)
-            ->getJson('/api/v1/internal/admin/rbac/permissions')
-            ->assertStatus(403);
+            // RBAC Management APIs
+            $this->actingAs($user)
+                ->getJson('/api/v1/internal/admin/rbac/roles')
+                ->assertStatus(403);
 
-        $this->actingAs($this->stakeholder)
-            ->getJson('/api/v1/internal/admin/rbac/matrix')
-            ->assertStatus(403);
+            $this->actingAs($user)
+                ->getJson('/api/v1/internal/admin/rbac/permissions')
+                ->assertStatus(403);
+
+            $this->actingAs($user)
+                ->getJson('/api/v1/internal/admin/rbac/matrix')
+                ->assertStatus(403);
+        }
     }
 
     /**
-     * Requirement 2.4: Stakeholder read-only enforcement blocks all write/mutation requests.
+     * Requirement 2.4: Staff and Stakeholder read-only enforcement blocks all write/mutation requests.
      */
     public function test_stakeholder_is_restricted_by_read_only_policy_on_mutations(): void
     {
-        $this->actingAs($this->stakeholder)
-            ->postJson('/admin/api/commodities', [
-                'kode' => 'SAPI_AUDIT',
-                'nama' => 'Sapi Audit',
-                'kelompok' => 'Ternak Besar',
-            ])
-            ->assertStatus(403);
+        $readOnlyUsers = [
+            'staff' => $this->staff,
+            'stakeholder' => $this->stakeholder,
+        ];
 
-        $this->actingAs($this->stakeholder)
-            ->postJson('/admin/api/facilities', [
-                'nama_rph' => 'RPH Audit',
-                'jenis' => 'rph_ruminansia',
-            ])
-            ->assertStatus(403);
+        foreach ($readOnlyUsers as $user) {
+            $this->actingAs($user)
+                ->postJson('/admin/api/commodities', [
+                    'kode' => 'SAPI_AUDIT',
+                    'nama' => 'Sapi Audit',
+                    'kelompok' => 'Ternak Besar',
+                ])
+                ->assertStatus(403);
 
-        $this->actingAs($this->stakeholder)
-            ->postJson('/api/v1/internal/admin/populasi', [
-                'desa_id' => 1,
-                'komoditas_id' => 1,
-                'tahun' => 2026,
-                'triwulan' => 1,
-                'jumlah' => 100,
-            ])
-            ->assertStatus(403);
+            $this->actingAs($user)
+                ->postJson('/admin/api/facilities', [
+                    'nama_rph' => 'RPH Audit',
+                    'jenis' => 'rph_ruminansia',
+                ])
+                ->assertStatus(403);
+
+            $this->actingAs($user)
+                ->putJson('/admin/api/facilities/1', ['nama_rph' => 'RPH Mutated'])
+                ->assertStatus(403);
+
+            $this->actingAs($user)
+                ->deleteJson('/admin/api/facilities/1')
+                ->assertStatus(403);
+
+            $this->actingAs($user)
+                ->postJson('/api/v1/internal/admin/populasi', [
+                    'desa_id' => 1,
+                    'komoditas_id' => 1,
+                    'tahun' => 2026,
+                    'triwulan' => 1,
+                    'jumlah' => 100,
+                ])
+                ->assertStatus(403);
+        }
     }
 
     // =========================================================================
@@ -424,7 +503,7 @@ final class ComprehensiveRbacAuditTest extends TestCase
     // =========================================================================
 
     /**
-     * Requirement 3.1: Technical Admin can access Admin Portal, Dinas Portal, and Master Data.
+     * Requirement 3.1: Technical Admin can access Admin Portal, Dinas Portal, and Admin Panel (while forbidden from Super Admin system config).
      */
     public function test_technical_admin_can_access_admin_portal_dinas_portal_and_master_data(): void
     {
@@ -451,25 +530,32 @@ final class ComprehensiveRbacAuditTest extends TestCase
                 ->get('/dinas/dashboard')
                 ->assertOk();
 
-            // Admin Panel and Audit Logs
+            // Operational Admin Panel
             $this->actingAs($user)
                 ->get('/admin/panel')
                 ->assertOk()
                 ->assertInertia(fn (Assert $page) => $page->component('Admin/Panel', false));
 
+            // Super Admin-only system administration routes -> 403 Forbidden
             $this->actingAs($user)
                 ->get('/admin/audit-logs')
-                ->assertOk()
-                ->assertInertia(fn (Assert $page) => $page->component('Admin/AuditLogs', false));
+                ->assertForbidden();
 
-            // Master Data API (both routes)
-            $masterDataWeb = $this->actingAs($user)->getJson('/admin/api/master-data');
-            $masterDataWeb->assertOk()
-                ->assertJsonPath('status', 'success');
+            $this->actingAs($user)
+                ->getJson('/admin/api/master-data')
+                ->assertStatus(403);
 
-            $masterDataInternal = $this->actingAs($user)->getJson('/api/v1/internal/admin/master-data');
-            $masterDataInternal->assertOk()
-                ->assertJsonPath('status', 'success');
+            $this->actingAs($user)
+                ->getJson('/api/v1/internal/admin/master-data')
+                ->assertStatus(403);
+
+            $this->actingAs($user)
+                ->getJson('/admin/api/users')
+                ->assertStatus(403);
+
+            $this->actingAs($user)
+                ->getJson('/admin/api/puskeswan-cs')
+                ->assertStatus(403);
         }
     }
 
@@ -544,7 +630,7 @@ final class ComprehensiveRbacAuditTest extends TestCase
     }
 
     /**
-     * Requirement 3.3: Technical Admin can view RBAC roles and operational data.
+     * Requirement 3.3: Technical Admin can access operational data while Super Admin-only RBAC/master-config endpoints return 403.
      */
     public function test_technical_admin_can_view_rbac_roles_and_operational_data(): void
     {
@@ -554,21 +640,20 @@ final class ComprehensiveRbacAuditTest extends TestCase
         ];
 
         foreach ($technicalAdmins as $roleName => $user) {
-            // GET /api/v1/internal/admin/rbac/roles -> 200 OK
-            $rolesResp = $this->actingAs($user)->getJson('/api/v1/internal/admin/rbac/roles');
-            $rolesResp->assertOk()
-                ->assertJsonPath('status', 'success');
+            // Super Admin-only RBAC endpoints -> 403 Forbidden
+            $this->actingAs($user)
+                ->getJson('/api/v1/internal/admin/rbac/roles')
+                ->assertStatus(403);
 
-            // Permissions and matrix
             $this->actingAs($user)
                 ->getJson('/api/v1/internal/admin/rbac/permissions')
-                ->assertOk();
+                ->assertStatus(403);
 
             $this->actingAs($user)
                 ->getJson('/api/v1/internal/admin/rbac/matrix')
-                ->assertOk();
+                ->assertStatus(403);
 
-            // Operational data listing (populasi, produksi, penyakit, rph, etc.)
+            // Operational data listing (populasi, produksi, penyakit, rph) -> 200 OK
             $this->actingAs($user)
                 ->getJson('/api/v1/internal/admin/populasi')
                 ->assertOk();
@@ -585,18 +670,18 @@ final class ComprehensiveRbacAuditTest extends TestCase
                 ->getJson('/api/v1/internal/admin/rph')
                 ->assertOk();
 
-            // Master data submodules
+            // Super Admin-only master data submodules & maintenance -> 403 Forbidden
             $this->actingAs($user)
                 ->getJson('/admin/api/diseases')
-                ->assertOk();
+                ->assertStatus(403);
 
             $this->actingAs($user)
                 ->getJson('/admin/api/production-categories')
-                ->assertOk();
+                ->assertStatus(403);
 
             $this->actingAs($user)
                 ->getJson('/admin/api/maintenance/status')
-                ->assertOk();
+                ->assertStatus(403);
         }
     }
 
@@ -760,6 +845,15 @@ final class ComprehensiveRbacAuditTest extends TestCase
         $this->actingAs($this->superadmin)
             ->getJson('/admin/api/maintenance/status')
             ->assertOk();
+
+        // User Management & Puskeswan CS endpoints
+        $this->actingAs($this->superadmin)
+            ->getJson('/admin/api/users')
+            ->assertOk();
+
+        $this->actingAs($this->superadmin)
+            ->getJson('/admin/api/puskeswan-cs')
+            ->assertOk();
     }
 
     // =========================================================================
@@ -801,13 +895,22 @@ final class ComprehensiveRbacAuditTest extends TestCase
             ->get('/')
             ->assertRedirect(route('internal.admin'));
 
-        // Stakeholder navigating to / without preview is redirected to /internal/dinas
+        // Staff & Stakeholder navigating to / without preview are redirected to /internal/dinas
+        $this->actingAs($this->staff)
+            ->get('/')
+            ->assertRedirect(route('internal.dinas'));
+
         $this->actingAs($this->stakeholder)
             ->get('/')
             ->assertRedirect(route('internal.dinas'));
 
-        // With ?preview=1, authenticated staff can view the public portal
+        // With ?preview=1, authenticated staff/admin can view the public portal
         $this->actingAs($this->admin)
+            ->get('/?preview=1')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->component('Public/Portal', false));
+
+        $this->actingAs($this->staff)
             ->get('/?preview=1')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page->component('Public/Portal', false));

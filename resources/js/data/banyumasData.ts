@@ -39,9 +39,11 @@ export interface KecamatanData {
     pmk: number;            // kasus aktif PMK
     lsd: number;            // kasus aktif LSD
     kasus_total?: number;   // total kasus aktif PMK & LSD
+    kasus_tahun?: number;   // tahun periode data kasus penyakit
 
     // 4. Fasilitas (unit)
-    poskeswan: number;      // unit poskeswan/RPH
+    poskeswan: number;      // unit Puskeswan/RPH (key legacy kompatibilitas)
+    puskeswan?: number;     // alias Puskeswan
     rph?: number;           // unit RPH
     luas_hmt_ha?: number;   // ha kebun hijauan makanan ternak (HMT/pakan)
     fasilitas_total?: number; // total fasilitas peternakan
@@ -54,7 +56,7 @@ export interface KecamatanData {
 }
 
 export interface MetricDefinition {
-    id: keyof Omit<KecamatanData, 'id' | 'nama' | 'kode_kec' | 'zona' | 'lat' | 'lng' | 'last_updated' | 'tahun' | 'triwulan'>;
+    id: keyof Omit<KecamatanData, 'id' | 'nama' | 'kode_kec' | 'zona' | 'lat' | 'lng' | 'last_updated' | 'tahun' | 'triwulan' | 'kasus_tahun'>;
     label: string;
     kategori: 'Populasi' | 'Produksi' | 'Penyakit' | 'Fasilitas';
     satuan: string;
@@ -90,8 +92,8 @@ export const METRIC_LIST: MetricDefinition[] = [
     { id: 'lsd', label: 'Kasus LSD', kategori: 'Penyakit', satuan: 'kasus', icon: 'shield-alert', deskripsi: 'Lumpy Skin Disease (LSD)' },
 
     // 4. Kategori Fasilitas (1 fasilitas + 1 total)
-    { id: 'fasilitas_total', label: 'Semua Fasilitas (RPH & Poskeswan)', kategori: 'Fasilitas', satuan: 'unit', icon: 'building', deskripsi: 'Total fasilitas layanan peternakan di wilayah' },
-    { id: 'poskeswan', label: 'Poskeswan & RPH', kategori: 'Fasilitas', satuan: 'unit', icon: 'building', deskripsi: 'Pusat kesehatan hewan dan rumah potong hewan' },
+    { id: 'fasilitas_total', label: 'Semua Fasilitas (RPH & Puskeswan)', kategori: 'Fasilitas', satuan: 'unit', icon: 'building', deskripsi: 'Total fasilitas layanan peternakan di wilayah' },
+    { id: 'poskeswan', label: 'Puskeswan & RPH', kategori: 'Fasilitas', satuan: 'unit', icon: 'building', deskripsi: 'Pusat kesehatan hewan dan rumah potong hewan' },
     { id: 'luas_hmt_ha', label: 'Luas Lahan HMT (Pakan)', kategori: 'Fasilitas', satuan: 'ha', icon: 'leaf', deskripsi: 'Luas lahan kebun hijauan makanan ternak rumput gajah/odot' },
 ];
 
@@ -977,6 +979,7 @@ export const KECAMATAN_LIST: KecamatanData[] = RAW_KECAMATAN_LIST.map((k): Kecam
         (k.sapi_potong || 0) +
         (k.kambing_perah || 0),
     kasus_total: (k.pmk || 0) + (k.lsd || 0),
+    kasus_tahun: k.kasus_tahun ?? k.tahun ?? 2026,
     produksi_total:
         (k.daging_sapi || 0) +
         (k.daging_kambing || 0) +
@@ -986,6 +989,7 @@ export const KECAMATAN_LIST: KecamatanData[] = RAW_KECAMATAN_LIST.map((k): Kecam
         (k.susu_kambing || 0) +
         (k.susu_domba || 0) +
         (k.telur_ayam || 0),
+    puskeswan: k.puskeswan ?? k.poskeswan,
     fasilitas_total: (k.poskeswan || 0) + (k.rph || 0),
 }));
 

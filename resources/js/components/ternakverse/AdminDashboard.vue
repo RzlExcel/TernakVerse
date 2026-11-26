@@ -38,12 +38,47 @@ const deletingKecamatan = ref<KecamatanData | null>(null);
 const hoveredLineIndex = ref<number | null>(null);
 
 // Feed Aktivitas Terkini (Audit Trail, Bab 7)
-const activityFeed = ref([
-    { id: 1, user: 'Budi (Dinas)', desc: 'memperbarui kasus PMK Ajibarang jadi 12 kasus', time: '2 menit lalu', type: 'pmk' },
-    { id: 2, user: 'Siti (Admin)', desc: 'menambahkan data sapi potong Wangon (+120 ekor)', time: '14 menit lalu', type: 'populasi' },
-    { id: 3, user: 'Sistem Sinkron', desc: 'verifikasi status zona waspada Sokaraja', time: '1 jam lalu', type: 'sistem' },
-    { id: 4, user: 'Dr. Hendra', desc: 'laporan vaksinasi PMK Baturraden 850 dosis', time: '3 jam lalu', type: 'vaksin' },
-]);
+const activityFeed = ref<Array<{ id: number; user: string; desc: string; time: string; type: string }>>([]);
+
+const displayedActivityFeed = computed(() => {
+    if (activityFeed.value.length > 0) {
+        return activityFeed.value.slice(0, 4);
+    }
+
+    const derived: Array<{ id: number; user: string; desc: string; time: string; type: string }> = [];
+    const zonaMerah = props.kecamatanList.filter(k => k.zona === 'bahaya');
+    const zonaWaspada = props.kecamatanList.filter(k => k.zona === 'waspada');
+    const topSapi = top5BarData.value[0];
+
+    if (zonaMerah.length > 0) {
+        derived.push({
+            id: 1,
+            user: 'Surveilans EWS',
+            desc: `${zonaMerah.length} kecamatan dalam status Zona Merah (${zonaMerah.slice(0, 2).map(k => k.nama).join(', ')})`,
+            time: 'Data aktif',
+            type: 'pmk',
+        });
+    }
+    if (zonaWaspada.length > 0) {
+        derived.push({
+            id: 2,
+            user: 'Surveilans EWS',
+            desc: `${zonaWaspada.length} kecamatan dalam pemantauan Zona Waspada`,
+            time: 'Data aktif',
+            type: 'sistem',
+        });
+    }
+    if (topSapi) {
+        derived.push({
+            id: 3,
+            user: 'Sistem Sinkron',
+            desc: `Populasi sapi potong tertinggi tercatat di Kec. ${topSapi.nama} (${formatAngka(topSapi.sapi_potong)} ekor)`,
+            time: topSapi.last_updated || 'Data aktif',
+            type: 'populasi',
+        });
+    }
+    return derived.slice(0, 4);
+});
 
 // Toast Notification
 const toastMsg = ref<string | null>(null);
@@ -519,7 +554,13 @@ function executeDelete() {
 
                     <ul class="space-y-2.5">
                         <li
-                            v-for="act in activityFeed.slice(0, 4)"
+                            v-if="displayedActivityFeed.length === 0"
+                            class="text-xs p-3 rounded-lg bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] text-[#6E776D] dark:text-[#B3B3B3] text-center"
+                        >
+                            Belum ada log aktivitas perubahan data.
+                        </li>
+                        <li
+                            v-for="act in displayedActivityFeed"
                             :key="act.id"
                             class="text-xs p-2.5 rounded-lg bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] text-[#171B17] dark:text-[#F5F5F5] flex items-start justify-between gap-2"
                         >

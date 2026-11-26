@@ -38,8 +38,9 @@ export interface DesaData {
     pmk: number;
     lsd: number;
 
-    // Fasilitas (unit)
-    poskeswan: number;
+    // Fasilitas (unit Puskeswan & RPH)
+    poskeswan: number;      // unit Puskeswan (key legacy kompatibilitas)
+    puskeswan?: number;     // alias Puskeswan
     rph?: number;
 }
 

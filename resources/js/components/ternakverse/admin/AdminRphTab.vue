@@ -50,7 +50,7 @@ function getTypeLabel(tipe?: string): string {
                 Sebaran Fasilitas Peternakan Resmi Banyumas
             </h1>
             <p class="text-xs text-[#6E776D] dark:text-[#B3B3B3] mt-1">
-                6 UPT RPH, 3 Pasar Hewan, dan 2 UPT Puskeswan Terdaftar
+                {{ rphCount }} UPT RPH, {{ pasarCount }} Pasar Hewan, dan {{ puskeswanCount }} UPT Puskeswan Terdaftar
             </p>
         </div>
 
@@ -159,6 +159,10 @@ function getTypeLabel(tipe?: string): string {
                         <div>
                             <b class="text-[#171B17] dark:text-[#F5F5F5] font-semibold">Kecamatan:</b>
                             <span class="ml-1">{{ rph.kecamatan }}</span>
+                        </div>
+                        <div v-if="rph.alamat_lengkap">
+                            <b class="text-[#171B17] dark:text-[#F5F5F5] font-semibold">Alamat:</b>
+                            <span class="ml-1">{{ rph.alamat_lengkap }}</span>
                         </div>
                         <div>
                             <b class="text-[#171B17] dark:text-[#F5F5F5] font-semibold">Pengelola:</b>

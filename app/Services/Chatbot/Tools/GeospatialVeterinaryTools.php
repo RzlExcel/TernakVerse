@@ -232,7 +232,7 @@ class GetStatusZonasiTool implements ChatbotToolInterface
         $statusZona = strtoupper((string) ($snapshot->status_zona ?? 'HIJAU'));
         $rekomendasi = match ($statusZona) {
             'MERAH' => 'Pengawasan ketat lalu lintas ternak keluar-masuk wilayah, pembatasan pasar hewan, karantina ternak terinfeksi, desinfeksi berkala, dan pelarangan mutasi ternak tanpa sertifikat veteriner.',
-            'KUNING' => 'Vigilansi dan pemantauan aktif, pembatasan pergerakan ternak rentan, pemeriksaan klinis berkala di poskeswan setempat, serta percepatan vaksinasi ternak di sekitar episentrum.',
+            'KUNING' => 'Vigilansi dan pemantauan aktif, pembatasan pergerakan ternak rentan, pemeriksaan klinis berkala di Puskeswan setempat, serta percepatan vaksinasi ternak di sekitar episentrum.',
             default => 'Zona aman. Pertahankan biosekuriti kandang standar, lakukan vaksinasi rutin, dan lengkapi Surat Keterangan Kesehatan Hewan (SKKH) sebelum lalu lintas perdagangan ternak.',
         };
 

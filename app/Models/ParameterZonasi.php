@@ -16,12 +16,14 @@ class ParameterZonasi extends Model
         'penyakit_id',
         'jendela_hari_aktif',
         'ambang_kuning_maks',
+        'ambang_merah_min',
     ];
 
     protected $casts = [
         'penyakit_id' => 'integer',
         'jendela_hari_aktif' => 'integer',
         'ambang_kuning_maks' => 'integer',
+        'ambang_merah_min' => 'integer',
         'created_at' => 'datetime',
         'updated_at' => 'datetime',
     ];

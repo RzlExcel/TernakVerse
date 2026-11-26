@@ -29,14 +29,14 @@ class RealDataPeternakanSeeder extends Seeder
 
     /**
      * Run the database seeds.
-     * Mengimpor data riil resmi BPS Kabupaten Banyumas, Satu Data Dinkannak, dan KAK 2026.
+     * Mengimpor data riil resmi BPS Kabupaten Banyumas, Satu Data Dinas Pertanian, dan KAK 2026.
      * Membersihkan seluruh data dummy transaksional sebelumnya.
      */
     public function run(): void
     {
         $this->command->info('===========================================================');
         $this->command->info('  TERNAKVERSE: PEMBERSIHAN DATA DUMMY & SEEDING DATA RIIL  ');
-        $this->command->info('  Sumber: BPS Banyumas & Dinas Perikanan dan Peternakan    ');
+        $this->command->info('  Sumber: BPS Banyumas & Dinas Pertanian Kab. Banyumas     ');
         $this->command->info('===========================================================');
 
         // 1. Bersihkan Data Dummy Transaksional Lama
@@ -58,7 +58,7 @@ class RealDataPeternakanSeeder extends Seeder
         }
         $this->command->info('✔ Data dummy berhasil dibersihkan.');
 
-        // 2. Master Komoditas Lengkap (10 Komoditas Resmi BPS & Dinkannak)
+        // 2. Master Komoditas Lengkap (10 Komoditas Resmi BPS & Dinas Pertanian)
         $this->command->info('Mengisi Master Komoditas Ternak...');
         $komoditasList = [
             ['kode' => 'SAPI_POTONG',   'nama' => 'Sapi Potong',                  'kelompok' => 'Ternak Besar', 'aktif' => true],
@@ -95,7 +95,7 @@ class RealDataPeternakanSeeder extends Seeder
             );
         }
 
-        // 4. Master Penyakit Hewan (Sesuai Data Penanganan Dinkannak & EWS)
+        // 4. Master Penyakit Hewan (Sesuai Data Penanganan Dinas Pertanian & EWS)
         $this->command->info('Mengisi Master Penyakit Hewan & Parameter EWS...');
         $penyakitList = [
             ['kode' => 'PMK',      'nama' => 'Penyakit Mulut dan Kuku',           'nama_latin' => 'Aphtae Epizooticae',          'tingkat_bahaya' => 'Tinggi',       'ambang_kuning_maks' => 5],
@@ -134,8 +134,8 @@ class RealDataPeternakanSeeder extends Seeder
             Artisan::call('geo:import-banyumas');
         }
 
-        // 5. Fasilitas Resmi Peternakan (6 RPH, 2 Puskeswan, 3 Pasar Hewan) Geospasial PostGIS
-        $this->command->info('Mengisi 11 Fasilitas Resmi (6 RPH, 2 Puskeswan, 3 Pasar Hewan) Geospasial...');
+        // 5. Fasilitas Resmi Peternakan (6 RPH, 2 Puskeswan, 2 Pasar Hewan) Geospasial PostGIS
+        $this->command->info('Mengisi 10 Fasilitas Resmi (6 RPH, 2 Puskeswan, 2 Pasar Hewan) Geospasial...');
         $hasPostgis = DB::getDriverName() === 'pgsql' && ! empty(DB::select("SELECT 1 FROM pg_extension WHERE extname = 'postgis'"));
         $fasilitasList = [
             // A. 6 UPT RPH
@@ -236,7 +236,7 @@ class RealDataPeternakanSeeder extends Seeder
                 'penanggung_jawab' => null,
             ],
 
-            // B. 3 Pasar Hewan
+            // B. 2 Pasar Hewan Resmi Kewenangan Dinas Pertanian Kabupaten Banyumas
             [
                 'nama_kecamatan' => 'Ajibarang',
                 'nama_rph' => 'Pasar Hewan Ajibarang',
@@ -245,9 +245,9 @@ class RealDataPeternakanSeeder extends Seeder
                 'jenis_pengelola' => 'Pemerintah',
                 'jenis_hewan_potong' => 'Sapi, Kambing, Domba',
                 'kapasitas_potong_ekor_hari' => 1500,
-                'lat' => -7.4112,
-                'lng' => 109.0768,
-                'alamat_lengkap' => 'Jl. Pasar Wage, Ajibarang Kulon, Kecamatan Ajibarang, Kabupaten Banyumas',
+                'lat' => -7.40690,
+                'lng' => 109.07420,
+                'alamat_lengkap' => 'Jl. Pasar Wage, Ajibarang Kulon / Wetan, Kec. Ajibarang, Kab. Banyumas',
                 'nomor_kontak' => '(0281) 657890',
                 'hari_pasaran' => 'Pon, Wage',
                 'wilayah_binaan' => null,
@@ -261,27 +261,11 @@ class RealDataPeternakanSeeder extends Seeder
                 'jenis_pengelola' => 'Pemerintah',
                 'jenis_hewan_potong' => 'Sapi, Kambing, Unggas',
                 'kapasitas_potong_ekor_hari' => 1000,
-                'lat' => -7.4589,
-                'lng' => 109.2612,
-                'alamat_lengkap' => 'Sokaraja Kidul, Kecamatan Sokaraja, Kabupaten Banyumas',
+                'lat' => -7.45810,
+                'lng' => 109.28810,
+                'alamat_lengkap' => 'Sokaraja Kidul / Tengah, Kec. Sokaraja, Kab. Banyumas',
                 'nomor_kontak' => '(0281) 644555',
                 'hari_pasaran' => 'Pon, Kliwon',
-                'wilayah_binaan' => null,
-                'penanggung_jawab' => null,
-            ],
-            [
-                'nama_kecamatan' => 'Cilongok',
-                'nama_rph' => 'Pasar Hewan Cilongok',
-                'tipe_fasilitas' => 'Pasar Hewan',
-                'status_operasional' => 'Aktif',
-                'jenis_pengelola' => 'Pemerintah',
-                'jenis_hewan_potong' => 'Sapi, Kambing, Domba',
-                'kapasitas_potong_ekor_hari' => 800,
-                'lat' => -7.4089,
-                'lng' => 109.1362,
-                'alamat_lengkap' => 'Pasar Hewan Manisan, Desa Pernasidi, Kecamatan Cilongok, Kabupaten Banyumas',
-                'nomor_kontak' => '(0281) 655789',
-                'hari_pasaran' => 'Legi / Manis',
                 'wilayah_binaan' => null,
                 'penanggung_jawab' => null,
             ],
@@ -295,9 +279,9 @@ class RealDataPeternakanSeeder extends Seeder
                 'jenis_pengelola' => 'Pemerintah',
                 'jenis_hewan_potong' => '-',
                 'kapasitas_potong_ekor_hari' => 0,
-                'lat' => -7.5142,
-                'lng' => 109.2985,
-                'alamat_lengkap' => 'Kejawar, Kec. Banyumas, Kabupaten Banyumas',
+                'lat' => -7.51860,
+                'lng' => 109.29830,
+                'alamat_lengkap' => 'Jl. Pemotongan No. 3, Desa Kedunguter, Kec. Banyumas, Kab. Banyumas',
                 'nomor_kontak' => '(0281) 796123',
                 'hari_pasaran' => null,
                 'wilayah_binaan' => 'Banyumas, Somagede, Kalibagor, Patikraja, Tambak, Sumpiuh, Kemranjen',
@@ -311,15 +295,18 @@ class RealDataPeternakanSeeder extends Seeder
                 'jenis_pengelola' => 'Pemerintah',
                 'jenis_hewan_potong' => '-',
                 'kapasitas_potong_ekor_hari' => 0,
-                'lat' => -7.4110,
-                'lng' => 109.1330,
-                'alamat_lengkap' => 'Pernasidi, Kec. Cilongok, Kabupaten Banyumas',
+                'lat' => -7.40444,
+                'lng' => 109.12119,
+                'alamat_lengkap' => 'Jl. Nasional 9 (Jl. Raya Cilongok–Ajibarang), Desa Cikidang, Kec. Cilongok, Kab. Banyumas',
                 'nomor_kontak' => '(0281) 655432',
                 'hari_pasaran' => null,
                 'wilayah_binaan' => 'Cilongok, Ajibarang, Gumelar, Pekuncen, Wangon, Lumbir, Jatilawang',
                 'penanggung_jawab' => 'drh. Agus Santoso',
             ],
         ];
+
+        // Pastikan Pasar Hewan Cilongok dihapus (bukan kewenangan Dinas Pertanian Kabupaten Banyumas)
+        FasilitasRph::where('nama_rph', 'like', '%Pasar Hewan Cilongok%')->delete();
 
         $like = DB::getDriverName() === 'pgsql' ? 'ILIKE' : 'LIKE';
 
@@ -448,7 +435,7 @@ class RealDataPeternakanSeeder extends Seeder
 
         $populasiRows = json_decode(file_get_contents($dataFile), true);
 
-        // Sebaran Kasus PMK & LSD 27 Kecamatan (Presisi KAK Dinkannak)
+        // Sebaran Kasus PMK & LSD 27 Kecamatan (Presisi KAK Dinas Pertanian)
         $penyakitMap = [
             'Lumbir' => ['pmk' => 5,  'lsd' => 1],
             'Wangon' => ['pmk' => 19, 'lsd' => 14],
@@ -697,7 +684,7 @@ class RealDataPeternakanSeeder extends Seeder
                     'kasus_sembuh' => (int) round($k * 0.1),
                     'kasus_mati' => (int) round($k * 0.05),
                     'potong_bersyarat' => 0,
-                    'catatan_lapangan' => 'Laporan surveilans lapangan terverifikasi Dinas Perikanan dan Peternakan Banyumas',
+                    'catatan_lapangan' => 'Laporan surveilans lapangan terverifikasi Dinas Pertanian Kabupaten Banyumas',
                 ]
             );
         }

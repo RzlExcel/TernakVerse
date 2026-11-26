@@ -21,9 +21,14 @@ use Tests\TestCase;
 
 final class SecurityHardeningAndDynamicRbacTest extends TestCase
 {
+    private ?string $originalDbConnection = null;
+
     protected function setUp(): void
     {
         parent::setUp();
+
+        $this->originalDbConnection = (string) config('database.default');
+        (new PermissionService)->clearPermissionCache();
 
         Route::middleware([EnsureUserRole::class])
             ->prefix('internal')
@@ -51,6 +56,18 @@ final class SecurityHardeningAndDynamicRbacTest extends TestCase
 
             return Inertia::render('auth/Register');
         });
+    }
+
+    protected function tearDown(): void
+    {
+        (new PermissionService)->clearPermissionCache();
+
+        if ($this->originalDbConnection !== null && config('database.default') !== $this->originalDbConnection) {
+            config(['database.default' => $this->originalDbConnection]);
+            DB::purge();
+        }
+
+        parent::tearDown();
     }
 
     private function setupTestDatabase(): void
@@ -106,8 +123,18 @@ final class SecurityHardeningAndDynamicRbacTest extends TestCase
         }
 
         Role::firstOrCreate(
-            ['slug' => 'admin'],
+            ['slug' => 'superadmin'],
             ['name' => 'Super Administrator', 'is_system' => true, 'is_active' => true]
+        );
+
+        Role::firstOrCreate(
+            ['slug' => 'admin'],
+            ['name' => 'Admin Dinas', 'is_system' => true, 'is_active' => true]
+        );
+
+        Role::firstOrCreate(
+            ['slug' => 'staff'],
+            ['name' => 'Staff Dinas (Read-Only)', 'is_system' => true, 'is_active' => true]
         );
 
         Role::firstOrCreate(
@@ -174,7 +201,19 @@ final class SecurityHardeningAndDynamicRbacTest extends TestCase
             'internal.dinas must be protected by EnsureUserRole'
         );
 
-        // 2. Stakeholder accessing admin portal is rejected with 403
+        // 2. Staff and Stakeholder accessing admin portal are rejected with 403
+        $staffUser = new User([
+            'id' => 11,
+            'name' => 'Staff Dinas',
+            'email' => 'staff@banyumaskab.go.id',
+            'role' => 'staff',
+            'aktif' => true,
+        ]);
+
+        $this->actingAs($staffUser)
+            ->get('/internal/admin')
+            ->assertStatus(403);
+
         $stakeholderUser = new User([
             'id' => 10,
             'name' => 'Pimpinan Dinas',
@@ -187,10 +226,22 @@ final class SecurityHardeningAndDynamicRbacTest extends TestCase
             ->get('/internal/admin')
             ->assertStatus(403);
 
-        // 3. Admin accessing admin portal succeeds with 200
-        $adminUser = new User([
+        // 3. Super Admin and operational Admin accessing admin portal succeed with 200
+        $superadminUser = new User([
             'id' => 1,
             'name' => 'Super Admin',
+            'email' => 'superadmin@banyumaskab.go.id',
+            'role' => 'superadmin',
+            'aktif' => true,
+        ]);
+
+        $this->actingAs($superadminUser)
+            ->get('/internal/admin')
+            ->assertOk();
+
+        $adminUser = new User([
+            'id' => 12,
+            'name' => 'Admin Dinas',
             'email' => 'admin@banyumaskab.go.id',
             'role' => 'admin',
             'aktif' => true,
@@ -200,7 +251,11 @@ final class SecurityHardeningAndDynamicRbacTest extends TestCase
             ->get('/internal/admin')
             ->assertOk();
 
-        // 4. Stakeholder accessing dinas portal succeeds with 200
+        // 4. Staff and Stakeholder accessing dinas portal succeed with 200
+        $this->actingAs($staffUser)
+            ->get('/internal/dinas')
+            ->assertOk();
+
         $this->actingAs($stakeholderUser)
             ->get('/internal/dinas')
             ->assertOk();
@@ -247,12 +302,36 @@ final class SecurityHardeningAndDynamicRbacTest extends TestCase
         $this->assertCount(10, $modules, 'Permission catalog must span across exactly 10 modules');
 
         $this->assertTrue(
-            $service->hasPermission('admin', 'population.create'),
-            "Admin must have 'population.create'"
+            $service->hasPermission('superadmin', 'population.create'),
+            "Super Admin must have 'population.create'"
         );
         $this->assertTrue(
+            $service->hasPermission('superadmin', 'rbac.manage_permissions'),
+            "Super Admin must have 'rbac.manage_permissions'"
+        );
+        $this->assertTrue(
+            $service->hasPermission('admin', 'population.create'),
+            "Operational Admin must have 'population.create'"
+        );
+        $this->assertFalse(
             $service->hasPermission('admin', 'rbac.manage_permissions'),
-            "Admin must have 'rbac.manage_permissions'"
+            "Operational Admin must not have 'rbac.manage_permissions'"
+        );
+        $this->assertTrue(
+            $service->hasPermission('staff', 'dashboard.analytics'),
+            "Staff must have 'dashboard.analytics'"
+        );
+        $this->assertTrue(
+            $service->hasPermission('staff', 'population.view'),
+            "Staff must have 'population.view'"
+        );
+        $this->assertFalse(
+            $service->hasPermission('staff', 'population.create'),
+            "Staff must not have 'population.create' (read-only)"
+        );
+        $this->assertFalse(
+            $service->hasPermission('staff', 'rbac.manage_permissions'),
+            "Staff must not have 'rbac.manage_permissions'"
         );
         $this->assertTrue(
             $service->hasPermission('stakeholder', 'dashboard.analytics'),
@@ -287,6 +366,34 @@ final class SecurityHardeningAndDynamicRbacTest extends TestCase
     }
 
     /**
+     * 5b. Staff read-only security guardrail prevents granting operational write permissions.
+     */
+    public function test_staff_read_only_security_guardrail_prevents_granting_operational_write_permissions(): void
+    {
+        $this->setupTestDatabase();
+        $service = new PermissionService;
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Kebijakan Keamanan: Role Stakeholder diwajibkan Read-Only dan tidak dapat diberikan izin operasional tulis atau administratif.');
+
+        $service->assignPermissionsToRole('staff', ['dashboard.view', 'population.create']);
+    }
+
+    /**
+     * 5c. Operational admin cannot be assigned Super Admin permissions (rbac.*, users.*, audit.*).
+     */
+    public function test_operational_admin_cannot_be_assigned_superadmin_permissions(): void
+    {
+        $this->setupTestDatabase();
+        $service = new PermissionService;
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Kebijakan Keamanan: Role Admin Teknis tidak dapat diberikan izin Super Admin (RBAC, Users, Audit).');
+
+        $service->assignPermissionsToRole('admin', ['dashboard.view', 'rbac.manage_permissions']);
+    }
+
+    /**
      * 6. Super Admin fundamental permissions cannot be revoked.
      */
     public function test_super_admin_fundamental_permissions_cannot_be_revoked(): void
@@ -297,7 +404,7 @@ final class SecurityHardeningAndDynamicRbacTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('Kebijakan Keamanan: Izin fundamental (rbac.manage_permissions, rbac.view, dashboard.view) tidak dapat dicabut dari Super Admin.');
 
-        $service->assignPermissionsToRole('admin', ['dashboard.view']);
+        $service->assignPermissionsToRole('superadmin', ['dashboard.view']);
     }
 
     /**
@@ -305,16 +412,16 @@ final class SecurityHardeningAndDynamicRbacTest extends TestCase
      */
     public function test_rbac_management_controller_api_contracts(): void
     {
-        $admin = new User([
+        $superadmin = new User([
             'id' => 1,
             'name' => 'Super Administrator',
-            'email' => 'admin@ternakverse.test',
-            'role' => 'admin',
+            'email' => 'superadmin@ternakverse.test',
+            'role' => 'superadmin',
             'aktif' => true,
         ]);
 
         // 1. GET /api/v1/internal/admin/rbac/roles
-        $rolesRes = $this->actingAs($admin)
+        $rolesRes = $this->actingAs($superadmin)
             ->withHeaders(['Accept' => 'application/json'])
             ->get('/api/v1/internal/admin/rbac/roles');
 
@@ -325,11 +432,12 @@ final class SecurityHardeningAndDynamicRbacTest extends TestCase
         $rolesData = $rolesRes->json('data');
         $this->assertIsArray($rolesData);
         $this->assertNotEmpty($rolesData);
+        $this->assertTrue(collect($rolesData)->contains('slug', 'superadmin'));
         $this->assertTrue(collect($rolesData)->contains('slug', 'admin'));
-        $this->assertTrue(collect($rolesData)->contains('slug', 'stakeholder'));
+        $this->assertTrue(collect($rolesData)->contains('slug', 'staff'));
 
         // 2. GET /api/v1/internal/admin/rbac/permissions
-        $permsRes = $this->actingAs($admin)
+        $permsRes = $this->actingAs($superadmin)
             ->withHeaders(['Accept' => 'application/json'])
             ->get('/api/v1/internal/admin/rbac/permissions');
 
@@ -344,7 +452,7 @@ final class SecurityHardeningAndDynamicRbacTest extends TestCase
         $this->assertArrayHasKey('RBAC Management', $permsData);
 
         // 3. GET /api/v1/internal/admin/rbac/matrix
-        $matrixRes = $this->actingAs($admin)
+        $matrixRes = $this->actingAs($superadmin)
             ->withHeaders(['Accept' => 'application/json'])
             ->get('/api/v1/internal/admin/rbac/matrix');
 
@@ -357,8 +465,46 @@ final class SecurityHardeningAndDynamicRbacTest extends TestCase
         $this->assertArrayHasKey('roles', $matrixData);
         $this->assertArrayHasKey('permissions_by_module', $matrixData);
         $this->assertArrayHasKey('matrix', $matrixData);
+        $this->assertArrayHasKey('superadmin', $matrixData['matrix']);
         $this->assertArrayHasKey('admin', $matrixData['matrix']);
-        $this->assertArrayHasKey('stakeholder', $matrixData['matrix']);
+        $this->assertArrayHasKey('staff', $matrixData['matrix']);
+
+        // 4. Operational admin and staff are strictly forbidden from /api/v1/internal/admin/rbac/*
+        $operationalAdmin = new User([
+            'id' => 2,
+            'name' => 'Admin Dinas',
+            'email' => 'admin@ternakverse.test',
+            'role' => 'admin',
+            'aktif' => true,
+        ]);
+
+        $this->actingAs($operationalAdmin)
+            ->withHeaders(['Accept' => 'application/json'])
+            ->get('/api/v1/internal/admin/rbac/roles')
+            ->assertStatus(403);
+
+        $this->actingAs($operationalAdmin)
+            ->withHeaders(['Accept' => 'application/json'])
+            ->get('/api/v1/internal/admin/rbac/matrix')
+            ->assertStatus(403);
+
+        $staff = new User([
+            'id' => 3,
+            'name' => 'Staff Dinas',
+            'email' => 'staff@ternakverse.test',
+            'role' => 'staff',
+            'aktif' => true,
+        ]);
+
+        $this->actingAs($staff)
+            ->withHeaders(['Accept' => 'application/json'])
+            ->get('/api/v1/internal/admin/rbac/roles')
+            ->assertStatus(403);
+
+        $this->actingAs($staff)
+            ->withHeaders(['Accept' => 'application/json'])
+            ->postJson('/api/v1/internal/admin/populasi', [])
+            ->assertStatus(403);
     }
 
     /**

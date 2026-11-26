@@ -1,4 +1,7 @@
 <script lang="ts">
+import type { AuditLogItem } from '../../../../composables/ternakverse/admin/useAdminPortal';
+import type { KecamatanData } from '../../../../data/banyumasData';
+
 export interface ActivityRow {
     tanggal: string;
     aktivitas: string;
@@ -25,6 +28,8 @@ export interface EwsNotificationItem {
 }
 
 export interface AdminOperationalRowProps {
+    auditLogs?: AuditLogItem[];
+    kecamatanList?: KecamatanData[];
     activities?: ActivityRow[];
     feedItems?: HistoryFeedItem[];
     ewsAlerts?: EwsNotificationItem[];
@@ -40,114 +45,10 @@ export function formatIndonesianTimestamp(date: Date = new Date(), withComma = t
     }).format(date).replace(/\./g, ':');
     return withComma ? (formatted.includes(',') ? formatted : formatted.replace(/(\d{4})\s+/, '$1, ')) : formatted.replace(',', '');
 }
-
-const defaultActivities: ActivityRow[] = [
-    {
-        tanggal: '14 Okt 2026 10:24',
-        aktivitas: 'Vaksinasi',
-        badgeClass: 'dark:bg-[#00D084]/15 dark:text-[#00D084] dark:border-[#00D084]/30 bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] px-2 py-0.5 rounded-full font-semibold',
-        komoditas: 'Sapi Potong',
-        lokasi: 'Sumbang',
-        petugas: 'Dr. Hendrat',
-    },
-    {
-        tanggal: '14 Okt 2026 09:17',
-        aktivitas: 'Pencatatan Populasi',
-        badgeClass: 'dark:bg-[#32B9D0]/15 dark:text-[#32B9D0] dark:border-[#32B9D0]/30 bg-cyan-50 text-cyan-800 border border-cyan-200 text-[10px] px-2 py-0.5 rounded-full font-semibold',
-        komoditas: 'Sapi Perah',
-        lokasi: 'Purwokerto Selatan',
-        petugas: 'Siti Aminah',
-    },
-    {
-        tanggal: '13 Okt 2026 15:43',
-        aktivitas: 'Mutasi Ternak',
-        badgeClass: 'dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-500/30 bg-amber-50 text-amber-800 border border-amber-200 text-[10px] px-2 py-0.5 rounded-full font-semibold',
-        komoditas: 'Kambing',
-        lokasi: 'Baturraden',
-        petugas: 'Agus Setiawan',
-    },
-    {
-        tanggal: formatIndonesianTimestamp(new Date(), false),
-        aktivitas: 'Pemeriksaan Kesehatan',
-        badgeClass: 'dark:bg-[#DC625F]/15 dark:text-[#DC625F] dark:border-[#DC625F]/30 bg-rose-50 text-rose-800 border border-rose-200 text-[10px] px-2 py-0.5 rounded-full font-semibold',
-        komoditas: 'Sapi Potong',
-        lokasi: 'Kedungbanteng',
-        petugas: 'drh. Rina',
-    },
-    {
-        tanggal: '12 Okt 2026 16:32',
-        aktivitas: 'Input Data Baru',
-        badgeClass: 'dark:bg-[#32B9D0]/15 dark:text-[#32B9D0] dark:border-[#32B9D0]/30 bg-cyan-50 text-cyan-800 border border-cyan-200 text-[10px] px-2 py-0.5 rounded-full font-semibold',
-        komoditas: 'Sapi Perah',
-        lokasi: 'Cilongok',
-        petugas: 'Budi Santoso',
-    },
-];
-
-const defaultFeedItems: HistoryFeedItem[] = [
-    {
-        icon: 'trending-up',
-        title: 'Data populasi sapi potong',
-        timestamp: formatIndonesianTimestamp(new Date(), true),
-        delta: '+ 1.248 ekor',
-        badgeTheme: 'emerald',
-    },
-    {
-        icon: 'users',
-        title: 'Data peternak baru',
-        timestamp: '14 Okt 2026, 10:55',
-        delta: '+ 12 orang',
-        badgeTheme: 'teal',
-    },
-    {
-        icon: 'syringe',
-        title: 'Data vaksinasi PMK',
-        timestamp: '14 Okt 2026, 09:32',
-        delta: '+ 320 ekor',
-        badgeTheme: 'emerald',
-    },
-    {
-        icon: 'building',
-        title: 'Data fasilitas RPH',
-        timestamp: '13 Okt 2026, 16:12',
-        delta: '+ 1 lokasi',
-        badgeTheme: 'teal',
-    },
-    {
-        icon: 'arrows',
-        title: 'Data mutasi ternak',
-        timestamp: '12 Okt 2026, 14:45',
-        delta: '+ 58 ekor',
-        badgeTheme: 'emerald',
-    },
-];
-
-const defaultEwsAlerts: EwsNotificationItem[] = [
-    {
-        title: 'Kasus PMK meningkat di Kec. Sumbang',
-        timestamp: '14 Okt 2026, 08:12',
-        status: 'Waspada',
-        statusBadgeClass: 'dark:bg-[#DC625F]/15 dark:text-[#DC625F] dark:border-[#DC625F]/30 bg-rose-50 text-rose-800 border border-rose-200 text-[10px] px-2 py-0.5 rounded font-bold',
-        iconTheme: 'danger',
-    },
-    {
-        title: 'Laporan LSD di Kec. Baturraden',
-        timestamp: '13 Okt 2026, 15:07',
-        status: 'Perhatian',
-        statusBadgeClass: 'dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-500/30 bg-amber-50 text-amber-800 border border-amber-200 text-[10px] px-2 py-0.5 rounded font-bold',
-        iconTheme: 'warning',
-    },
-    {
-        title: 'Status zona aman di Kec. Wangon',
-        timestamp: '12 Okt 2026, 10:33',
-        status: 'Aman',
-        statusBadgeClass: 'dark:bg-[#00D084]/15 dark:text-[#00D084] dark:border-[#00D084]/30 bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] px-2 py-0.5 rounded font-bold',
-        iconTheme: 'safe',
-    },
-];
 </script>
 
 <script setup lang="ts">
+import { computed } from 'vue';
 import {
     Activity,
     FileText,
@@ -163,9 +64,11 @@ import {
 } from 'lucide-vue-next';
 
 const props = withDefaults(defineProps<AdminOperationalRowProps>(), {
-    activities: () => defaultActivities,
-    feedItems: () => defaultFeedItems,
-    ewsAlerts: () => defaultEwsAlerts,
+    auditLogs: () => [],
+    kecamatanList: () => [],
+    activities: () => [],
+    feedItems: () => [],
+    ewsAlerts: () => [],
 });
 
 const emit = defineEmits<{
@@ -173,6 +76,145 @@ const emit = defineEmits<{
 }>();
 
 const liveSyncTimestamp = formatIndonesianTimestamp(new Date(), true);
+
+function mapActionLabel(action: AuditLogItem['action']): string {
+    switch (action) {
+        case 'INSERT':
+            return 'Input Data';
+        case 'UPDATE':
+            return 'Pembaruan Data';
+        case 'DELETE':
+            return 'Reset / Hapus';
+        case 'CALCULATE':
+            return 'Kalkulasi EWS';
+        case 'EXPORT':
+            return 'Ekspor Laporan';
+        case 'BROADCAST':
+            return 'Siaran EWS';
+        default:
+            return action;
+    }
+}
+
+function mapActionBadgeClass(action: AuditLogItem['action'], status: AuditLogItem['status']): string {
+    if (status === 'WARNING' || action === 'DELETE' || action === 'BROADCAST') {
+        return 'dark:bg-[#DC625F]/15 dark:text-[#DC625F] dark:border-[#DC625F]/30 bg-rose-50 text-rose-800 border border-rose-200 text-[10px] px-2 py-0.5 rounded-full font-semibold';
+    }
+    if (action === 'CALCULATE') {
+        return 'dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-500/30 bg-amber-50 text-amber-800 border border-amber-200 text-[10px] px-2 py-0.5 rounded-full font-semibold';
+    }
+    if (action === 'INSERT' || action === 'EXPORT') {
+        return 'dark:bg-[#00D084]/15 dark:text-[#00D084] dark:border-[#00D084]/30 bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] px-2 py-0.5 rounded-full font-semibold';
+    }
+    return 'dark:bg-[#32B9D0]/15 dark:text-[#32B9D0] dark:border-[#32B9D0]/30 bg-cyan-50 text-cyan-800 border border-cyan-200 text-[10px] px-2 py-0.5 rounded-full font-semibold';
+}
+
+function mapTableLabel(table: string): string {
+    switch (table) {
+        case 'populasi_ternak':
+            return 'Populasi Ternak';
+        case 'kasus_penyakit':
+            return 'Kesehatan Hewan';
+        case 'zona_snapshot_kecamatan':
+            return 'Zonasi EWS';
+        case 'fasilitas_rph':
+            return 'Fasilitas RPH';
+        case 'laporan_periodik':
+            return 'Laporan Periodik';
+        case 'notifikasi_ews':
+            return 'Peringatan Dini';
+        default:
+            return table;
+    }
+}
+
+function mapFeedIcon(table: string, action: AuditLogItem['action']): HistoryFeedItem['icon'] {
+    if (table === 'kasus_penyakit' || table === 'notifikasi_ews') return 'syringe';
+    if (table === 'fasilitas_rph') return 'building';
+    if (action === 'CALCULATE' || action === 'EXPORT') return 'arrows';
+    if (table === 'users') return 'users';
+    return 'trending-up';
+}
+
+const resolvedActivities = computed<ActivityRow[]>(() => {
+    if (props.activities.length > 0) {
+        return props.activities;
+    }
+    return props.auditLogs.slice(0, 5).map(log => ({
+        tanggal: log.time,
+        aktivitas: mapActionLabel(log.action),
+        badgeClass: mapActionBadgeClass(log.action, log.status),
+        komoditas: mapTableLabel(log.table),
+        lokasi: log.detail,
+        petugas: log.user,
+    }));
+});
+
+const resolvedFeedItems = computed<HistoryFeedItem[]>(() => {
+    if (props.feedItems.length > 0) {
+        return props.feedItems;
+    }
+    return props.auditLogs.slice(0, 5).map(log => ({
+        icon: mapFeedIcon(log.table, log.action),
+        title: log.detail,
+        timestamp: log.time,
+        delta: log.status === 'WARNING' ? 'PERHATIAN' : log.action,
+        badgeTheme: log.action === 'INSERT' || log.action === 'EXPORT' ? 'emerald' : 'teal',
+    }));
+});
+
+const resolvedEwsAlerts = computed<EwsNotificationItem[]>(() => {
+    if (props.ewsAlerts.length > 0) {
+        return props.ewsAlerts;
+    }
+    if (props.kecamatanList.length > 0) {
+        return [...props.kecamatanList]
+            .filter(k => k.zona === 'bahaya' || k.zona === 'waspada')
+            .sort((a, b) => {
+                if (a.zona !== b.zona) return a.zona === 'bahaya' ? -1 : 1;
+                return b.pmk + b.lsd - (a.pmk + a.lsd);
+            })
+            .slice(0, 3)
+            .map(k => {
+                const total = k.pmk + k.lsd;
+                const isDanger = k.zona === 'bahaya';
+                return {
+                    title: `${isDanger ? 'Zona Merah' : 'Zona Waspada'}: Kec. ${k.nama} (${total} kasus)`,
+                    timestamp: k.last_updated || liveSyncTimestamp,
+                    status: isDanger ? 'Kritis' : 'Waspada',
+                    statusBadgeClass: isDanger
+                        ? 'dark:bg-[#DC625F]/15 dark:text-[#DC625F] dark:border-[#DC625F]/30 bg-rose-50 text-rose-800 border border-rose-200 text-[10px] px-2 py-0.5 rounded font-bold'
+                        : 'dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-500/30 bg-amber-50 text-amber-800 border border-amber-200 text-[10px] px-2 py-0.5 rounded font-bold',
+                    iconTheme: isDanger ? 'danger' : 'warning',
+                };
+            });
+    }
+    return props.auditLogs
+        .filter(
+            log =>
+                log.table === 'kasus_penyakit' ||
+                log.table === 'zona_snapshot_kecamatan' ||
+                log.table === 'notifikasi_ews' ||
+                log.action === 'CALCULATE' ||
+                log.action === 'BROADCAST'
+        )
+        .slice(0, 3)
+        .map(log => {
+            const isDanger = log.action === 'BROADCAST' || log.status === 'WARNING';
+            const isWarning = log.action === 'CALCULATE' || log.table === 'kasus_penyakit';
+            return {
+                title: log.detail,
+                timestamp: log.time,
+                status: isDanger ? 'Kritis' : isWarning ? 'Pantauan' : 'Aman',
+                statusBadgeClass: isDanger
+                    ? 'dark:bg-[#DC625F]/15 dark:text-[#DC625F] dark:border-[#DC625F]/30 bg-rose-50 text-rose-800 border border-rose-200 text-[10px] px-2 py-0.5 rounded font-bold'
+                    : isWarning
+                      ? 'dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-500/30 bg-amber-50 text-amber-800 border border-amber-200 text-[10px] px-2 py-0.5 rounded font-bold'
+                      : 'dark:bg-[#00D084]/15 dark:text-[#00D084] dark:border-[#00D084]/30 bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] px-2 py-0.5 rounded font-bold',
+                iconTheme: isDanger ? 'danger' : isWarning ? 'warning' : 'safe',
+            };
+        });
+});
 </script>
 
 <template>
@@ -218,8 +260,13 @@ const liveSyncTimestamp = formatIndonesianTimestamp(new Date(), true);
                             </tr>
                         </thead>
                         <tbody class="divide-y dark:divide-[#1E1E1E] divide-[#E0E4DD] text-xs">
+                            <tr v-if="resolvedActivities.length === 0">
+                                <td colspan="5" class="py-6 text-center text-xs dark:text-[#858585] text-[#737B71]">
+                                    Belum ada catatan aktivitas operasional.
+                                </td>
+                            </tr>
                             <tr
-                                v-for="(item, idx) in props.activities"
+                                v-for="(item, idx) in resolvedActivities"
                                 :key="idx"
                                 class="hover:dark:bg-[#181818] hover:bg-[#F4F5F2] transition-colors"
                             >
@@ -234,7 +281,7 @@ const liveSyncTimestamp = formatIndonesianTimestamp(new Date(), true);
                                 <td class="py-2.5 pr-3 dark:text-[#F5F5F5] text-[#171B17] font-medium whitespace-nowrap">
                                     {{ item.komoditas }}
                                 </td>
-                                <td class="py-2.5 pr-3 dark:text-[#B3B3B3] text-[#444C43] whitespace-nowrap">
+                                <td class="py-2.5 pr-3 dark:text-[#B3B3B3] text-[#444C43] max-w-[200px] truncate" :title="item.lokasi">
                                     {{ item.lokasi }}
                                 </td>
                                 <td class="py-2.5 dark:text-[#858585] text-[#737B71] whitespace-nowrap">
@@ -278,7 +325,13 @@ const liveSyncTimestamp = formatIndonesianTimestamp(new Date(), true);
                 <!-- Transaction Feed List -->
                 <div class="space-y-3">
                     <div
-                        v-for="(item, idx) in props.feedItems"
+                        v-if="resolvedFeedItems.length === 0"
+                        class="py-6 text-center text-xs dark:text-[#858585] text-[#737B71]"
+                    >
+                        Belum ada riwayat input data terbaru.
+                    </div>
+                    <div
+                        v-for="(item, idx) in resolvedFeedItems"
                         :key="idx"
                         class="flex items-center justify-between gap-3 p-2 rounded-lg dark:bg-[#181818]/60 bg-[#F4F5F2] hover:dark:bg-[#181818] hover:bg-[#E4E8E1] border dark:border-[#1E1E1E] border-[#E0E4DD] transition-colors"
                     >
@@ -379,10 +432,16 @@ const liveSyncTimestamp = formatIndonesianTimestamp(new Date(), true);
                         </button>
                     </div>
 
-                    <!-- 3 Alert Items -->
+                    <!-- Alert Items -->
                     <div class="space-y-2.5">
                         <div
-                            v-for="(alert, idx) in props.ewsAlerts"
+                            v-if="resolvedEwsAlerts.length === 0"
+                            class="py-4 text-center text-xs dark:text-[#858585] text-[#737B71]"
+                        >
+                            Tidak ada peringatan EWS aktif.
+                        </div>
+                        <div
+                            v-for="(alert, idx) in resolvedEwsAlerts"
                             :key="idx"
                             class="flex items-center justify-between gap-3 p-2 rounded-lg dark:bg-[#181818]/60 bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] hover:dark:bg-[#181818] hover:bg-[#E4E8E1] transition-colors"
                         >

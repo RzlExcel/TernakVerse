@@ -14,11 +14,13 @@ import {
     X,
     Database,
     ClipboardCheck,
+    Users,
+    PhoneCall,
 } from 'lucide-vue-next';
 import VetaLogo from '../VetaLogo.vue';
 import type { AdminTab } from '../../../composables/ternakverse/admin/useAdminPortal';
 
-export type ExtendedAdminTab = AdminTab | 'uat';
+export type ExtendedAdminTab = AdminTab | 'uat' | 'users' | 'puskeswan_cs';
 
 const props = defineProps<{
     currentTab: ExtendedAdminTab;
@@ -59,6 +61,8 @@ const allMonitoringNavItems: NavItem[] = [
     { id: 'governance', label: 'Tata Kelola & Keamanan', group: 'monitoring', icon: ShieldCheck },
     { id: 'laporan', label: 'Ekspor Laporan', group: 'monitoring', icon: FileDown },
     { id: 'profile', label: 'Pengaturan Akun', group: 'monitoring', icon: User },
+    { id: 'puskeswan_cs', label: 'CS Puskeswan', group: 'monitoring', icon: PhoneCall },
+    { id: 'users', label: 'Manajemen Akun', group: 'monitoring', icon: Users },
     { id: 'rbac', label: 'Role & Permission', group: 'monitoring', icon: ShieldCheck },
 ];
 
@@ -66,7 +70,7 @@ const monitoringNavItems = computed<NavItem[]>(() => {
     if (props.isSuperAdmin) {
         return allMonitoringNavItems;
     }
-    const superAdminTabs: ExtendedAdminTab[] = ['master_data', 'rbac', 'governance'];
+    const superAdminTabs: ExtendedAdminTab[] = ['master_data', 'rbac', 'governance', 'users', 'puskeswan_cs'];
     return allMonitoringNavItems.filter((item) => !superAdminTabs.includes(item.id));
 });
 
@@ -180,7 +184,7 @@ function handleNavClick(tab: ExtendedAdminTab): void {
                         <span v-if="!props.isSidebarCollapsed" class="truncate">{{ item.label }}</span>
                     </div>
                     <span
-                        v-if="!props.isSidebarCollapsed && (item.id === 'governance' || item.id === 'rbac')"
+                        v-if="!props.isSidebarCollapsed && (item.id === 'governance' || item.id === 'rbac' || item.id === 'users' || item.id === 'puskeswan_cs')"
                         class="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-600 dark:text-[#00D084] border border-emerald-500/20 shrink-0"
                     >
                         SA
@@ -252,7 +256,7 @@ function handleNavClick(tab: ExtendedAdminTab): void {
                 class="px-2 pt-2 border-t dark:border-[#1E1E1E] border-[#E0E4DD] text-xs dark:text-[#8A948E] text-[#737B71] leading-snug"
             >
                 <div class="font-bold dark:text-[#F5F5F5] text-[#171B17] tracking-wide">TERNAKVERSE</div>
-                <div class="text-xs dark:text-[#8A948E] text-[#737B71]">Dinas Perikanan dan Peternakan Kabupaten Banyumas</div>
+                <div class="text-xs dark:text-[#8A948E] text-[#737B71]">Dinas Pertanian Kabupaten Banyumas</div>
             </div>
         </div>
     </aside>
@@ -353,7 +357,7 @@ function handleNavClick(tab: ExtendedAdminTab): void {
                             <span class="truncate">{{ item.label }}</span>
                         </div>
                         <span
-                            v-if="item.id === 'governance' || item.id === 'rbac'"
+                            v-if="item.id === 'governance' || item.id === 'rbac' || item.id === 'users' || item.id === 'puskeswan_cs'"
                             class="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-600 dark:text-[#00D084] border border-emerald-500/20 shrink-0"
                         >
                             SA
@@ -399,7 +403,7 @@ function handleNavClick(tab: ExtendedAdminTab): void {
                 <!-- Drawer Branding -->
                 <div class="px-2 pt-1 border-t dark:border-[#1E1E1E] border-[#E0E4DD] text-xs dark:text-[#8A948E] text-[#737B71]">
                     <div class="font-bold dark:text-[#F5F5F5] text-[#171B17]">TERNAKVERSE</div>
-                    <div class="text-xs dark:text-[#8A948E] text-[#737B71]">Dinas Perikanan dan Peternakan Banyumas</div>
+                    <div class="text-xs dark:text-[#8A948E] text-[#737B71]">Dinas Pertanian Kabupaten Banyumas</div>
                 </div>
             </div>
         </aside>
