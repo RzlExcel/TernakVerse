@@ -114,7 +114,6 @@ final class ResponsiveLayoutContractsTest extends TestCase
         $required = [
             'admin-viewport-shell',
             '@supports (height: 100dvh)',
-            "currentTab === 'webgis' ? 'overflow-hidden p-2 sm:p-3 flex flex-col min-h-0'",
         ];
 
         foreach ($required as $snippet) {
@@ -124,6 +123,18 @@ final class ResponsiveLayoutContractsTest extends TestCase
                 "Internal/AdminPortal.vue must contain required contract '{$snippet}' (R-01, R-10)."
             );
         }
+
+        $this->assertStringNotContainsString(
+            'AdminWebGisTab',
+            $content,
+            'Internal/AdminPortal.vue must not mount removed AdminWebGisTab (UI-01).'
+        );
+
+        $this->assertStringNotContainsString(
+            "currentTab === 'webgis'",
+            $content,
+            "Internal/AdminPortal.vue must not branch on removed 'webgis' tab (UI-01)."
+        );
     }
 
     public function test_admin_webgis_tab_enforces_responsive_toolbar_drawer_and_touch_targets(): void
@@ -398,6 +409,123 @@ final class ResponsiveLayoutContractsTest extends TestCase
                 $snippet,
                 $content,
                 "Internal/Login.vue must contain required contract '{$snippet}' (R-12)."
+            );
+        }
+    }
+
+    public function test_webgis_heatmap_is_locked_to_populasi_category_and_disabled_otherwise(): void
+    {
+        $mapContent = $this->readResource('js/components/ternakverse/LeafletWebGisMap.vue');
+        $sidebarContent = $this->readResource('js/components/ternakverse/MapSidebar.vue');
+
+        $this->assertStringContainsString(
+            "isEnabled && props.selectedMetric.kategori === 'Populasi'",
+            $mapContent,
+            'LeafletWebGisMap.vue must lock heatmap rendering to Populasi category only (BUG-01).'
+        );
+
+        $sidebarRequired = [
+            "layerId === 'heatmapPopulasi' && props.activeKategori !== 'Populasi'",
+            'Khusus kategori Populasi',
+            ':disabled="isLayerDisabled(layer.id)"',
+        ];
+
+        foreach ($sidebarRequired as $snippet) {
+            $this->assertStringContainsString(
+                $snippet,
+                $sidebarContent,
+                "MapSidebar.vue must contain heatmap category lock contract '{$snippet}' (BUG-01)."
+            );
+        }
+    }
+
+    public function test_selected_region_badge_uses_max_content_width_and_svg_pin(): void
+    {
+        $mapContent = $this->readResource('js/components/ternakverse/LeafletWebGisMap.vue');
+
+        $required = [
+            'function syncSelectedBadge()',
+            'width: max-content;',
+            '<svg class="tv-selected-pin"',
+            'tv-selected-badge',
+        ];
+
+        foreach ($required as $snippet) {
+            $this->assertStringContainsString(
+                $snippet,
+                $mapContent,
+                "LeafletWebGisMap.vue must contain selected region badge contract '{$snippet}' (UI-02)."
+            );
+        }
+    }
+
+    public function test_map_sidebar_disease_legend_renders_dynamic_data_year(): void
+    {
+        $sidebarContent = $this->readResource('js/components/ternakverse/MapSidebar.vue');
+
+        $required = [
+            'const diseaseDataYear = computed(',
+            'Status Zona Wilayah (Tahun {{ diseaseDataYear }}):',
+        ];
+
+        foreach ($required as $snippet) {
+            $this->assertStringContainsString(
+                $snippet,
+                $sidebarContent,
+                "MapSidebar.vue must contain dynamic disease year legend contract '{$snippet}' (UI-03)."
+            );
+        }
+    }
+
+    public function test_admin_command_palette_and_category_filter_contracts(): void
+    {
+        $topBarContent = $this->readResource('js/components/ternakverse/admin/AdminTopBar.vue');
+        $composableContent = $this->readResource('js/composables/ternakverse/admin/useAdminPortal.ts');
+
+        $topBarRequired = [
+            'role="listbox"',
+            'id="admin-command-palette-listbox"',
+            "(e: 'selectCategory', category: string): void",
+            "emit('selectCategory', item.filterKey)",
+        ];
+
+        foreach ($topBarRequired as $snippet) {
+            $this->assertStringContainsString(
+                $snippet,
+                $topBarContent,
+                "AdminTopBar.vue must contain Command Palette contract '{$snippet}' (REV-02)."
+            );
+        }
+
+        $composableRequired = [
+            "selectedCategoryFilter.value === 'kambing_perah'",
+            "selectedCategoryFilter.value === 'domba'",
+            "selectedCategoryFilter.value === 'ayam_petelur'",
+        ];
+
+        foreach ($composableRequired as $snippet) {
+            $this->assertStringContainsString(
+                $snippet,
+                $composableContent,
+                "useAdminPortal.ts must handle category filter '{$snippet}' (REV-02)."
+            );
+        }
+    }
+
+    public function test_admin_laporan_tab_routes_multi_sheet_excel_to_server_endpoint(): void
+    {
+        $laporanContent = $this->readResource('js/components/ternakverse/admin/AdminLaporanTab.vue');
+
+        $required = [
+            'function downloadMultiSheetExcel()',
+            'window.location.href = `/internal/laporan/ekspor-excel?tahun=${tahun}`;',
+        ];
+
+        foreach ($required as $snippet) {
+            $this->assertStringContainsString(
+                $snippet,
+                $laporanContent,
+                "AdminLaporanTab.vue must route multi-sheet Excel export to server endpoint '{$snippet}' (BUG-04)."
             );
         }
     }

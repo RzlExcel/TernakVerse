@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue';
+import { router } from '@inertiajs/vue3';
 import { getCsrfToken, refreshCsrfToken } from '@/lib/csrf';
 import {
     ShieldCheck,
@@ -13,6 +14,7 @@ import {
     SlidersHorizontal,
     Search,
     RotateCcw,
+    RefreshCw,
     AlertTriangle,
     Info,
     LayoutDashboard,
@@ -24,7 +26,6 @@ import {
     FileText,
     History,
     Key,
-    ExternalLink,
 } from 'lucide-vue-next';
 
 // -----------------------------------------------------------------------------
@@ -380,76 +381,31 @@ const DEFAULT_PERMISSIONS: PermissionItem[] = [
     },
 ];
 
-// Fallback izin per role awal (kanonikal: superadmin, admin, staff)
+// Daftar lengkap 39 slug permission sistem (dipakai untuk tampilan Super Admin Full Access)
 const ALL_SLUGS = DEFAULT_PERMISSIONS.map((p) => p.slug);
-const ADMIN_SLUGS = ALL_SLUGS.filter(
-    (slug) => !slug.startsWith('rbac.') && !slug.startsWith('users.') && !slug.startsWith('audit.')
-);
-const READ_ONLY_SLUGS = [
-    'dashboard.view',
-    'dashboard.analytics',
-    'population.view',
-    'production.view',
-    'disease.view',
-    'webgis.view',
-    'ews.view',
-    'reports.view',
-    'reports.export_pdf',
-    'reports.export_excel',
-    'reports.export_kugi',
-    'reports.export_iso_xml',
-];
 
-// Fallback daftar role awal (kanonikal: superadmin, admin, staff)
-const INITIAL_ROLES: RoleItem[] = [
-    {
-        id: 1,
-        name: 'Super Administrator',
-        slug: 'superadmin',
-        description: 'Akses penuh ke seluruh modul sistem, RBAC dinamis, dan konfigurasi master data',
-        is_system: true,
-        is_active: true,
-        users_count: 1,
-        permissions_count: ALL_SLUGS.length,
-    },
-    {
-        id: 2,
-        name: 'Administrator Dinas',
-        slug: 'admin',
-        description: 'Pengelola operasional data peternakan, EWS, WebGIS, dan pelaporan dinas',
-        is_system: true,
-        is_active: true,
-        users_count: 1,
-        permissions_count: ADMIN_SLUGS.length,
-    },
-    {
-        id: 3,
-        name: 'Staf / Pemangku Kepentingan',
-        slug: 'staff',
-        description: 'Akses read-only untuk pemantauan, analitik eksekutif, dan ekspor dokumen',
-        is_system: true,
-        is_active: true,
-        users_count: 1,
-        permissions_count: READ_ONLY_SLUGS.length,
-    },
-];
+function cloneMatrix(matrix: Record<string, string[]>): Record<string, string[]> {
+    const cloned: Record<string, string[]> = {};
+    for (const [slug, slugs] of Object.entries(matrix)) {
+        cloned[slug] = [...slugs];
+    }
+    return cloned;
+}
 
 // -----------------------------------------------------------------------------
 // REAKTIF STATE UTAMA
 // -----------------------------------------------------------------------------
 const activeSubTab = ref<'matrix' | 'roles'>('matrix');
-const selectedRoleSlug = ref<string>('superadmin');
-const roles = ref<RoleItem[]>(INITIAL_ROLES);
-const permissionMatrix = ref<Record<string, string[]>>({
-    superadmin: [...ALL_SLUGS],
-    admin: [...ADMIN_SLUGS],
-    staff: [...READ_ONLY_SLUGS],
-});
+const selectedRoleSlug = ref<string>('admin');
+const roles = ref<RoleItem[]>([]);
+const permissionMatrix = ref<Record<string, string[]>>({});
+const savedMatrixSnapshot = ref<Record<string, string[]>>({});
+const isLoadingMatrix = ref(true);
+const matrixLoadError = ref<string | null>(null);
 
 // State penyaringan dan pencarian
 const searchQuery = ref('');
 const isSaving = ref(false);
-const hasUnsavedChanges = ref(false);
 const toastMsg = ref<string | null>(null);
 const toastType = ref<'success' | 'warning' | 'error'>('success');
 
@@ -477,15 +433,41 @@ const currentRole = computed<RoleItem | undefined>(() => {
 
 const currentRolePermissions = computed<Set<string>>({
     get() {
+        if (isSuperAdminRole(selectedRoleSlug.value)) {
+            return new Set(ALL_SLUGS);
+        }
         const list = permissionMatrix.value[selectedRoleSlug.value] || [];
         return new Set(list);
     },
     set(newSet) {
+        if (isSuperAdminRole(selectedRoleSlug.value)) {
+            return;
+        }
         permissionMatrix.value[selectedRoleSlug.value] = Array.from(newSet);
     },
 });
 
+const hasUnsavedChanges = computed<boolean>(() => {
+    const slug = selectedRoleSlug.value;
+    if (isLoadingMatrix.value || isSuperAdminRole(slug)) {
+        return false;
+    }
+
+    const current = [...(permissionMatrix.value[slug] ?? [])].sort();
+    const saved = [...(savedMatrixSnapshot.value[slug] ?? [])].sort();
+
+    if (current.length !== saved.length) {
+        return true;
+    }
+
+    return current.some((perm, index) => perm !== saved[index]);
+});
+
 // Guardrail Proteksi
+function isSuperAdminRole(roleSlug: string): boolean {
+    return roleSlug === 'superadmin';
+}
+
 function isReadOnlyRole(roleSlug: string): boolean {
     return roleSlug === 'staff' || roleSlug === 'stakeholder';
 }
@@ -499,9 +481,9 @@ function isSuperAdminOnlyPermission(permSlug: string): boolean {
 }
 
 function isPermissionLocked(roleSlug: string, permSlug: string): boolean {
-    if (roleSlug === 'superadmin') {
-        // Super Admin wajib memiliki izin-izin fundamental sistem
-        return ['rbac.manage_permissions', 'rbac.view', 'dashboard.view'].includes(permSlug);
+    if (isSuperAdminRole(roleSlug)) {
+        // Super Administrator selalu terkunci penuh (Read-Only Full Access)
+        return true;
     }
     if (isAdminRole(roleSlug) && isSuperAdminOnlyPermission(permSlug)) {
         return true;
@@ -525,7 +507,7 @@ function isPermissionLocked(roleSlug: string, permSlug: string): boolean {
 }
 
 function getPermissionLockBadge(roleSlug: string, permSlug: string): { label: string; isAmber: boolean } | null {
-    if (roleSlug === 'superadmin' && ['rbac.manage_permissions', 'rbac.view', 'dashboard.view'].includes(permSlug)) {
+    if (isSuperAdminRole(roleSlug)) {
         return { label: 'Wajib Sistem', isAmber: false };
     }
     if (isAdminRole(roleSlug) && isSuperAdminOnlyPermission(permSlug)) {
@@ -568,7 +550,7 @@ const filteredModules = computed(() => {
 // TOGGLE SWITCH HANDLER
 // -----------------------------------------------------------------------------
 function togglePermission(slug: string): void {
-    if (isPermissionLocked(selectedRoleSlug.value, slug)) {
+    if (isSuperAdminRole(selectedRoleSlug.value) || isPermissionLocked(selectedRoleSlug.value, slug)) {
         triggerToast('Izin ini diproteksi oleh kebijakan keamanan sistem dan tidak dapat diubah.', 'warning');
         return;
     }
@@ -583,11 +565,14 @@ function togglePermission(slug: string): void {
     }
 
     permissionMatrix.value[selectedRoleSlug.value] = Array.from(set);
-    hasUnsavedChanges.value = true;
     updateRolePermissionCount(selectedRoleSlug.value);
 }
 
 function enableAllInModule(moduleId: string): void {
+    if (isSuperAdminRole(selectedRoleSlug.value)) {
+        return;
+    }
+
     const perms = DEFAULT_PERMISSIONS.filter((p) => p.module === moduleId);
     const set = new Set(permissionMatrix.value[selectedRoleSlug.value] || []);
     let modified = false;
@@ -601,12 +586,15 @@ function enableAllInModule(moduleId: string): void {
 
     if (modified) {
         permissionMatrix.value[selectedRoleSlug.value] = Array.from(set);
-        hasUnsavedChanges.value = true;
         updateRolePermissionCount(selectedRoleSlug.value);
     }
 }
 
 function disableAllInModule(moduleId: string): void {
+    if (isSuperAdminRole(selectedRoleSlug.value)) {
+        return;
+    }
+
     const perms = DEFAULT_PERMISSIONS.filter((p) => p.module === moduleId);
     const set = new Set(permissionMatrix.value[selectedRoleSlug.value] || []);
     let modified = false;
@@ -620,7 +608,6 @@ function disableAllInModule(moduleId: string): void {
 
     if (modified) {
         permissionMatrix.value[selectedRoleSlug.value] = Array.from(set);
-        hasUnsavedChanges.value = true;
         updateRolePermissionCount(selectedRoleSlug.value);
     }
 }
@@ -628,8 +615,60 @@ function disableAllInModule(moduleId: string): void {
 function updateRolePermissionCount(slug: string): void {
     const target = roles.value.find((r) => r.slug === slug);
     if (target) {
-        target.permissions_count = (permissionMatrix.value[slug] || []).length;
+        target.permissions_count = isSuperAdminRole(slug)
+            ? ALL_SLUGS.length
+            : (permissionMatrix.value[slug] || []).length;
     }
+}
+
+// -----------------------------------------------------------------------------
+// HTTP HELPER (SESSION COOKIE + JSON + 419 CSRF RETRY)
+// -----------------------------------------------------------------------------
+async function rbacFetch(url: string, options: RequestInit = {}): Promise<Response> {
+    const method = (options.method ?? 'GET').toUpperCase();
+    const isWriteMethod = method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE';
+
+    const buildHeaders = (csrfToken?: string): Record<string, string> => {
+        const extraHeaders: Record<string, string> = {};
+        if (options.headers) {
+            const normalized = new Headers(options.headers);
+            normalized.forEach((value, key) => {
+                extraHeaders[key] = value;
+            });
+        }
+
+        const headers: Record<string, string> = {
+            Accept: 'application/json',
+            'X-Requested-With': 'XMLHttpRequest',
+            ...extraHeaders,
+        };
+
+        if (isWriteMethod && csrfToken) {
+            headers['X-CSRF-TOKEN'] = csrfToken;
+        }
+
+        return headers;
+    };
+
+    const initialToken = isWriteMethod ? getCsrfToken() : undefined;
+    let response = await fetch(url, {
+        ...options,
+        credentials: 'include',
+        headers: buildHeaders(initialToken),
+    });
+
+    if (isWriteMethod && response.status === 419) {
+        const freshToken = await refreshCsrfToken();
+        if (freshToken) {
+            response = await fetch(url, {
+                ...options,
+                credentials: 'include',
+                headers: buildHeaders(freshToken),
+            });
+        }
+    }
+
+    return response;
 }
 
 // -----------------------------------------------------------------------------
@@ -645,34 +684,18 @@ async function toggleRoleActiveStatus(role: RoleItem): Promise<void> {
     const nextState = !previousState;
     role.is_active = nextState;
 
-    const payload = JSON.stringify({
-        name: role.name,
-        description: role.description ?? null,
-        is_active: nextState,
-    });
-
-    const sendUpdate = async (csrfToken: string): Promise<Response> =>
-        fetch(`/api/v1/internal/admin/rbac/roles/${role.id}`, {
+    try {
+        const response = await rbacFetch(`/api/v1/internal/admin/rbac/roles/${role.id}`, {
             method: 'PUT',
-            credentials: 'include',
             headers: {
                 'Content-Type': 'application/json',
-                Accept: 'application/json',
-                'X-Requested-With': 'XMLHttpRequest',
-                'X-CSRF-TOKEN': csrfToken,
             },
-            body: payload,
+            body: JSON.stringify({
+                name: role.name,
+                description: role.description ?? null,
+                is_active: nextState,
+            }),
         });
-
-    try {
-        let response = await sendUpdate(getCsrfToken());
-
-        if (response.status === 419) {
-            const freshToken = await refreshCsrfToken();
-            if (freshToken) {
-                response = await sendUpdate(freshToken);
-            }
-        }
 
         if (!response.ok) {
             role.is_active = previousState;
@@ -716,7 +739,7 @@ function handleNameInput(): void {
     }
 }
 
-function submitAddRole(): void {
+async function submitAddRole(): Promise<void> {
     if (!roleForm.value.name.trim() || !roleForm.value.slug.trim()) {
         triggerToast('Nama peran dan slug wajib diisi.', 'error');
         return;
@@ -728,49 +751,51 @@ function submitAddRole(): void {
         return;
     }
 
-    fetch('/api/v1/internal/admin/rbac/roles', {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-            'X-Requested-With': 'XMLHttpRequest',
-            'X-CSRF-TOKEN': getCsrfToken(),
-        },
-        body: JSON.stringify({
-            name: roleForm.value.name.trim(),
-            slug: roleForm.value.slug.trim(),
-            description: roleForm.value.description.trim() || null,
-            is_active: roleForm.value.is_active,
-        }),
-    })
-        .then(async (response) => {
-            if (!response.ok) {
-                const errData = await response.json().catch(() => null);
-                triggerToast(errData?.message || `Gagal menambahkan peran (HTTP ${response.status}).`, 'error');
-                return;
-            }
+    try {
+        const response = await rbacFetch('/api/v1/internal/admin/rbac/roles', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+                name: roleForm.value.name.trim(),
+                slug: roleForm.value.slug.trim(),
+                description: roleForm.value.description.trim() || null,
+                is_active: roleForm.value.is_active,
+            }),
+        });
 
-            const resData = await response.json().catch(() => null);
-            const createdRole: RoleItem = resData?.data || {
+        if (!response.ok) {
+            const errData = await response.json().catch(() => null);
+            triggerToast(errData?.message || `Gagal menambahkan peran (HTTP ${response.status}).`, 'error');
+            return;
+        }
+
+        const resData = await response.json().catch(() => null);
+        const createdRole: RoleItem = {
+            users_count: 0,
+            permissions_count: 0,
+            is_system: false,
+            ...(resData?.data || {
                 id: Math.max(...roles.value.map((r) => r.id), 0) + 1,
                 name: roleForm.value.name.trim(),
                 slug: roleForm.value.slug.trim(),
                 description: roleForm.value.description.trim() || null,
-                is_system: false,
                 is_active: roleForm.value.is_active,
-                users_count: 0,
-                permissions_count: 0,
-            };
+            }),
+        };
 
-            roles.value.push(createdRole);
-            permissionMatrix.value[createdRole.slug] = ['dashboard.view', 'webgis.view'];
-            updateRolePermissionCount(createdRole.slug);
+        roles.value.push(createdRole);
+        permissionMatrix.value[createdRole.slug] = [];
+        savedMatrixSnapshot.value[createdRole.slug] = [];
+        updateRolePermissionCount(createdRole.slug);
 
-            isAddRoleOpen.value = false;
-            triggerToast(`Peran kustom '${createdRole.name}' berhasil ditambahkan.`, 'success');
-        })
-        .catch((err: any) => {
-            triggerToast(`Gagal menambahkan peran: ${err?.message || 'Terjadi kesalahan sistem.'}`, 'error');
-        });
+        isAddRoleOpen.value = false;
+        triggerToast(`Peran kustom '${createdRole.name}' berhasil ditambahkan.`, 'success');
+    } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : 'Terjadi kesalahan sistem.';
+        triggerToast(`Gagal menambahkan peran: ${message}`, 'error');
+    }
 }
 
 function openEditRoleModal(role: RoleItem): void {
@@ -784,7 +809,7 @@ function openEditRoleModal(role: RoleItem): void {
     isEditRoleOpen.value = true;
 }
 
-function submitEditRole(): void {
+async function submitEditRole(): Promise<void> {
     const role = roles.value.find((r) => r.id === roleForm.value.id);
     if (!role) return;
 
@@ -793,38 +818,37 @@ function submitEditRole(): void {
         return;
     }
 
-    fetch('/api/v1/internal/admin/rbac/roles/' + role.id, {
-        method: 'PUT',
-        headers: {
-            'Content-Type': 'application/json',
-            'X-Requested-With': 'XMLHttpRequest',
-            'X-CSRF-TOKEN': getCsrfToken(),
-        },
-        body: JSON.stringify({
-            name: roleForm.value.name.trim(),
-            description: roleForm.value.description.trim() || null,
-            is_active: roleForm.value.is_active,
-        }),
-    })
-        .then(async (response) => {
-            if (!response.ok) {
-                const errData = await response.json().catch(() => null);
-                triggerToast(errData?.message || `Gagal memperbarui peran (HTTP ${response.status}).`, 'error');
-                return;
-            }
-
-            role.name = roleForm.value.name.trim();
-            role.description = roleForm.value.description.trim() || null;
-            if (!role.is_system) {
-                role.is_active = roleForm.value.is_active;
-            }
-
-            isEditRoleOpen.value = false;
-            triggerToast(`Peran '${role.name}' berhasil diperbarui.`, 'success');
-        })
-        .catch((err: any) => {
-            triggerToast(`Gagal memperbarui peran: ${err?.message || 'Terjadi kesalahan sistem.'}`, 'error');
+    try {
+        const response = await rbacFetch(`/api/v1/internal/admin/rbac/roles/${role.id}`, {
+            method: 'PUT',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+                name: roleForm.value.name.trim(),
+                description: roleForm.value.description.trim() || null,
+                is_active: roleForm.value.is_active,
+            }),
         });
+
+        if (!response.ok) {
+            const errData = await response.json().catch(() => null);
+            triggerToast(errData?.message || `Gagal memperbarui peran (HTTP ${response.status}).`, 'error');
+            return;
+        }
+
+        role.name = roleForm.value.name.trim();
+        role.description = roleForm.value.description.trim() || null;
+        if (!role.is_system) {
+            role.is_active = roleForm.value.is_active;
+        }
+
+        isEditRoleOpen.value = false;
+        triggerToast(`Peran '${role.name}' berhasil diperbarui.`, 'success');
+    } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : 'Terjadi kesalahan sistem.';
+        triggerToast(`Gagal memperbarui peran: ${message}`, 'error');
+    }
 }
 
 function confirmDeleteRole(role: RoleItem): void {
@@ -836,41 +860,39 @@ function confirmDeleteRole(role: RoleItem): void {
     isDeleteRoleOpen.value = true;
 }
 
-function executeDeleteRole(): void {
+async function executeDeleteRole(): Promise<void> {
     if (!roleToDelete.value) return;
 
     const id = roleToDelete.value.id;
     const slug = roleToDelete.value.slug;
     const name = roleToDelete.value.name;
 
-    fetch('/api/v1/internal/admin/rbac/roles/' + id, {
-        method: 'DELETE',
-        headers: {
-            'X-Requested-With': 'XMLHttpRequest',
-            'X-CSRF-TOKEN': getCsrfToken(),
-        },
-    })
-        .then(async (response) => {
-            if (!response.ok) {
-                const errData = await response.json().catch(() => null);
-                triggerToast(errData?.message || `Gagal menghapus peran (HTTP ${response.status}).`, 'error');
-                return;
-            }
-
-            roles.value = roles.value.filter((r) => r.id !== id);
-            delete permissionMatrix.value[slug];
-
-            if (selectedRoleSlug.value === slug) {
-                selectedRoleSlug.value = roles.value[0]?.slug || 'superadmin';
-            }
-
-            isDeleteRoleOpen.value = false;
-            roleToDelete.value = null;
-            triggerToast(`Peran '${name}' berhasil dihapus.`, 'success');
-        })
-        .catch((err: any) => {
-            triggerToast(`Gagal menghapus peran: ${err?.message || 'Terjadi kesalahan sistem.'}`, 'error');
+    try {
+        const response = await rbacFetch(`/api/v1/internal/admin/rbac/roles/${id}`, {
+            method: 'DELETE',
         });
+
+        if (!response.ok) {
+            const errData = await response.json().catch(() => null);
+            triggerToast(errData?.message || `Gagal menghapus peran (HTTP ${response.status}).`, 'error');
+            return;
+        }
+
+        roles.value = roles.value.filter((r) => r.id !== id);
+        delete permissionMatrix.value[slug];
+        delete savedMatrixSnapshot.value[slug];
+
+        if (selectedRoleSlug.value === slug) {
+            selectedRoleSlug.value = roles.value.find((r) => r.slug === 'admin')?.slug || roles.value[0]?.slug || 'superadmin';
+        }
+
+        isDeleteRoleOpen.value = false;
+        roleToDelete.value = null;
+        triggerToast(`Peran '${name}' berhasil dihapus.`, 'success');
+    } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : 'Terjadi kesalahan sistem.';
+        triggerToast(`Gagal menghapus peran: ${message}`, 'error');
+    }
 }
 
 function selectRoleAndGoToMatrix(slug: string): void {
@@ -882,17 +904,21 @@ function selectRoleAndGoToMatrix(slug: string): void {
 // SIMPAN PERUBAHAN IZIN KE SERVER
 // -----------------------------------------------------------------------------
 async function confirmSavePermissions(): Promise<void> {
-    isSaving.value = true;
     const targetSlug = selectedRoleSlug.value;
+    if (isSuperAdminRole(targetSlug)) {
+        isConfirmSaveOpen.value = false;
+        triggerToast('Super Administrator memiliki akses penuh permanen dan tidak dapat diubah.', 'warning');
+        return;
+    }
+
+    isSaving.value = true;
     const targetPermissions = permissionMatrix.value[targetSlug] || [];
 
     try {
-        const response = await fetch('/api/v1/internal/admin/rbac/assign', {
+        const response = await rbacFetch('/api/v1/internal/admin/rbac/assign', {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
-                'X-Requested-With': 'XMLHttpRequest',
-                'X-CSRF-TOKEN': getCsrfToken(),
             },
             body: JSON.stringify({
                 role_slug: targetSlug,
@@ -901,12 +927,21 @@ async function confirmSavePermissions(): Promise<void> {
         });
 
         if (response.ok) {
-            hasUnsavedChanges.value = false;
+            const resData = await response.json().catch(() => null);
+            const serverRolePermissions = resData?.data?.role?.permissions;
+            if (Array.isArray(serverRolePermissions)) {
+                permissionMatrix.value[targetSlug] = serverRolePermissions
+                    .map((p: { slug?: string }) => p.slug)
+                    .filter((slug: string | undefined): slug is string => typeof slug === 'string');
+            }
+            savedMatrixSnapshot.value[targetSlug] = [...(permissionMatrix.value[targetSlug] || [])];
+            updateRolePermissionCount(targetSlug);
             isConfirmSaveOpen.value = false;
             triggerToast(
                 `Hak akses untuk peran '${currentRole.value?.name || targetSlug}' berhasil disimpan ke sistem.`,
                 'success'
             );
+            router.reload({ only: ['auth'] });
         } else {
             const errData = await response.json().catch(() => null);
             triggerToast(
@@ -914,26 +949,23 @@ async function confirmSavePermissions(): Promise<void> {
                 'error'
             );
         }
-    } catch (err: any) {
-        triggerToast(
-            `Gagal menyimpan hak akses: ${err?.message || 'Koneksi ke server terputus.'}`,
-            'error'
-        );
+    } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : 'Koneksi ke server terputus.';
+        triggerToast(`Gagal menyimpan hak akses: ${message}`, 'error');
     } finally {
         isSaving.value = false;
     }
 }
 
 function resetChanges(): void {
-    if (selectedRoleSlug.value === 'superadmin') {
-        permissionMatrix.value.superadmin = [...ALL_SLUGS];
-    } else if (isAdminRole(selectedRoleSlug.value)) {
-        permissionMatrix.value[selectedRoleSlug.value] = [...ADMIN_SLUGS];
-    } else if (selectedRoleSlug.value === 'staff' || selectedRoleSlug.value === 'stakeholder') {
-        permissionMatrix.value[selectedRoleSlug.value] = [...READ_ONLY_SLUGS];
+    const targetSlug = selectedRoleSlug.value;
+    if (isSuperAdminRole(targetSlug)) {
+        return;
     }
-    hasUnsavedChanges.value = false;
-    updateRolePermissionCount(selectedRoleSlug.value);
+
+    const snapshot = savedMatrixSnapshot.value[targetSlug] ?? [];
+    permissionMatrix.value[targetSlug] = [...snapshot];
+    updateRolePermissionCount(targetSlug);
     triggerToast('Perubahan izin dikembalikan ke konfigurasi tersimpan.', 'warning');
 }
 
@@ -948,36 +980,66 @@ function triggerToast(message: string, type: 'success' | 'warning' | 'error' = '
 // -----------------------------------------------------------------------------
 // SINKRONISASI API SAAT KOMPONEN DIMUAT
 // -----------------------------------------------------------------------------
-onMounted(async () => {
+async function loadRbacData(): Promise<void> {
+    isLoadingMatrix.value = true;
+    matrixLoadError.value = null;
+
     try {
-        const [rolesRes, matrixRes, permsRes] = await Promise.allSettled([
-            fetch('/api/v1/internal/admin/rbac/roles'),
-            fetch('/api/v1/internal/admin/rbac/matrix'),
-            fetch('/api/v1/internal/admin/rbac/permissions'),
+        const [rolesRes, matrixRes] = await Promise.all([
+            rbacFetch('/api/v1/internal/admin/rbac/roles', { method: 'GET' }),
+            rbacFetch('/api/v1/internal/admin/rbac/matrix', { method: 'GET' }),
         ]);
 
-        if (rolesRes.status === 'fulfilled' && rolesRes.value.ok) {
-            const data = await rolesRes.value.json();
-            if (data?.data && Array.isArray(data.data) && data.data.length > 0) {
-                roles.value = data.data;
-                if (!roles.value.some((r) => r.slug === selectedRoleSlug.value)) {
-                    selectedRoleSlug.value = roles.value[0].slug;
-                }
-            }
+        if (!rolesRes.ok) {
+            const errData = await rolesRes.json().catch(() => null);
+            throw new Error(errData?.message || `Gagal memuat daftar peran RBAC (HTTP ${rolesRes.status}).`);
         }
 
-        if (matrixRes.status === 'fulfilled' && matrixRes.value.ok) {
-            const mData = await matrixRes.value.json();
-            if (mData?.data?.matrix) {
-                permissionMatrix.value = {
-                    ...permissionMatrix.value,
-                    ...mData.data.matrix,
-                };
-            }
+        if (!matrixRes.ok) {
+            const errData = await matrixRes.json().catch(() => null);
+            throw new Error(errData?.message || `Gagal memuat matriks izin RBAC (HTTP ${matrixRes.status}).`);
         }
-    } catch {
-        // Gunakan state default yang sudah mencakup 39 permissions
+
+        const rolesPayload = await rolesRes.json();
+        const matrixPayload = await matrixRes.json();
+
+        const serverRoles: RoleItem[] = Array.isArray(rolesPayload?.data) ? rolesPayload.data : [];
+        const serverMatrix: Record<string, string[]> | undefined = matrixPayload?.data?.matrix;
+
+        if (serverRoles.length === 0 || !serverMatrix || typeof serverMatrix !== 'object') {
+            throw new Error('Data peran atau matriks izin dari server tidak lengkap.');
+        }
+
+        const normalizedMatrix: Record<string, string[]> = {};
+        for (const [slug, slugs] of Object.entries(serverMatrix)) {
+            normalizedMatrix[slug] = Array.isArray(slugs) ? [...slugs] : [];
+        }
+        normalizedMatrix.superadmin = [...ALL_SLUGS];
+
+        for (const role of serverRoles) {
+            if (!Array.isArray(normalizedMatrix[role.slug])) {
+                normalizedMatrix[role.slug] = [];
+            }
+            role.permissions_count = normalizedMatrix[role.slug].length;
+        }
+
+        roles.value = serverRoles;
+        permissionMatrix.value = normalizedMatrix;
+        savedMatrixSnapshot.value = cloneMatrix(normalizedMatrix);
+
+        if (!roles.value.some((r) => r.slug === selectedRoleSlug.value)) {
+            selectedRoleSlug.value = roles.value.find((r) => r.slug === 'admin')?.slug || roles.value[0].slug;
+        }
+    } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : 'Koneksi ke server RBAC terputus.';
+        matrixLoadError.value = message;
+    } finally {
+        isLoadingMatrix.value = false;
     }
+}
+
+onMounted(() => {
+    void loadRbacData();
 });
 </script>
 
@@ -1050,6 +1112,48 @@ onMounted(async () => {
         <!-- SUB-TAB 1: MATRIKS IZIN (PERMISSION MATRIX)                       -->
         <!-- ================================================================= -->
         <div v-if="activeSubTab === 'matrix'" class="space-y-6">
+            <!-- LOADING STATE -->
+            <div
+                v-if="isLoadingMatrix"
+                class="bg-[#F4F5F2] dark:bg-[#111111] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-2xl p-10 text-center space-y-3"
+            >
+                <RefreshCw class="w-8 h-8 text-[#171B17] dark:text-[#00D084] animate-spin mx-auto" />
+                <h3 class="font-display font-bold text-base text-[#171B17] dark:text-[#F5F5F5]">
+                    Memuat Matriks Hak Akses...
+                </h3>
+                <p class="text-xs text-[#737B71] dark:text-[#858585] max-w-md mx-auto">
+                    Menyinkronkan daftar peran dan konfigurasi 39 izin operasional dari server.
+                </p>
+            </div>
+
+            <!-- ERROR STATE WITH RETRY -->
+            <div
+                v-else-if="matrixLoadError"
+                class="bg-[#F4F5F2] dark:bg-[#111111] border border-rose-500/40 rounded-2xl p-8 text-center space-y-4"
+                role="alert"
+            >
+                <div class="w-11 h-11 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-400 flex items-center justify-center mx-auto">
+                    <AlertTriangle class="w-6 h-6" />
+                </div>
+                <div class="space-y-1">
+                    <h3 class="font-display font-bold text-base text-[#171B17] dark:text-[#F5F5F5]">
+                        Gagal Memuat Matriks Hak Akses
+                    </h3>
+                    <p class="text-xs text-rose-700 dark:text-rose-300 max-w-lg mx-auto">
+                        {{ matrixLoadError }}
+                    </p>
+                </div>
+                <button
+                    type="button"
+                    @click="loadRbacData"
+                    class="h-9 px-4 rounded-lg bg-[#171B17] hover:bg-[#282828] text-white dark:bg-[#00D084] dark:hover:bg-[#00F0A0] dark:text-[#062117] font-bold text-xs inline-flex items-center gap-2 shadow-sm transition-all cursor-pointer"
+                >
+                    <RefreshCw class="w-3.5 h-3.5" />
+                    <span>Muat Ulang</span>
+                </button>
+            </div>
+
+            <template v-else>
             <!-- ROLE SELECTOR CHIPS & FILTER BAR -->
             <div class="bg-[#F4F5F2] dark:bg-[#111111] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-2xl p-4 md:p-5 space-y-4 shadow-sm">
                 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#E0E4DD] dark:border-[#1E1E1E]">
@@ -1095,7 +1199,7 @@ onMounted(async () => {
                                     : 'bg-[#E8EBE5] text-[#737B71] dark:bg-[#181818] dark:text-[#858585]'
                             "
                         >
-                            {{ (permissionMatrix[role.slug] || []).length }}/39
+                            {{ isSuperAdminRole(role.slug) ? ALL_SLUGS.length : (permissionMatrix[role.slug] || []).length }}/39
                         </span>
                         <span
                             v-if="role.is_system"
@@ -1141,13 +1245,32 @@ onMounted(async () => {
                             <span>Read-Only Policy Aktif (Operasi Mutasi Terkunci)</span>
                         </div>
                         <div
-                            v-else-if="currentRole.slug === 'superadmin'"
+                            v-else-if="isSuperAdminRole(currentRole.slug)"
                             class="px-3 py-1.5 rounded-lg bg-[#E8EBE5] dark:bg-[#00D084]/10 border border-[#CBD2C8] dark:border-[#00D084]/30 text-[#171B17] dark:text-[#00D084] text-[11px] font-semibold flex items-center gap-1.5"
                         >
                             <ShieldCheck class="w-3.5 h-3.5 text-[#171B17] dark:text-[#00D084] shrink-0" />
-                            <span>Full Privileges (Izin Fundamental Terkunci)</span>
+                            <span>Full Access Permanen (Read-Only Lock)</span>
                         </div>
                     </div>
+                </div>
+            </div>
+
+            <!-- SUPER ADMIN READ-ONLY FULL ACCESS INFO BANNER -->
+            <div
+                v-if="isSuperAdminRole(selectedRoleSlug)"
+                class="p-4 rounded-2xl bg-[#F4F5F2] dark:bg-[#111111] border border-[#CBD2C8] dark:border-[#00D084]/30 flex items-start gap-3 text-xs"
+                role="status"
+            >
+                <div class="w-8 h-8 rounded-lg bg-white dark:bg-[#00D084]/10 border border-[#E0E4DD] dark:border-[#00D084]/30 text-[#171B17] dark:text-[#00D084] flex items-center justify-center shrink-0 mt-0.5">
+                    <Info class="w-4 h-4" />
+                </div>
+                <div class="space-y-1">
+                    <p class="font-bold text-[#171B17] dark:text-[#F5F5F5]">
+                        Super Administrator — Akses Penuh Permanen (Terkunci ON)
+                    </p>
+                    <p class="text-[#5F675D] dark:text-[#9CA3AF] leading-relaxed">
+                        Peran Super Administrator selalu memiliki seluruh 39 hak akses secara permanen untuk mencegah lockout sistem. Untuk mengonfigurasi izin granular, pilih peran <strong class="text-[#171B17] dark:text-[#F5F5F5]">Admin Dinas</strong>, <strong class="text-[#171B17] dark:text-[#F5F5F5]">Staff Dinas</strong>, atau peran kustom lainnya.
+                    </p>
                 </div>
             </div>
 
@@ -1182,8 +1305,8 @@ onMounted(async () => {
                                 </div>
                             </div>
 
-                            <!-- Tombol Cepat: Aktifkan Semua / Matikan Semua -->
-                            <div class="flex items-center gap-1 shrink-0">
+                            <!-- Tombol Cepat: Aktifkan Semua / Matikan Semua (tersembunyi untuk Super Admin) -->
+                            <div v-if="!isSuperAdminRole(selectedRoleSlug)" class="flex items-center gap-1 shrink-0">
                                 <button
                                     type="button"
                                     @click="enableAllInModule(mod.id)"
@@ -1316,6 +1439,7 @@ onMounted(async () => {
                     Bersihkan Pencarian
                 </button>
             </div>
+            </template>
         </div>
 
         <!-- ================================================================= -->
@@ -1340,6 +1464,22 @@ onMounted(async () => {
                     >
                         <Plus class="w-4 h-4 stroke-[2.5]" />
                         <span>Tambah Peran Kustom</span>
+                    </button>
+                </div>
+
+                <div
+                    v-if="matrixLoadError"
+                    class="p-4 rounded-xl bg-rose-500/10 border border-rose-500/30 flex flex-wrap items-center justify-between gap-3 text-xs text-rose-700 dark:text-rose-300"
+                    role="alert"
+                >
+                    <span>{{ matrixLoadError }}</span>
+                    <button
+                        type="button"
+                        @click="loadRbacData"
+                        class="h-8 px-3 rounded-lg bg-[#171B17] text-white dark:bg-[#00D084] dark:text-[#062117] font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                        <RefreshCw class="w-3.5 h-3.5" />
+                        <span>Muat Ulang</span>
                     </button>
                 </div>
 
@@ -1381,7 +1521,7 @@ onMounted(async () => {
                                 </td>
                                 <td class="py-3.5 px-4 text-center">
                                     <span class="font-mono font-bold px-2 py-0.5 rounded bg-[#E8EBE5] dark:bg-[#00D084]/15 border border-[#CBD2C8] dark:border-[#00D084]/30 text-[#171B17] dark:text-[#00D084]">
-                                        {{ (permissionMatrix[role.slug] || []).length }}/39
+                                        {{ isSuperAdminRole(role.slug) ? ALL_SLUGS.length : (permissionMatrix[role.slug] || []).length }}/39
                                     </span>
                                 </td>
                                 <!-- TOGGLE STATUS ROLE (ON/OFF) -->
@@ -1474,7 +1614,7 @@ onMounted(async () => {
         <!-- FLOATING STICKY SAVE BAR                                          -->
         <!-- ================================================================= -->
         <div
-            v-if="activeSubTab === 'matrix'"
+            v-if="activeSubTab === 'matrix' && !isLoadingMatrix && !matrixLoadError && !isSuperAdminRole(selectedRoleSlug)"
             class="sticky bottom-4 z-30 flex justify-center mt-4 px-1"
         >
             <div class="w-full max-w-4xl bg-white/95 dark:bg-[#111111]/95 backdrop-blur-md border border-[#171B17]/20 dark:border-[#00D084]/40 rounded-2xl p-4 shadow-2xl flex flex-col sm:flex-row flex-wrap items-center justify-between gap-3 ring-1 ring-[#171B17]/10 dark:ring-[#00D084]/20">

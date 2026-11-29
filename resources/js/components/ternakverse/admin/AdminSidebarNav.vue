@@ -19,6 +19,7 @@ import {
 } from 'lucide-vue-next';
 import VetaLogo from '../VetaLogo.vue';
 import type { AdminTab } from '../../../composables/ternakverse/admin/useAdminPortal';
+import { usePermissions } from '../../../composables/ternakverse/usePermissions';
 
 export type ExtendedAdminTab = AdminTab | 'uat' | 'users' | 'puskeswan_cs';
 
@@ -46,9 +47,10 @@ interface NavItem {
     icon: typeof LayoutDashboard;
 }
 
+const { can, canAny } = usePermissions();
+
 const mainNavItems: NavItem[] = [
     { id: 'dashboard', label: 'Dashboard', group: 'utama', icon: LayoutDashboard },
-    { id: 'webgis', label: 'WebGIS Command Center', group: 'utama', icon: Compass },
     { id: 'data', label: 'Data Peternakan', group: 'utama', icon: FolderKanban },
     { id: 'create', label: 'Input Data Baru', group: 'utama', icon: PlusSquare },
 ];
@@ -66,12 +68,51 @@ const allMonitoringNavItems: NavItem[] = [
     { id: 'rbac', label: 'Role & Permission', group: 'monitoring', icon: ShieldCheck },
 ];
 
-const monitoringNavItems = computed<NavItem[]>(() => {
+const SUPERADMIN_TABS: ReadonlySet<ExtendedAdminTab> = new Set([
+    'master_data',
+    'rbac',
+    'governance',
+    'users',
+    'puskeswan_cs',
+]);
+
+function canViewNavItem(tab: ExtendedAdminTab): boolean {
+    if (props.isSuperAdmin) {
+        return true;
+    }
+    if (SUPERADMIN_TABS.has(tab)) {
+        return false;
+    }
+    if (tab === 'data') {
+        return canAny(['population.view', 'production.view', 'disease.view']);
+    }
+    if (tab === 'create') {
+        return can('population.create');
+    }
+    if (tab === 'ews') {
+        return can('ews.view');
+    }
+    if (tab === 'rph') {
+        return can('webgis.view');
+    }
+    if (tab === 'laporan') {
+        return can('reports.view');
+    }
+    return true;
+}
+
+const visibleMainNavItems = computed<NavItem[]>(() => {
+    if (props.isSuperAdmin) {
+        return mainNavItems;
+    }
+    return mainNavItems.filter((item) => canViewNavItem(item.id));
+});
+
+const visibleMonitoringNavItems = computed<NavItem[]>(() => {
     if (props.isSuperAdmin) {
         return allMonitoringNavItems;
     }
-    const superAdminTabs: ExtendedAdminTab[] = ['master_data', 'rbac', 'governance', 'users', 'puskeswan_cs'];
-    return allMonitoringNavItems.filter((item) => !superAdminTabs.includes(item.id));
+    return allMonitoringNavItems.filter((item) => canViewNavItem(item.id));
 });
 
 const currentLiveTime = ref<string>('');
@@ -129,7 +170,7 @@ function handleNavClick(tab: ExtendedAdminTab): void {
                     Menu Utama
                 </div>
                 <button
-                    v-for="item in mainNavItems"
+                    v-for="item in visibleMainNavItems"
                     :key="item.id"
                     type="button"
                     @click="handleNavClick(item.id)"
@@ -162,7 +203,7 @@ function handleNavClick(tab: ExtendedAdminTab): void {
                     MONITORING &amp; FASILITAS
                 </div>
                 <button
-                    v-for="item in monitoringNavItems"
+                    v-for="item in visibleMonitoringNavItems"
                     :key="item.id"
                     type="button"
                     @click="handleNavClick(item.id)"
@@ -309,7 +350,7 @@ function handleNavClick(tab: ExtendedAdminTab): void {
                         Menu Utama
                     </div>
                     <button
-                        v-for="item in mainNavItems"
+                        v-for="item in visibleMainNavItems"
                         :key="item.id"
                         type="button"
                         @click="handleNavClick(item.id)"
@@ -337,7 +378,7 @@ function handleNavClick(tab: ExtendedAdminTab): void {
                         MONITORING &amp; FASILITAS
                     </div>
                     <button
-                        v-for="item in monitoringNavItems"
+                        v-for="item in visibleMonitoringNavItems"
                         :key="item.id"
                         type="button"
                         @click="handleNavClick(item.id)"

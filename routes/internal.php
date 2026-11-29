@@ -36,10 +36,14 @@ Route::middleware([EnsureUserRole::class.':superadmin,admin,admin_dinas,staff,st
     });
 
     Route::prefix('laporan')->group(function () {
-        Route::get('/unduh', [DinasDashboardController::class, 'downloadLaporan']);
-        Route::get('/download', [DinasDashboardController::class, 'downloadLaporan']);
-        Route::get('/ekspor-excel', fn (Request $r) => app(DinasDashboardController::class)->downloadLaporan($r->merge(['format' => 'excel'])));
-        Route::get('/ekspor-pdf', fn (Request $r) => app(DinasDashboardController::class)->downloadLaporan($r->merge(['format' => 'pdf'])));
+        Route::get('/unduh', [DinasDashboardController::class, 'downloadLaporan'])
+            ->middleware(EnsurePermission::class.':reports.export_pdf,reports.export_excel');
+        Route::get('/download', [DinasDashboardController::class, 'downloadLaporan'])
+            ->middleware(EnsurePermission::class.':reports.export_pdf,reports.export_excel');
+        Route::get('/ekspor-excel', fn (Request $r) => app(DinasDashboardController::class)->downloadLaporan($r->merge(['format' => 'excel'])))
+            ->middleware(EnsurePermission::class.':reports.export_excel');
+        Route::get('/ekspor-pdf', fn (Request $r) => app(DinasDashboardController::class)->downloadLaporan($r->merge(['format' => 'pdf'])))
+            ->middleware(EnsurePermission::class.':reports.export_pdf');
     });
 
     // =========================================================================

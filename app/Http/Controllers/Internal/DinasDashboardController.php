@@ -6,12 +6,15 @@ use App\Http\Controllers\Controller;
 use App\Models\Desa;
 use App\Models\FasilitasRph;
 use App\Models\Kecamatan;
+use App\Models\User;
 use App\Services\DinasAnalyticsService;
+use App\Services\PermissionService;
 use App\Services\ReportBuilderService;
 use App\Services\ZoningEngineService;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
@@ -511,12 +514,40 @@ class DinasDashboardController extends Controller
     /**
      * Mengunduh berkas laporan resmi eksekutif (PDF Landscape atau Excel Multi-Sheet).
      */
-    public function downloadLaporan(Request $request): BinaryFileResponse
+    public function downloadLaporan(Request $request): BinaryFileResponse|JsonResponse
     {
+        $user = $request->user() ?? Auth::user();
+
+        if (! $user && $request->hasSession() && $request->session()->has('authenticated_user_id')) {
+            try {
+                $sessionUserId = (int) $request->session()->get('authenticated_user_id');
+                if ($sessionUserId > 0) {
+                    $user = User::where('id', $sessionUserId)->where('aktif', true)->first();
+                }
+            } catch (\Throwable) {
+                $user = null;
+            }
+        }
+
+        $format = strtolower((string) $request->input('format', $request->query('format', 'pdf')));
+        $requiredPermission = in_array($format, ['excel', 'xlsx'], true) ? 'reports.export_excel' : 'reports.export_pdf';
+
+        if (! $user || ! app(PermissionService::class)->hasPermission($user, $requiredPermission)) {
+            $message = "Akses Ditolak: Anda tidak memiliki izin ({$requiredPermission}) untuk mengunduh laporan ini.";
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'status' => 'error',
+                    'error_code' => 'PERMISSION_DENIED',
+                    'message' => $message,
+                ], 403);
+            }
+
+            abort(403, $message);
+        }
+
         try {
             $tahun = (int) $request->query('tahun', date('Y'));
             $triwulan = $request->has('triwulan') ? (int) $request->query('triwulan') : null;
-            $format = strtolower($request->query('format', 'pdf'));
 
             if ($format === 'excel' || $format === 'xlsx') {
                 $filePath = $this->reportBuilder->exportExcel($tahun, $triwulan);

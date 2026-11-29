@@ -12,6 +12,9 @@ import {
 } from 'lucide-vue-next';
 import { formatAngka, type KecamatanData } from '../../../data/banyumasData';
 import { getDesaByKecamatan } from '../../../data/banyumasDesaData';
+import { usePermissions } from '../../../composables/ternakverse/usePermissions';
+
+const { can } = usePermissions();
 
 const props = defineProps<{
     searchQuery: string;
@@ -167,6 +170,7 @@ function getCommoditySubDetails(kec: KecamatanData): string {
             </div>
 
             <button
+                v-if="can('population.create')"
                 type="button"
                 @click="emit('startCreateNew')"
                 class="bg-emerald-600 hover:bg-emerald-500 text-white font-semibold px-4 py-2.5 rounded-lg text-xs flex items-center gap-2 shadow-sm transition-colors self-start sm:self-auto cursor-pointer"
@@ -265,7 +269,7 @@ function getCommoditySubDetails(kec: KecamatanData): string {
                 </div>
 
                 <!-- SISI KANAN: Fitur Export CSV / Excel -->
-                <div class="flex items-center gap-2 flex-shrink-0">
+                <div v-if="can('population.export')" class="flex items-center gap-2 flex-shrink-0">
                     <button
                         type="button"
                         @click="emit('openExportModal')"
@@ -413,6 +417,7 @@ function getCommoditySubDetails(kec: KecamatanData): string {
                             <td class="py-3.5 px-4 text-right">
                                 <div class="flex items-center justify-end gap-3 font-semibold text-xs">
                                     <button
+                                        v-if="can('population.update')"
                                         type="button"
                                         @click="emit('editKecamatan', kec)"
                                         class="transition-colors cursor-pointer"
@@ -421,6 +426,7 @@ function getCommoditySubDetails(kec: KecamatanData): string {
                                         Edit
                                     </button>
                                     <button
+                                        v-if="can('population.delete')"
                                         type="button"
                                         @click="emit('deleteKecamatan', kec)"
                                         class="transition-colors cursor-pointer"
@@ -429,6 +435,13 @@ function getCommoditySubDetails(kec: KecamatanData): string {
                                     >
                                         Hapus
                                     </button>
+                                    <span
+                                        v-if="!can('population.update') && !can('population.delete')"
+                                        class="text-[11px] font-medium"
+                                        :class="props.selectedRowIds.includes(kec.id) ? 'text-white/60' : 'text-[#6E776D] dark:text-[#858585]'"
+                                    >
+                                        Read-Only
+                                    </span>
                                 </div>
                             </td>
                         </tr>

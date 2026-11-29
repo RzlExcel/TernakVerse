@@ -5,7 +5,6 @@ import DiagnosticBox from '../../components/ternakverse/DiagnosticBox.vue';
 import AdminTopBar from '../../components/ternakverse/admin/AdminTopBar.vue';
 import AdminSidebarNav from '../../components/ternakverse/admin/AdminSidebarNav.vue';
 import AdminDashboardTab from '../../components/ternakverse/admin/AdminDashboardTab.vue';
-import AdminWebGisTab from '../../components/ternakverse/admin/webgis/AdminWebGisTab.vue';
 import AdminProfileTab from '../../components/ternakverse/admin/AdminProfileTab.vue';
 
 const AdminDataTab = defineAsyncComponent(() => import('../../components/ternakverse/admin/AdminDataTab.vue'));
@@ -24,6 +23,7 @@ import ChatbotDrawer from '../../components/ternakverse/ChatbotDrawer.vue';
 import AdminEmergencyBanner from '../../components/ternakverse/admin/governance/AdminEmergencyBanner.vue';
 import { useAdminPortal, type AdminTab } from '../../composables/ternakverse/admin/useAdminPortal';
 import { useAdminGovernance } from '../../composables/ternakverse/admin/useAdminGovernance';
+import { usePermissions } from '../../composables/ternakverse/usePermissions';
 import type { ExtendedAdminTab } from '../../components/ternakverse/admin/AdminSidebarNav.vue';
 import type { Ref } from 'vue';
 
@@ -91,37 +91,72 @@ const {
 } = useAdminPortal();
 
 const currentTab = baseCurrentTab as unknown as Ref<ExtendedAdminTab>;
+const { can, canAny } = usePermissions();
 
-function handleSelectNavTab(tab: ExtendedAdminTab): void {
-    const resolvedTab: ExtendedAdminTab = tab === 'maintenance' ? 'governance' : tab;
-    const superAdminTabs: ExtendedAdminTab[] = ['master_data', 'rbac', 'governance', 'users', 'puskeswan_cs'];
-    if (!isSuperAdmin.value && superAdminTabs.includes(resolvedTab)) {
-        showToast('Modul ini hanya dapat diakses oleh Super Administrator.');
-        currentTab.value = 'dashboard';
-        isMobileMenuOpen.value = false;
-        return;
+const SUPERADMIN_TABS: ReadonlySet<ExtendedAdminTab> = new Set([
+    'master_data',
+    'rbac',
+    'governance',
+    'users',
+    'puskeswan_cs',
+]);
+
+function canAccessTab(tab: ExtendedAdminTab): boolean {
+    if (isSuperAdmin.value) {
+        return true;
     }
-    if (resolvedTab === 'governance' || resolvedTab === 'uat' || resolvedTab === 'users' || resolvedTab === 'puskeswan_cs') {
-        currentTab.value = resolvedTab;
-        isMobileMenuOpen.value = false;
-    } else {
-        selectTab(resolvedTab);
+    if (SUPERADMIN_TABS.has(tab)) {
+        return false;
     }
+    if (tab === 'data') {
+        return canAny(['population.view', 'production.view', 'disease.view']);
+    }
+    if (tab === 'create') {
+        return can('population.create');
+    }
+    if (tab === 'ews') {
+        return can('ews.view');
+    }
+    if (tab === 'rph') {
+        return can('webgis.view');
+    }
+    if (tab === 'laporan') {
+        return can('reports.view');
+    }
+    return true;
 }
 
 function handleSafeSelectTab(tab: AdminTab | ExtendedAdminTab): void {
     const resolvedTab: ExtendedAdminTab = tab === 'maintenance' ? 'governance' : (tab as ExtendedAdminTab);
-    const superAdminTabs: ExtendedAdminTab[] = ['master_data', 'rbac', 'governance', 'users', 'puskeswan_cs'];
-    if (!isSuperAdmin.value && superAdminTabs.includes(resolvedTab)) {
+    if (!isSuperAdmin.value && SUPERADMIN_TABS.has(resolvedTab)) {
         showToast('Modul ini hanya dapat diakses oleh Super Administrator.');
         currentTab.value = 'dashboard';
+        isMobileMenuOpen.value = false;
         return;
     }
-    if (resolvedTab === 'governance' || resolvedTab === 'uat' || resolvedTab === 'users' || resolvedTab === 'puskeswan_cs') {
-        currentTab.value = resolvedTab;
-    } else {
-        selectTab(resolvedTab as AdminTab);
+    if (!canAccessTab(resolvedTab)) {
+        showToast('Anda tidak memiliki izin untuk mengakses modul tersebut.');
+        currentTab.value = 'dashboard';
+        isMobileMenuOpen.value = false;
+        return;
     }
+    if (resolvedTab === 'create') {
+        startCreateNew();
+        return;
+    }
+    selectTab(resolvedTab as AdminTab);
+}
+
+function handleSelectNavTab(tab: ExtendedAdminTab): void {
+    handleSafeSelectTab(tab);
+}
+
+function handleSafeStartCreateNew(): void {
+    if (!canAccessTab('create')) {
+        showToast('Anda tidak memiliki izin untuk menambahkan data peternakan.');
+        return;
+    }
+    startCreateNew();
 }
 
 const {
@@ -129,6 +164,10 @@ const {
     fetchSystemState,
 } = useAdminGovernance();
 onMounted(async () => {
+    if (!canAccessTab(currentTab.value)) {
+        showToast('Anda tidak memiliki izin untuk mengakses modul tersebut.');
+        currentTab.value = 'dashboard';
+    }
     if (isSuperAdmin.value) {
         await fetchSystemState().catch(() => {
             // Silently ignore if governance state endpoint is unavailable
@@ -137,7 +176,21 @@ onMounted(async () => {
 });
 
 function handleGlobalSearch(query: string): void {
+    if (!canAccessTab('data')) {
+        showToast('Anda tidak memiliki izin untuk mengakses modul Data Peternakan.');
+        return;
+    }
     searchQuery.value = query;
+    selectTab('data');
+}
+
+function handleGlobalCategorySelect(category: string): void {
+    if (!canAccessTab('data')) {
+        showToast('Anda tidak memiliki izin untuk mengakses modul Data Peternakan.');
+        return;
+    }
+    searchQuery.value = '';
+    selectedCategoryFilter.value = category;
     selectTab('data');
 }
 
@@ -167,6 +220,7 @@ function handleDateRangeFilter(range: { startDate: string; endDate: string; labe
             :isSuperAdmin="isSuperAdmin"
             :kecamatan-list="activeKecamatanList"
             @selectTab="handleSafeSelectTab"
+            @selectCategory="handleGlobalCategorySelect"
             @globalSearch="handleGlobalSearch"
             @goToPublicPortal="goToPublicPortal"
             @goToDinasMap="goToDinasMap"
@@ -183,17 +237,14 @@ function handleDateRangeFilter(range: { startDate: string; endDate: string; labe
                 :isSuperAdmin="isSuperAdmin"
                 :userRole="userRole"
                 @selectTab="handleSelectNavTab"
-                @startCreateNew="startCreateNew"
+                @startCreateNew="handleSafeStartCreateNew"
                 @goToPublicPortal="goToPublicPortal"
                 @goToDinasMap="goToDinasMap"
                 @logout="handleLogout"
             />
 
             <!-- MAIN CONTENT AREA -->
-            <main
-                class="flex-1 h-full w-full dark:bg-[#090909] bg-[#FFFFFF] transition-colors"
-                :class="currentTab === 'webgis' ? 'overflow-hidden p-2 sm:p-3 flex flex-col min-h-0' : 'overflow-y-auto p-4 sm:p-6'"
-            >
+            <main class="flex-1 h-full w-full dark:bg-[#090909] bg-[#FFFFFF] transition-colors overflow-y-auto p-4 sm:p-6">
                 <!-- EMERGENCY BROADCAST BANNER -->
                 <AdminEmergencyBanner :banner="systemState.emergency_banner" />
 
@@ -208,21 +259,14 @@ function handleDateRangeFilter(range: { startDate: string; endDate: string; labe
                     :rphList="rphList"
                     @search="handleDashboardSearch"
                     @openImportModal="isImportModalOpen = true"
-                    @startCreateNew="startCreateNew"
-                    @selectTab="selectTab"
+                    @startCreateNew="handleSafeStartCreateNew"
+                    @selectTab="handleSafeSelectTab"
+                    @goToDinasMap="goToDinasMap"
                 />
 
-                <!-- 2. WEBGIS COMMAND CENTER TAB -->
-                <AdminWebGisTab
-                    v-else-if="currentTab === 'webgis'"
-                    class="flex-1 min-h-0"
-                    @selectTab="selectTab"
-                    @startCreateNew="startCreateNew"
-                />
-
-                <!-- 3. DATA PETERNAKAN TAB -->
+                <!-- 2. DATA PETERNAKAN TAB -->
                 <AdminDataTab
-                    v-else-if="currentTab === 'data'"
+                    v-else-if="currentTab === 'data' && canAccessTab('data')"
                     v-model:searchQuery="searchQuery"
                     v-model:selectedCategoryFilter="selectedCategoryFilter"
                     v-model:selectedZonaFilter="selectedZonaFilter"
@@ -240,23 +284,23 @@ function handleDateRangeFilter(range: { startDate: string; endDate: string; labe
                     @resetFilters="resetFilters"
                     @toggleSelectAll="toggleSelectAll"
                     @toggleSelectRow="toggleSelectRow"
-                    @startCreateNew="startCreateNew"
+                    @startCreateNew="handleSafeStartCreateNew"
                     @editKecamatan="startEditKecamatan"
                     @deleteKecamatan="deleteKecamatan"
                 />
 
                 <!-- 3. FORM CREATE / EDIT TAB -->
                 <AdminCreateTab
-                    v-else-if="currentTab === 'create'"
+                    v-else-if="currentTab === 'create' && (isEditing ? can('population.update') : canAccessTab('create'))"
                     :isEditing="isEditing"
                     :formData="formData"
                     @save="handleSaveForm"
-                    @cancel="selectTab('data')"
+                    @cancel="handleSafeSelectTab('data')"
                 />
 
                 <!-- 4. MONITORING EWS TAB -->
                 <AdminEwsTab
-                    v-else-if="currentTab === 'ews'"
+                    v-else-if="currentTab === 'ews' && canAccessTab('ews')"
                     :ewsParams="ewsParams"
                     :kecamatanList="activeKecamatanList"
                     @recalculate="recalculateZonasi"
@@ -265,14 +309,15 @@ function handleDateRangeFilter(range: { startDate: string; endDate: string; labe
 
                 <!-- 5. FASILITAS RPH TAB -->
                 <AdminRphTab
-                    v-else-if="currentTab === 'rph'"
+                    v-else-if="currentTab === 'rph' && canAccessTab('rph')"
                     :rphList="rphList"
                     @toggleStatus="toggleRphStatus"
                 />
 
                 <!-- 6. EKSPOR LAPORAN TAB -->
                 <AdminLaporanTab
-                    v-else-if="currentTab === 'laporan'"
+                    v-else-if="currentTab === 'laporan' && canAccessTab('laporan')"
+                    :selectedYear="activeYearFilter"
                     @showToast="showToast"
                 />
 
@@ -328,6 +373,14 @@ function handleDateRangeFilter(range: { startDate: string; endDate: string; labe
                     class="p-8 text-center text-slate-400"
                 >
                     Modul ini hanya dapat diakses oleh Super Administrator.
+                </div>
+
+                <!-- RESTRICTED ACCESS ALERT FOR REVOKED PERMISSION -->
+                <div
+                    v-else
+                    class="p-8 text-center text-slate-400"
+                >
+                    Anda tidak memiliki izin untuk mengakses modul ini.
                 </div>
             </main>
         </div>

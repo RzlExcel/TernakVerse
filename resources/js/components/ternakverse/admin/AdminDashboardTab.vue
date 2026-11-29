@@ -1,11 +1,15 @@
 <script setup lang="ts">
 import { ref } from 'vue';
+import { Lock } from 'lucide-vue-next';
+import { usePermissions } from '../../../composables/ternakverse/usePermissions';
 import type { AdminTab, AuditLogItem, RphFacility as RphItem } from '../../../composables/ternakverse/admin/useAdminPortal';
 import type { KecamatanData } from '../../../data/banyumasData';
 import AdminWelcomeBanner from './dashboard/AdminWelcomeBanner.vue';
 import AdminKpiCards from './dashboard/AdminKpiCards.vue';
 import AdminAnalyticsRow from './dashboard/AdminAnalyticsRow.vue';
 import AdminOperationalRow from './dashboard/AdminOperationalRow.vue';
+
+const { can } = usePermissions();
 
 interface Props {
     searchQueryDashboard?: string;
@@ -33,6 +37,7 @@ const emit = defineEmits<{
     (e: 'openImportModal'): void;
     (e: 'startCreateNew'): void;
     (e: 'selectTab', tab: AdminTab): void;
+    (e: 'goToDinasMap'): void;
 }>();
 </script>
 
@@ -56,14 +61,26 @@ const emit = defineEmits<{
 
         <!-- Row 3: 3 Columns Analytics (Bar Chart, Donut Chart, Mini Map) -->
         <AdminAnalyticsRow
+            v-if="can('dashboard.analytics')"
             :selectedCardId="selectedCardId"
             :kecamatanList="props.kecamatanList"
             :rphList="props.rphList"
             :selectedYear="props.selectedYear"
             :dateRangeLabel="props.dateRangeLabel"
-            @open-web-gis="emit('selectTab', 'webgis')"
-            @openWebGis="emit('selectTab', 'webgis')"
+            @open-web-gis="emit('goToDinasMap')"
         />
+        <div
+            v-else
+            class="dark:bg-[#111111] bg-white border dark:border-[#1E1E1E] border-[#E0E4DD] rounded-xl p-5 flex items-center gap-3 text-xs dark:text-[#B8C0BC] text-[#5F675D]"
+        >
+            <div class="w-9 h-9 rounded-lg dark:bg-[#181818] bg-[#F4F5F2] border dark:border-[#242B28] border-[#E0E4DD] flex items-center justify-center shrink-0">
+                <Lock class="w-4 h-4 dark:text-[#8A948E] text-[#6E776D]" />
+            </div>
+            <div>
+                <p class="font-semibold dark:text-[#F5F5F5] text-[#171B17]">Akses Analitik Dibatasi</p>
+                <p class="mt-0.5">Analisis Metrik &amp; Grafik dinonaktifkan oleh kebijakan hak akses peran Anda.</p>
+            </div>
+        </div>
 
         <!-- Row 4: 3 Columns Operational (Aktivitas Table, Riwayat Input, Status Sinkronisasi & EWS) -->
         <AdminOperationalRow

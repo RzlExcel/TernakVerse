@@ -11,12 +11,16 @@ use App\Models\Role;
 use App\Models\User;
 use App\Services\PermissionService;
 use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
 use Inertia\Inertia;
+use Inertia\Testing\AssertableInertia as Assert;
 use InvalidArgumentException;
 use Laravel\Fortify\Fortify;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Tests\TestCase;
 
 final class SecurityHardeningAndDynamicRbacTest extends TestCase
@@ -572,5 +576,215 @@ final class SecurityHardeningAndDynamicRbacTest extends TestCase
             $adminPortalContent,
             'AdminPortal.vue must import and mount AdminRbacTab'
         );
+    }
+
+    /**
+     * 9. Dynamic RBAC toggle via API persists to role_permissions and reflects in Inertia auth.user.permissions.
+     */
+    public function test_dynamic_rbac_toggle_persists_to_database_and_inertia_auth_props(): void
+    {
+        DB::beginTransaction();
+
+        try {
+            $superadmin = User::where('role', 'superadmin')->where('aktif', true)->first()
+                ?? new User([
+                    'id' => 1,
+                    'name' => 'Super Administrator',
+                    'email' => 'superadmin@ternakverse.test',
+                    'role' => 'superadmin',
+                    'aktif' => true,
+                ]);
+
+            $admin = User::where('role', 'admin')->where('aktif', true)->first()
+                ?? new User([
+                    'id' => 2,
+                    'name' => 'Admin Dinas',
+                    'email' => 'admin@ternakverse.test',
+                    'role' => 'admin',
+                    'aktif' => true,
+                ]);
+
+            $adminRole = Role::where('slug', 'admin')->with('permissions')->firstOrFail();
+            $initialSlugs = $adminRole->permissions->pluck('slug')->all();
+            if ($initialSlugs === []) {
+                $initialSlugs = (new PermissionService)->getOperationalAdminDefaultSlugs();
+            }
+
+            $updatedPermissions = array_values(array_filter(
+                $initialSlugs,
+                static fn (string $slug): bool => $slug !== 'dashboard.analytics'
+            ));
+            if (! in_array('dashboard.view', $updatedPermissions, true)) {
+                $updatedPermissions[] = 'dashboard.view';
+            }
+
+            $assignResponse = $this->actingAs($superadmin)
+                ->withHeaders(['Accept' => 'application/json'])
+                ->postJson('/api/v1/internal/admin/rbac/assign', [
+                    'role_slug' => 'admin',
+                    'permissions' => $updatedPermissions,
+                ]);
+
+            $assignResponse->assertOk()
+                ->assertJson([
+                    'status' => 'success',
+                ]);
+
+            $persistedSlugs = DB::table('role_permissions')
+                ->join('permissions', 'permissions.id', '=', 'role_permissions.permission_id')
+                ->where('role_permissions.role_id', $adminRole->id)
+                ->pluck('permissions.slug')
+                ->all();
+
+            $this->assertNotContains(
+                'dashboard.analytics',
+                $persistedSlugs,
+                "role_permissions for 'admin' must no longer contain 'dashboard.analytics' after revoke"
+            );
+            $this->assertContains(
+                'dashboard.view',
+                $persistedSlugs,
+                "role_permissions for 'admin' must retain 'dashboard.view'"
+            );
+
+            $this->actingAs($admin)
+                ->get('/internal/admin')
+                ->assertOk()
+                ->assertInertia(fn (Assert $page) => $page
+                    ->component('Internal/AdminPortal', false)
+                    ->where('auth.user.permissions', function (mixed $permissions): bool {
+                        $list = $permissions instanceof Collection ? $permissions->all() : (array) $permissions;
+
+                        return ! in_array('dashboard.analytics', $list, true)
+                            && in_array('dashboard.view', $list, true);
+                    })
+                );
+        } finally {
+            DB::rollBack();
+            Cache::forget('rbac_role_permissions_admin');
+            Cache::forget('rbac_role_permissions_admin_dinas');
+            (new PermissionService)->clearPermissionCache();
+        }
+    }
+
+    /**
+     * 10. SEC-1 regression: report export routes enforce format-specific EnsurePermission guardrails.
+     */
+    public function test_report_export_routes_enforce_format_specific_ensure_permission_guardrails(): void
+    {
+        DB::beginTransaction();
+        $generatedPdfPath = null;
+
+        try {
+            $superadmin = User::where('role', 'superadmin')->where('aktif', true)->first()
+                ?? new User([
+                    'id' => 1,
+                    'name' => 'Super Administrator',
+                    'email' => 'superadmin@ternakverse.test',
+                    'role' => 'superadmin',
+                    'aktif' => true,
+                ]);
+
+            $admin = User::where('role', 'admin')->where('aktif', true)->first()
+                ?? new User([
+                    'id' => 2,
+                    'name' => 'Admin Dinas',
+                    'email' => 'admin@ternakverse.test',
+                    'role' => 'admin',
+                    'aktif' => true,
+                ]);
+
+            $adminRole = Role::where('slug', 'admin')->with('permissions')->firstOrFail();
+            $initialSlugs = $adminRole->permissions->pluck('slug')->all();
+            if ($initialSlugs === []) {
+                $initialSlugs = (new PermissionService)->getOperationalAdminDefaultSlugs();
+            }
+
+            // Step 1: Revoke reports.export_excel while keeping reports.export_pdf
+            $withoutExcel = array_values(array_filter(
+                $initialSlugs,
+                static fn (string $slug): bool => $slug !== 'reports.export_excel'
+            ));
+            if (! in_array('reports.export_pdf', $withoutExcel, true)) {
+                $withoutExcel[] = 'reports.export_pdf';
+            }
+
+            $this->actingAs($superadmin)
+                ->withHeaders(['Accept' => 'application/json'])
+                ->postJson('/api/v1/internal/admin/rbac/assign', [
+                    'role_slug' => 'admin',
+                    'permissions' => $withoutExcel,
+                ])
+                ->assertOk();
+
+            $this->actingAs($admin)
+                ->get('/internal/laporan/ekspor-excel')
+                ->assertStatus(403);
+
+            $this->actingAs($admin)
+                ->withHeaders(['Accept' => 'application/json'])
+                ->get('/api/v1/internal/laporan/ekspor-excel')
+                ->assertStatus(403)
+                ->assertJson([
+                    'status' => 'error',
+                    'error_code' => 'PERMISSION_DENIED',
+                ]);
+
+            // Query parameter ?format=excel on PDF route must STILL force PDF (cannot bypass Excel permission)
+            $pdfResponse = $this->actingAs($admin)
+                ->get('/internal/laporan/ekspor-pdf?format=excel');
+
+            $pdfResponse->assertOk();
+            $contentType = (string) $pdfResponse->headers->get('Content-Type');
+            $this->assertStringContainsString(
+                'application/pdf',
+                $contentType,
+                'GET /internal/laporan/ekspor-pdf?format=excel must force PDF output, never Excel'
+            );
+            $this->assertStringNotContainsString(
+                'spreadsheetml',
+                $contentType,
+                'GET /internal/laporan/ekspor-pdf?format=excel must not serve Excel content type'
+            );
+
+            if ($pdfResponse->baseResponse instanceof BinaryFileResponse) {
+                $generatedPdfPath = $pdfResponse->baseResponse->getFile()->getPathname();
+            }
+
+            // Step 2: Revoke reports.export_pdf as well -> PDF export route returns 403
+            $withoutExcelAndPdf = array_values(array_filter(
+                $withoutExcel,
+                static fn (string $slug): bool => $slug !== 'reports.export_pdf'
+            ));
+
+            $this->actingAs($superadmin)
+                ->withHeaders(['Accept' => 'application/json'])
+                ->postJson('/api/v1/internal/admin/rbac/assign', [
+                    'role_slug' => 'admin',
+                    'permissions' => $withoutExcelAndPdf,
+                ])
+                ->assertOk();
+
+            $this->actingAs($admin)
+                ->get('/internal/laporan/ekspor-pdf')
+                ->assertStatus(403);
+
+            $this->actingAs($admin)
+                ->withHeaders(['Accept' => 'application/json'])
+                ->get('/api/v1/internal/laporan/ekspor-pdf')
+                ->assertStatus(403)
+                ->assertJson([
+                    'status' => 'error',
+                    'error_code' => 'PERMISSION_DENIED',
+                ]);
+        } finally {
+            if ($generatedPdfPath !== null && is_file($generatedPdfPath)) {
+                @unlink($generatedPdfPath);
+            }
+            DB::rollBack();
+            Cache::forget('rbac_role_permissions_admin');
+            Cache::forget('rbac_role_permissions_admin_dinas');
+            (new PermissionService)->clearPermissionCache();
+        }
     }
 }

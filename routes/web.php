@@ -303,8 +303,12 @@ Route::middleware([CheckIpAccessAndMaintenance::class, EnsureUserRole::class.':s
     Route::get('/dinas/dashboard', [DinasDashboardController::class, 'index'])->name('dinas.dashboard');
 
     // Unduh Laporan Resmi Eksekutif (PDF & Excel)
-    Route::get('/internal/laporan/ekspor-pdf', [App\Http\Controllers\Internal\DinasDashboardController::class, 'downloadLaporan'])->name('internal.laporan.pdf');
-    Route::get('/internal/laporan/ekspor-excel', fn (Request $r) => app(App\Http\Controllers\Internal\DinasDashboardController::class)->downloadLaporan($r->merge(['format' => 'excel'])))->name('internal.laporan.excel');
+    Route::get('/internal/laporan/ekspor-pdf', fn (Request $r) => app(App\Http\Controllers\Internal\DinasDashboardController::class)->downloadLaporan($r->merge(['format' => 'pdf'])))
+        ->middleware(EnsurePermission::class.':reports.export_pdf')
+        ->name('internal.laporan.pdf');
+    Route::get('/internal/laporan/ekspor-excel', fn (Request $r) => app(App\Http\Controllers\Internal\DinasDashboardController::class)->downloadLaporan($r->merge(['format' => 'excel'])))
+        ->middleware(EnsurePermission::class.':reports.export_excel')
+        ->name('internal.laporan.excel');
 });
 
 // 4. PANEL ADMIN TEKNIS — OPERASIONAL (Admin & Super Admin)

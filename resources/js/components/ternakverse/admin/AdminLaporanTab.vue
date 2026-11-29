@@ -1,15 +1,26 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { FileDown, FileText, Compass, Layers, Download } from 'lucide-vue-next';
+import { FileDown, FileText, Compass, Layers, Download, Lock } from 'lucide-vue-next';
 import { KECAMATAN_LIST, type KecamatanData } from '../../../data/banyumasData';
+import { usePermissions } from '../../../composables/ternakverse/usePermissions';
 
-const props = defineProps<{
+const { can } = usePermissions();
+
+const props = withDefaults(defineProps<{
     kecamatanList?: KecamatanData[];
-}>();
+    selectedYear?: number | 'all';
+}>(), {
+    kecamatanList: () => [],
+    selectedYear: 2026,
+});
 
 const emit = defineEmits<{
     (e: 'showToast', msg: string): void;
 }>();
+
+const resolvedExportYear = computed<number>(() => {
+    return props.selectedYear && props.selectedYear !== 'all' ? props.selectedYear : 2026;
+});
 
 const dataKecamatan = computed<KecamatanData[]>(() => {
     return props.kecamatanList && props.kecamatanList.length > 0
@@ -29,175 +40,23 @@ function triggerDownload(content: string, filename: string, mimeType: string): v
     URL.revokeObjectURL(url);
 }
 
-function escapeCsv(val: unknown): string {
-    if (val === null || val === undefined) return '';
-    let str = String(val);
-    if (/^[=+\-@\t\r]/.test(str)) {
-        str = `'${str}`;
-    }
-    if (str.includes(',') || str.includes('"') || str.includes('\n') || str.includes('\r')) {
-        return `"${str.replace(/"/g, '""')}"`;
-    }
-    return str;
-}
-
 // --------------------------------------------------------
-// 1. GENERATOR EXCEL MULTI-SECTION (.CSV)
+// 1. GENERATOR EXCEL MULTI-SHEET (.XLSX LIVE DATABASE)
 // --------------------------------------------------------
 function downloadMultiSheetExcel(): void {
-    const data = dataKecamatan.value;
-    const now = new Date();
-    const dateStr = now.toLocaleDateString('id-ID', { year: 'numeric', month: 'long', day: 'numeric' });
-
-    const totalSapiPotong = data.reduce((acc, k) => acc + (k.sapi_potong || 0), 0);
-    const totalSapiPerah = data.reduce((acc, k) => acc + (k.sapi_perah || 0), 0);
-    const totalKambing = data.reduce((acc, k) => acc + (k.kambing || 0), 0);
-    const totalDomba = data.reduce((acc, k) => acc + (k.domba || 0), 0);
-    const totalBroiler = data.reduce((acc, k) => acc + (k.ayam_broiler ?? k.ayam_potong ?? 0), 0);
-    const totalLayer = data.reduce((acc, k) => acc + (k.ayam_petelur || 0), 0);
-    const totalDagingSapi = data.reduce((acc, k) => acc + (k.daging_sapi || 0), 0);
-    const totalDagingKambing = data.reduce((acc, k) => acc + (k.daging_kambing || 0), 0);
-    const totalTelur = data.reduce((acc, k) => acc + (k.telur_ayam || 0), 0);
-    const totalSusu = data.reduce((acc, k) => acc + (k.susu_liter ?? k.susu_sapi ?? 0), 0);
-    const totalPmk = data.reduce((acc, k) => acc + (k.pmk || 0), 0);
-    const totalLsd = data.reduce((acc, k) => acc + (k.lsd || 0), 0);
-    const totalPoskeswan = data.reduce((acc, k) => acc + (k.poskeswan || 0), 0);
-
-    const sections: string[] = [];
-
-    // SEKSI 1: RINGKASAN EKSEKUTIF
-    sections.push([
-        '# ========================================================================================',
-        '# SEKSI 1: RINGKASAN EKSEKUTIF SEKTOR PETERNAKAN BANYUMAS 2026',
-        '# ========================================================================================',
-        'Parameter Indikator,Nilai Agregat,Satuan,Keterangan Operasional',
-        `Cakupan Wilayah Data,${data.length},Kecamatan,Kabupaten Banyumas (100% Terpetakan)`,
-        `Total Sapi Potong,${totalSapiPotong},Ekor,Sentra Sumbang & Cilongok`,
-        `Total Sapi Perah,${totalSapiPerah},Ekor,Kawasan Agrowisata Baturraden`,
-        `Total Kambing,${totalKambing},Ekor,Populasi Peternakan Rakyat`,
-        `Total Domba,${totalDomba},Ekor,Populasi Sentra Baturraden & Sumbang`,
-        `Total Ayam Broiler,${totalBroiler},Ekor,Peternakan Pedaging Kemitraan`,
-        `Total Ayam Petelur,${totalLayer},Ekor,Produksi Telur Konsumsi`,
-        `Produksi Daging Sapi Tahunan,${totalDagingSapi},Kg/Tahun,Pasokan RPH & Jagal Rakyat`,
-        `Produksi Daging Kambing Tahunan,${totalDagingKambing},Kg/Tahun,Pasokan Konsumsi Lokal`,
-        `Produksi Telur Ayam Tahunan,${totalTelur},Kg/Tahun,Pasokan Pasar Tradisional & Modern`,
-        `Produksi Susu Sapi Segar,${totalSusu},Liter/Tahun,Kemitraan Koperasi Susu Banyumas`,
-        `Kasus Aktif PMK Terpantau,${totalPmk},Kasus,Surveilans Medik Veteriner`,
-        `Kasus Aktif LSD Terpantau,${totalLsd},Kasus,Pengawasan Vaksinasi Aktif`,
-        `Unit Puskeswan Beroperasi,${totalPoskeswan},Unit,Pusat Kesehatan Hewan Bersiaga`,
-        `Waktu Sinkronisasi Dokumen,${escapeCsv(dateStr)},WIB,Dinas Pertanian Kabupaten Banyumas`,
-    ].join('\r\n'));
-
-    // SEKSI 2: POPULASI TERNAK 27 KECAMATAN
-    const sec2Header = 'No,Kode Wilayah,Nama Kecamatan,Sapi Potong (Ekor),Sapi Perah (Ekor),Kambing (Ekor),Domba (Ekor),Ayam Broiler (Ekor),Ayam Petelur (Ekor),Total Populasi (Ekor)';
-    const sec2Rows = data.map((k, idx) => {
-        const broiler = k.ayam_broiler ?? k.ayam_potong ?? 0;
-        const total = (k.sapi_potong || 0) + (k.sapi_perah || 0) + (k.kambing || 0) + (k.domba || 0) + broiler + (k.ayam_petelur || 0);
-        return [
-            idx + 1,
-            escapeCsv(k.kode_kec),
-            escapeCsv(k.nama),
-            k.sapi_potong || 0,
-            k.sapi_perah || 0,
-            k.kambing || 0,
-            k.domba || 0,
-            broiler,
-            k.ayam_petelur || 0,
-            total,
-        ].join(',');
-    });
-    sections.push([
-        '',
-        '# ========================================================================================',
-        '# SEKSI 2: POPULASI TERNAK 27 KECAMATAN KABUPATEN BANYUMAS',
-        '# ========================================================================================',
-        sec2Header,
-        ...sec2Rows,
-    ].join('\r\n'));
-
-    // SEKSI 3: HASIL PRODUKSI
-    const sec3Header = 'No,Kode Wilayah,Nama Kecamatan,Daging Sapi (Kg),Daging Kambing (Kg),Daging Domba (Kg),Telur Ayam (Kg),Susu Sapi (Liter)';
-    const sec3Rows = data.map((k, idx) => {
-        return [
-            idx + 1,
-            escapeCsv(k.kode_kec),
-            escapeCsv(k.nama),
-            k.daging_sapi || 0,
-            k.daging_kambing || 0,
-            k.daging_domba || 0,
-            k.telur_ayam || 0,
-            k.susu_liter ?? k.susu_sapi ?? 0,
-        ].join(',');
-    });
-    sections.push([
-        '',
-        '# ========================================================================================',
-        '# SEKSI 3: HASIL PRODUKSI PETERNAKAN (DAGING, TELUR & SUSU)',
-        '# ========================================================================================',
-        sec3Header,
-        ...sec3Rows,
-    ].join('\r\n'));
-
-    // SEKSI 4: SURVEILANS WABAH PMK & LSD
-    const sec4Header = 'No,Kode Wilayah,Nama Kecamatan,Kasus Aktif PMK,Kasus Aktif LSD,Total Kasus,Status Zonasi EWS';
-    const sec4Rows = data.map((k, idx) => {
-        const totalWabah = (k.pmk || 0) + (k.lsd || 0);
-        return [
-            idx + 1,
-            escapeCsv(k.kode_kec),
-            escapeCsv(k.nama),
-            k.pmk || 0,
-            k.lsd || 0,
-            totalWabah,
-            escapeCsv(k.zona.toUpperCase()),
-        ].join(',');
-    });
-    sections.push([
-        '',
-        '# ========================================================================================',
-        '# SEKSI 4: SURVEILANS WABAH PENYAKIT HEWAN (PMK & LSD)',
-        '# ========================================================================================',
-        sec4Header,
-        ...sec4Rows,
-    ].join('\r\n'));
-
-    // SEKSI 5: SEBARAN FASILITAS PUSKESWAN & RPH
-    const sec5Header = 'No,Kode Wilayah,Nama Kecamatan,Unit Puskeswan,Kesiapsiagaan Puskeswan,Fasilitas RPH Terdekat';
-    const sec5Rows = data.map((k, idx) => {
-        const statusPoskeswan = (k.poskeswan || 0) > 0 ? 'Tersedia Puskeswan Aktif' : 'Terhubung Puskeswan Rayon';
-        const rphNearby = ['Purwokerto Timur', 'Sokaraja', 'Ajibarang', 'Wangon'].includes(k.nama)
-            ? 'RPH Pemerintah Kabupaten Terakreditasi'
-            : 'RPH Rayon Terdekat';
-        return [
-            idx + 1,
-            escapeCsv(k.kode_kec),
-            escapeCsv(k.nama),
-            k.poskeswan || 0,
-            escapeCsv(statusPoskeswan),
-            escapeCsv(rphNearby),
-        ].join(',');
-    });
-    sections.push([
-        '',
-        '# ========================================================================================',
-        '# SEKSI 5: SEBARAN FASILITAS PUSKESWAN & RUMAH POTONG HEWAN (RPH)',
-        '# ========================================================================================',
-        sec5Header,
-        ...sec5Rows,
-    ].join('\r\n'));
-
-    const content = '\uFEFF' + sections.join('\r\n');
-    const filename = 'Laporan_Peternakan_Banyumas_MultiSheet_2026.csv';
-    triggerDownload(content, filename, 'text/csv;charset=utf-8');
-    emit('showToast', `Berhasil mengunduh ${filename}`);
+    if (!can('reports.export_excel')) return;
+    const tahun = resolvedExportYear.value;
+    emit('showToast', `Mengunduh Buku Kerja Excel Multi-Sheet (.xlsx) Tahun ${tahun}...`);
+    window.location.href = `/internal/laporan/ekspor-excel?tahun=${tahun}`;
 }
 
 // --------------------------------------------------------
 // 2. GENERATOR RINGKASAN EKSEKUTIF (PDF RESMI)
 // --------------------------------------------------------
 function downloadRingkasanEksekutif(): void {
-    const tahun = 2026;
-    emit('showToast', 'Mengunduh Laporan Resmi Eksekutif PDF...');
+    if (!can('reports.export_pdf')) return;
+    const tahun = resolvedExportYear.value;
+    emit('showToast', `Mengunduh Laporan Resmi Eksekutif PDF Tahun ${tahun}...`);
     window.location.href = `/internal/laporan/ekspor-pdf?tahun=${tahun}`;
 }
 
@@ -205,7 +64,8 @@ function downloadRingkasanEksekutif(): void {
 // 3. GENERATOR METADATA GEOSPASIAL ISO 19115 (XML)
 // --------------------------------------------------------
 function downloadMetadataXml(): void {
-    const filename = 'ID-DINPERTAN-BMS-TERNAKVERSE-2026.xml';
+    if (!can('reports.export_iso_xml')) return;
+    const filename = `ID-DINPERTAN-BMS-TERNAKVERSE-${resolvedExportYear.value}.xml`;
     const content = `<?xml version="1.0" encoding="UTF-8"?>
 <gmd:MD_Metadata xmlns:gmd="http://www.isotc211.org/2005/gmd"
                  xmlns:gco="http://www.isotc211.org/2005/gco"
@@ -340,6 +200,7 @@ function downloadMetadataXml(): void {
 // 4. GENERATOR PAKET SPASIAL KUGI (GEOJSON)
 // --------------------------------------------------------
 function downloadGeoJsonKugi(): void {
+    if (!can('reports.export_kugi')) return;
     const data = dataKecamatan.value;
     const filename = 'BANYUMAS_PETERNAKAN_KUGI_GEOJSON.json';
 
@@ -402,79 +263,125 @@ function downloadGeoJsonKugi(): void {
 
         <div class="grid grid-cols-1 md:grid-cols-2 gap-5 w-full">
             <!-- Kartu 1: Laporan Excel Multi-Sheet -->
-            <div class="bg-white dark:bg-[#111111] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-xl p-6 space-y-3 hover:border-emerald-500/40 dark:hover:border-[#00D084]/40 transition-colors shadow-sm">
-                <div class="flex items-center gap-2.5 text-emerald-600 dark:text-[#00D084]">
-                    <FileDown class="w-5 h-5" />
-                    <h3 class="font-display font-bold text-base text-[#171B17] dark:text-[#F5F5F5]">Buku Kerja Excel Multi-Sheet (.xlsx / .csv)</h3>
+            <div class="bg-white dark:bg-[#111111] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-xl p-6 space-y-3 hover:border-emerald-500/40 dark:hover:border-[#00D084]/40 transition-colors shadow-sm flex flex-col justify-between">
+                <div class="space-y-3">
+                    <div class="flex items-center justify-between gap-2 flex-wrap">
+                        <div class="flex items-center gap-2.5 text-emerald-600 dark:text-[#00D084]">
+                            <FileDown class="w-5 h-5 shrink-0" />
+                            <h3 class="font-display font-bold text-base text-[#171B17] dark:text-[#F5F5F5]">Excel Multi-Sheet (.xlsx, Live Database)</h3>
+                        </div>
+                        <span class="text-[10px] font-mono font-semibold uppercase tracking-wider px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-700 dark:text-[#00D084] border border-emerald-500/30">
+                            Tahun {{ resolvedExportYear }}
+                        </span>
+                    </div>
+                    <p class="text-xs text-[#6E776D] dark:text-[#B3B3B3] leading-relaxed">
+                        Buku kerja Excel resmi (<span class="font-mono font-semibold text-[#171B17] dark:text-[#F5F5F5]">.xlsx</span>) langsung dari basis data PostgreSQL memuat <span class="font-mono tabular-nums text-[#171B17] dark:text-[#F5F5F5] font-semibold">5</span> sheet terpisah: Ringkasan Eksekutif, Populasi <span class="font-mono tabular-nums text-[#171B17] dark:text-[#F5F5F5] font-semibold">27</span> Kecamatan, Produksi Peternakan, Surveilans EWS, dan Sebaran Fasilitas RPH.
+                    </p>
                 </div>
-                <p class="text-xs text-[#6E776D] dark:text-[#B3B3B3] leading-relaxed">
-                    Berkas lembar kerja terstruktur memuat <span class="font-mono tabular-nums text-[#171B17] dark:text-[#F5F5F5] font-semibold">5</span> seksi terpisah: Ringkasan Eksekutif, Populasi Ternak, Hasil Produksi, Surveilans PMK &amp; LSD, dan Sebaran RPH <span class="font-mono tabular-nums text-[#171B17] dark:text-[#F5F5F5] font-semibold">27</span> kecamatan.
-                </p>
-                <button
-                    type="button"
-                    @click="downloadMultiSheetExcel"
-                    class="w-full h-10 rounded-lg bg-[#171B17] dark:bg-[#00D084] hover:bg-[#2A2E2A] dark:hover:bg-[#00B98B] text-white dark:text-[#090909] text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-xs"
-                >
-                    <Download class="w-4 h-4" />
-                    <span>Unduh Excel Multi-Sheet</span>
-                </button>
+                <div class="space-y-2 pt-1">
+                    <button
+                        type="button"
+                        :disabled="!can('reports.export_excel')"
+                        @click="downloadMultiSheetExcel"
+                        class="w-full h-10 rounded-lg bg-[#171B17] dark:bg-[#00D084] hover:bg-[#2A2E2A] dark:hover:bg-[#00B98B] text-white dark:text-[#090909] text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                        <Lock v-if="!can('reports.export_excel')" class="w-3.5 h-3.5" />
+                        <Download v-else class="w-4 h-4" />
+                        <span>{{ can('reports.export_excel') ? `Unduh Excel Multi-Sheet (.xlsx)` : 'Akses Dibatasi' }}</span>
+                    </button>
+                    <p v-if="!can('reports.export_excel')" class="text-[11px] text-amber-600 dark:text-amber-400">
+                        Akses Dibatasi: Peran Anda tidak memiliki izin ekspor Excel (<span class="font-mono">reports.export_excel</span>).
+                    </p>
+                </div>
             </div>
 
             <!-- Kartu 2: Dokumen PDF Resmi -->
-            <div class="bg-white dark:bg-[#111111] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-xl p-6 space-y-3 hover:border-emerald-500/40 dark:hover:border-[#00D084]/40 transition-colors shadow-sm">
-                <div class="flex items-center gap-2.5 text-teal-600 dark:text-teal-400">
-                    <FileText class="w-5 h-5" />
-                    <h3 class="font-display font-bold text-base text-[#171B17] dark:text-[#F5F5F5]">Laporan Ringkasan Eksekutif (PDF / Dokumen)</h3>
+            <div class="bg-white dark:bg-[#111111] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-xl p-6 space-y-3 hover:border-emerald-500/40 dark:hover:border-[#00D084]/40 transition-colors shadow-sm flex flex-col justify-between">
+                <div class="space-y-3">
+                    <div class="flex items-center justify-between gap-2 flex-wrap">
+                        <div class="flex items-center gap-2.5 text-teal-600 dark:text-teal-400">
+                            <FileText class="w-5 h-5 shrink-0" />
+                            <h3 class="font-display font-bold text-base text-[#171B17] dark:text-[#F5F5F5]">Ringkasan Eksekutif + Lampiran Produksi (PDF A4 Landscape)</h3>
+                        </div>
+                        <span class="text-[10px] font-mono font-semibold uppercase tracking-wider px-2 py-0.5 rounded bg-teal-500/10 text-teal-700 dark:text-teal-300 border border-teal-500/30">
+                            Tahun {{ resolvedExportYear }}
+                        </span>
+                    </div>
+                    <p class="text-xs text-[#6E776D] dark:text-[#B3B3B3] leading-relaxed">
+                        Dokumen resmi berstempel dinas format PDF A4 Landscape memuat Ringkasan Eksekutif, indikator utama, analisis zonasi EWS, Lampiran Produksi (daging, telur, susu), dan lembar pengesahan.
+                    </p>
                 </div>
-                <p class="text-xs text-[#6E776D] dark:text-[#B3B3B3] leading-relaxed">
-                    Dokumen resmi berstempel dinas format PDF (Landscape A4) memuat ringkasan eksekutif, indikator utama, analisis zonasi, dan lembar pengesahan.
-                </p>
-                <button
-                    type="button"
-                    @click="downloadRingkasanEksekutif"
-                    class="w-full h-10 rounded-lg bg-[#F4F5F2] dark:bg-[#181818] border border-teal-500/30 hover:border-teal-500 text-teal-700 dark:text-teal-400 hover:text-teal-800 dark:hover:text-teal-300 text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
-                >
-                    <Download class="w-4 h-4" />
-                    <span>Unduh Laporan Resmi Eksekutif (PDF)</span>
-                </button>
+                <div class="space-y-2 pt-1">
+                    <button
+                        type="button"
+                        :disabled="!can('reports.export_pdf')"
+                        @click="downloadRingkasanEksekutif"
+                        class="w-full h-10 rounded-lg bg-[#F4F5F2] dark:bg-[#181818] border border-teal-500/30 hover:border-teal-500 text-teal-700 dark:text-teal-400 hover:text-teal-800 dark:hover:text-teal-300 text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                        <Lock v-if="!can('reports.export_pdf')" class="w-3.5 h-3.5" />
+                        <Download v-else class="w-4 h-4" />
+                        <span>{{ can('reports.export_pdf') ? 'Unduh Laporan Resmi Eksekutif (PDF)' : 'Akses Dibatasi' }}</span>
+                    </button>
+                    <p v-if="!can('reports.export_pdf')" class="text-[11px] text-amber-600 dark:text-amber-400">
+                        Akses Dibatasi: Peran Anda tidak memiliki izin ekspor PDF (<span class="font-mono">reports.export_pdf</span>).
+                    </p>
+                </div>
             </div>
 
             <!-- Kartu 3: Metadata ISO 19115 XML -->
-            <div class="bg-white dark:bg-[#111111] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-xl p-6 space-y-3 hover:border-emerald-500/40 dark:hover:border-[#00D084]/40 transition-colors shadow-sm">
-                <div class="flex items-center gap-2.5 text-amber-600 dark:text-amber-400">
-                    <Compass class="w-5 h-5" />
-                    <h3 class="font-display font-bold text-base text-[#171B17] dark:text-[#F5F5F5]">Metadata Geospasial ISO 19115 (XML)</h3>
+            <div class="bg-white dark:bg-[#111111] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-xl p-6 space-y-3 hover:border-emerald-500/40 dark:hover:border-[#00D084]/40 transition-colors shadow-sm flex flex-col justify-between">
+                <div class="space-y-3">
+                    <div class="flex items-center gap-2.5 text-amber-600 dark:text-amber-400">
+                        <Compass class="w-5 h-5 shrink-0" />
+                        <h3 class="font-display font-bold text-base text-[#171B17] dark:text-[#F5F5F5]">Metadata Geospasial ISO 19115 (XML)</h3>
+                    </div>
+                    <p class="text-xs text-[#6E776D] dark:text-[#B3B3B3] leading-relaxed">
+                        Format XML resmi KAK Bagian 4.d untuk interoperabilitas panen katalog (harvesting) Geoportal Kabupaten Banyumas.
+                    </p>
                 </div>
-                <p class="text-xs text-[#6E776D] dark:text-[#B3B3B3] leading-relaxed">
-                    Format XML resmi KAK Bagian 4.d untuk interoperabilitas panen katalog (harvesting) Geoportal Kabupaten Banyumas.
-                </p>
-                <button
-                    type="button"
-                    @click="downloadMetadataXml"
-                    class="w-full h-10 rounded-lg bg-[#F4F5F2] dark:bg-[#181818] border border-amber-500/30 hover:border-amber-500 text-amber-700 dark:text-amber-400 hover:text-amber-800 dark:hover:text-amber-300 text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
-                >
-                    <Download class="w-4 h-4" />
-                    <span>Unduh Metadata XML</span>
-                </button>
+                <div class="space-y-2 pt-1">
+                    <button
+                        type="button"
+                        :disabled="!can('reports.export_iso_xml')"
+                        @click="downloadMetadataXml"
+                        class="w-full h-10 rounded-lg bg-[#F4F5F2] dark:bg-[#181818] border border-amber-500/30 hover:border-amber-500 text-amber-700 dark:text-amber-400 hover:text-amber-800 dark:hover:text-amber-300 text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                        <Lock v-if="!can('reports.export_iso_xml')" class="w-3.5 h-3.5" />
+                        <Download v-else class="w-4 h-4" />
+                        <span>{{ can('reports.export_iso_xml') ? 'Unduh Metadata XML' : 'Akses Dibatasi' }}</span>
+                    </button>
+                    <p v-if="!can('reports.export_iso_xml')" class="text-[11px] text-amber-600 dark:text-amber-400">
+                        Akses Dibatasi: Peran Anda tidak memiliki izin ekspor Metadata XML (<span class="font-mono">reports.export_iso_xml</span>).
+                    </p>
+                </div>
             </div>
 
             <!-- Kartu 4: Shapefile KUGI (.zip / GeoJSON) -->
-            <div class="bg-white dark:bg-[#111111] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-xl p-6 space-y-3 hover:border-emerald-500/40 dark:hover:border-[#00D084]/40 transition-colors shadow-sm">
-                <div class="flex items-center gap-2.5 text-emerald-600 dark:text-[#00D084]">
-                    <Layers class="w-5 h-5" />
-                    <h3 class="font-display font-bold text-base text-[#171B17] dark:text-[#F5F5F5]">Paket Geospasial KUGI (GeoJSON)</h3>
+            <div class="bg-white dark:bg-[#111111] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-xl p-6 space-y-3 hover:border-emerald-500/40 dark:hover:border-[#00D084]/40 transition-colors shadow-sm flex flex-col justify-between">
+                <div class="space-y-3">
+                    <div class="flex items-center gap-2.5 text-emerald-600 dark:text-[#00D084]">
+                        <Layers class="w-5 h-5 shrink-0" />
+                        <h3 class="font-display font-bold text-base text-[#171B17] dark:text-[#F5F5F5]">Paket Geospasial KUGI (GeoJSON)</h3>
+                    </div>
+                    <p class="text-xs text-[#6E776D] dark:text-[#B3B3B3] leading-relaxed">
+                        Unsur ADMINISTRASI_AR_PETERNAKAN lengkap atribut 27 kecamatan proyeksi SRGI2013-WGS84 standar KUGI BIG SNI.
+                    </p>
                 </div>
-                <p class="text-xs text-[#6E776D] dark:text-[#B3B3B3] leading-relaxed">
-                    Unsur ADMINISTRASI_AR_PETERNAKAN lengkap atribut 27 kecamatan proyeksi SRGI2013-WGS84 standar KUGI BIG SNI.
-                </p>
-                <button
-                    type="button"
-                    @click="downloadGeoJsonKugi"
-                    class="w-full h-10 rounded-lg bg-[#F4F5F2] dark:bg-[#181818] border border-emerald-500/30 hover:border-[#00D084] text-emerald-700 dark:text-[#00D084] hover:text-emerald-800 dark:hover:text-emerald-300 text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
-                >
-                    <Download class="w-4 h-4" />
-                    <span>Unduh Paket GeoJSON KUGI</span>
-                </button>
+                <div class="space-y-2 pt-1">
+                    <button
+                        type="button"
+                        :disabled="!can('reports.export_kugi')"
+                        @click="downloadGeoJsonKugi"
+                        class="w-full h-10 rounded-lg bg-[#F4F5F2] dark:bg-[#181818] border border-emerald-500/30 hover:border-[#00D084] text-emerald-700 dark:text-[#00D084] hover:text-emerald-800 dark:hover:text-emerald-300 text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                        <Lock v-if="!can('reports.export_kugi')" class="w-3.5 h-3.5" />
+                        <Download v-else class="w-4 h-4" />
+                        <span>{{ can('reports.export_kugi') ? 'Unduh Paket GeoJSON KUGI' : 'Akses Dibatasi' }}</span>
+                    </button>
+                    <p v-if="!can('reports.export_kugi')" class="text-[11px] text-amber-600 dark:text-amber-400">
+                        Akses Dibatasi: Peran Anda tidak memiliki izin ekspor KUGI (<span class="font-mono">reports.export_kugi</span>).
+                    </p>
+                </div>
             </div>
         </div>
     </div>

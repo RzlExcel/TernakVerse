@@ -882,7 +882,7 @@ function syncHeatmapLayer() {
         heatmapLayer = null;
     }
 
-    if (isEnabled && props.selectedMetric.kategori !== 'Penyakit') {
+    if (isEnabled && props.selectedMetric.kategori === 'Populasi') {
         const points: Array<[number, number, number]> = [];
 
         // 1. Data point per kecamatan
@@ -1489,15 +1489,31 @@ function syncSelectedBadge() {
                 : `${valFormatted} ${unit}`;
     }
 
+    const isDisease = props.selectedMetric.kategori === 'Penyakit';
+    const markerTone =
+        isDisease && kec.zona === 'bahaya'
+            ? 'bahaya'
+            : isDisease && kec.zona === 'waspada'
+                ? 'waspada'
+                : 'default';
+    const pinColor =
+        markerTone === 'bahaya'
+            ? '#DC625F'
+            : markerTone === 'waspada'
+                ? '#F59E0B'
+                : '#00D084';
+
     const html = `
-        <div style="pointer-events:none;transform:translate(-50%, -120%);">
+        <div class="tv-selected-marker tv-selected-marker--${markerTone}">
             <div class="tv-selected-badge">
-                <span class="tv-selected-badge-dot"></span>
-                <div style="display:flex;flex-direction:column;">
-                    <div class="tv-selected-badge-title">${escapeHtml(kec.nama)}</div>
-                    <div class="tv-selected-badge-val" style="font-family:${isPublic ? "'Inter',sans-serif" : 'monospace'};">${escapeHtml(displayVal)}</div>
-                </div>
+                <span class="tv-selected-badge-title">${escapeHtml(kec.nama)}</span>
+                <span class="tv-selected-badge-sep" aria-hidden="true"></span>
+                <span class="tv-selected-badge-val" style="font-family:${isPublic ? "'Inter',sans-serif" : 'monospace'};">${escapeHtml(displayVal)}</span>
             </div>
+            <svg class="tv-selected-pin" width="28" height="34" viewBox="0 0 28 34" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                <path d="M14 1.5C7.09644 1.5 1.5 7.09644 1.5 14C1.5 22.75 14 32.5 14 32.5C14 32.5 26.5 22.75 26.5 14C26.5 7.09644 20.9036 1.5 14 1.5Z" fill="${pinColor}" stroke="#FFFFFF" stroke-width="2" stroke-linejoin="round"/>
+                <circle cx="14" cy="13.5" r="4.25" fill="#0F1412" stroke="#FFFFFF" stroke-width="1.5"/>
+            </svg>
         </div>
     `;
 
@@ -2047,18 +2063,30 @@ onUnmounted(() => {
     color: #B45309 !important;
 }
 
-/* Theme-Aware Selected Polygon Badge */
+/* Theme-Aware Selected Polygon Location Pin & Badge */
+.tv-selected-marker {
+    position: relative;
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+    width: max-content;
+    pointer-events: none;
+    transform: translate(-50%, -100%);
+}
+
 .tv-selected-badge {
-    background: rgba(15, 20, 18, 0.96);
+    width: max-content;
+    white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: rgba(15, 20, 18, 0.95);
     backdrop-filter: blur(10px);
     border: 1.5px solid #00D084;
-    border-radius: 12px;
-    padding: 6px 12px;
-    box-shadow: 0 8px 24px -4px rgba(0, 0, 0, 0.6);
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    white-space: nowrap;
+    border-radius: 9999px;
+    padding: 5px 11px;
+    box-shadow: 0 8px 24px -4px rgba(0, 0, 0, 0.65);
 }
 
 :root:not(.dark) .tv-selected-badge {
@@ -2067,16 +2095,32 @@ onUnmounted(() => {
     box-shadow: 0 8px 20px rgba(15, 23, 42, 0.24), 0 0 0 1px rgba(255, 255, 255, 0.85);
 }
 
-.tv-selected-badge-dot {
-    width: 8px;
-    height: 8px;
+.tv-selected-marker--bahaya .tv-selected-badge {
+    border-color: #DC625F;
+}
+
+:root:not(.dark) .tv-selected-marker--bahaya .tv-selected-badge {
+    border-color: #DC2626;
+}
+
+.tv-selected-marker--waspada .tv-selected-badge {
+    border-color: #F59E0B;
+}
+
+:root:not(.dark) .tv-selected-marker--waspada .tv-selected-badge {
+    border-color: #D97706;
+}
+
+.tv-selected-badge-sep {
+    width: 3px;
+    height: 3px;
     border-radius: 50%;
-    background: #00D084;
+    background: rgba(148, 163, 184, 0.75);
     flex-shrink: 0;
 }
 
-:root:not(.dark) .tv-selected-badge-dot {
-    background: #047857;
+:root:not(.dark) .tv-selected-badge-sep {
+    background: #94A3B8;
 }
 
 .tv-selected-badge-title {
@@ -2094,12 +2138,35 @@ onUnmounted(() => {
 .tv-selected-badge-val {
     font-size: 11px;
     font-weight: 700;
-    color: #39D6C0;
+    color: #34D399;
+    line-height: 1.2;
     font-variant-numeric: tabular-nums;
 }
 
 :root:not(.dark) .tv-selected-badge-val {
     color: #047857;
+}
+
+.tv-selected-marker--bahaya .tv-selected-badge-val {
+    color: #F87171;
+}
+
+:root:not(.dark) .tv-selected-marker--bahaya .tv-selected-badge-val {
+    color: #B91C1C;
+}
+
+.tv-selected-marker--waspada .tv-selected-badge-val {
+    color: #FBBF24;
+}
+
+:root:not(.dark) .tv-selected-marker--waspada .tv-selected-badge-val {
+    color: #B45309;
+}
+
+.tv-selected-pin {
+    display: block;
+    flex-shrink: 0;
+    filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.55));
 }
 
 /* Theme-Aware Facility Popup Card */

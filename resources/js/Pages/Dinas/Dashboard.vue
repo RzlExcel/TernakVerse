@@ -155,6 +155,7 @@
           <!-- Right: Live PostGIS Sync, Deferred Balai Desa Status & Export CSV -->
           <div class="flex flex-wrap items-center gap-2.5">
             <button
+              v-if="canAny(['reports.export_excel', 'reports.export_pdf', 'population.export'])"
               type="button"
               @click="exportRingkasanAnalitikCsv"
               class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition-colors shadow-xs cursor-pointer"
@@ -311,7 +312,7 @@
       <!-- ROW 3: SPATIAL & ANALYTICAL BENTO SPLIT (8 : 4) -->
       <section class="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <!-- LEFT 8 COLUMNS: Spatial Choropleth Matrix + Disease Trends & Production Comparison -->
-        <div class="lg:col-span-8 space-y-6">
+        <div :class="can('dashboard.analytics') ? 'lg:col-span-8 space-y-6' : 'lg:col-span-12 space-y-6'">
           <!-- Card 3A: Spatial Choropleth Overview of 27 Kecamatan -->
           <div class="bg-white dark:bg-[#111111] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-xl p-5 shadow-sm">
             <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-[#E0E4DD] dark:border-[#1E1E1E]">
@@ -329,6 +330,7 @@
 
               <div class="flex items-center gap-2 shrink-0 self-start sm:self-auto flex-wrap">
                 <button
+                  v-if="canAny(['reports.export_excel', 'reports.export_pdf', 'population.export'])"
                   type="button"
                   @click="exportChoroplethMatrixCsv"
                   class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-[#181818] dark:hover:bg-[#1E1E1E] border border-[#E0E4DD] dark:border-[#1E1E1E] text-slate-700 dark:text-[#F5F5F5] text-xs font-semibold transition-colors cursor-pointer"
@@ -421,7 +423,7 @@
           </div>
 
           <!-- Card 3B: Disease Surveillance Trends (PMK & LSD) & Production Comparison -->
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div v-if="can('dashboard.analytics')" class="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div class="bg-white dark:bg-[#111111] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-xl p-5 shadow-sm flex flex-col justify-between">
               <div>
                 <div class="flex items-center justify-between gap-2 pb-3 border-b border-[#E0E4DD] dark:border-[#1E1E1E]">
@@ -431,6 +433,7 @@
                   </div>
                   <div class="flex items-center gap-2">
                     <button
+                      v-if="canAny(['reports.export_excel', 'reports.export_pdf', 'population.export'])"
                       type="button"
                       @click="exportTrenPenyakitCsv"
                       class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-[#181818] dark:hover:bg-[#1E1E1E] border border-[#E0E4DD] dark:border-[#1E1E1E] text-[11px] font-semibold text-slate-700 dark:text-[#F5F5F5] transition-colors cursor-pointer"
@@ -474,6 +477,7 @@
                   </div>
                   <div class="flex items-center gap-2">
                     <button
+                      v-if="canAny(['reports.export_excel', 'reports.export_pdf', 'population.export'])"
                       type="button"
                       @click="exportKomparasiProduksiCsv"
                       class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-[#181818] dark:hover:bg-[#1E1E1E] border border-[#E0E4DD] dark:border-[#1E1E1E] text-[11px] font-semibold text-slate-700 dark:text-[#F5F5F5] transition-colors cursor-pointer"
@@ -511,10 +515,22 @@
               <p class="text-[11px] text-slate-500 dark:text-[#B3B3B3] mt-3">Data tervalidasi berdasarkan kamus relasi biologis ternak Kabupaten Banyumas.</p>
             </div>
           </div>
+          <div
+            v-else
+            class="bg-white dark:bg-[#111111] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-xl p-5 shadow-sm flex items-center gap-3 text-xs text-slate-600 dark:text-[#B8C0BC]"
+          >
+            <div class="w-9 h-9 rounded-lg bg-slate-100 dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] flex items-center justify-center shrink-0">
+              <Lock class="w-4 h-4 text-slate-500 dark:text-[#8A948E]" />
+            </div>
+            <div>
+              <p class="font-semibold text-slate-900 dark:text-[#F5F5F5]">Visualisasi Analitik &amp; Grafik Dibatasi</p>
+              <p class="mt-0.5">Panel tren wabah, komparasi produksi, peringkat kecamatan, dan proporsi komoditas dinonaktifkan oleh kebijakan hak akses peran Anda.</p>
+            </div>
+          </div>
         </div>
 
         <!-- RIGHT 4 COLUMNS: Top Kecamatan Ranking + Commodity Proportion -->
-        <div class="lg:col-span-4 space-y-6">
+        <div v-if="can('dashboard.analytics')" class="lg:col-span-4 space-y-6">
           <div class="bg-white dark:bg-[#111111] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-xl p-5 shadow-sm">
             <div class="flex items-center justify-between gap-2 pb-3 border-b border-[#E0E4DD] dark:border-[#1E1E1E]">
               <div>
@@ -523,6 +539,7 @@
               </div>
               <div class="flex items-center gap-2">
                 <button
+                  v-if="canAny(['reports.export_excel', 'reports.export_pdf', 'population.export'])"
                   type="button"
                   @click="exportRankingCsv"
                   class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-[#181818] dark:hover:bg-[#1E1E1E] border border-[#E0E4DD] dark:border-[#1E1E1E] text-[11px] font-semibold text-slate-700 dark:text-[#F5F5F5] transition-colors cursor-pointer"
@@ -566,6 +583,7 @@
               </div>
               <div class="flex items-center gap-2">
                 <button
+                  v-if="canAny(['reports.export_excel', 'reports.export_pdf', 'population.export'])"
                   type="button"
                   @click="exportProporsiCsv"
                   class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-[#181818] dark:hover:bg-[#1E1E1E] border border-[#E0E4DD] dark:border-[#1E1E1E] text-[11px] font-semibold text-slate-700 dark:text-[#F5F5F5] transition-colors cursor-pointer"
@@ -628,11 +646,14 @@ import { Head, Link, router } from '@inertiajs/vue3'
 import ThemeToggle from '@/components/ternakverse/ThemeToggle.vue'
 import ChatbotDrawer from '@/components/ternakverse/ChatbotDrawer.vue'
 import EmergencyBanner from '../../components/ternakverse/EmergencyBanner.vue'
+import { usePermissions } from '@/composables/ternakverse/usePermissions'
 import {
   Activity, AlertTriangle, ArrowUpRight, BarChart3, Building2, CheckCircle2,
-  Database, Droplets, FileSpreadsheet, Filter, Info, Layers, Loader2, Map, PieChart,
+  Database, Droplets, FileSpreadsheet, Filter, Info, Layers, Loader2, Lock, Map, PieChart,
   Search, ShieldAlert, Terminal, TrendingUp,
 } from 'lucide-vue-next'
+
+const { can, canAny } = usePermissions()
 
 // ---------------------------------------------------------------------------
 // KONTRAK DATA PROPS (DEFINISI TIPE LENGKAP UNTUK FRONTEND TEAM)

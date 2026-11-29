@@ -52,7 +52,7 @@ class DinasAnalyticsService
             ->when($triwulan !== null, fn ($q) => $q->where('pt.triwulan', $triwulan))
             ->select(
                 DB::raw("COALESCE(SUM(CASE WHEN LOWER(kp.nama) = 'telur' AND k.kode = 'AYAM_TELUR' THEN pt.jumlah_produksi ELSE 0 END), 0) as total_telur"),
-                DB::raw("COALESCE(SUM(CASE WHEN LOWER(kp.nama) = 'susu' AND k.kode IN ('SAPI_PERAH', 'KAMBING', 'DOMBA') THEN pt.jumlah_produksi ELSE 0 END), 0) as total_susu"),
+                DB::raw("COALESCE(SUM(CASE WHEN LOWER(kp.nama) = 'susu' AND k.kode IN ('SAPI_PERAH', 'KAMBING', 'KAMBING_PERAH', 'DOMBA') THEN pt.jumlah_produksi ELSE 0 END), 0) as total_susu"),
                 DB::raw("COALESCE(SUM(CASE WHEN LOWER(kp.nama) = 'daging' THEN pt.jumlah_produksi ELSE 0 END), 0) as total_daging")
             )
             ->first();

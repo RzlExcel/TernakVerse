@@ -155,7 +155,12 @@ watch(
     { deep: true }
 );
 
+function isLayerDisabled(layerId: string): boolean {
+    return layerId === 'heatmapPopulasi' && props.activeKategori !== 'Populasi';
+}
+
 function toggleLayer(key: string) {
+    if (isLayerDisabled(key)) return;
     const nextVal = !internalLayers.value[key];
     const updated: Record<string, boolean> = {
         ...internalLayers.value,
@@ -190,6 +195,14 @@ function toggleSubFacility(key: string) {
 
 // State Card C: Legenda Collapsible
 const isLegendaCollapsed = ref(false);
+
+const diseaseDataYear = computed(() => {
+    return (
+        props.kecamatanList.find((k) => k.kasus_tahun)?.kasus_tahun ??
+        props.kecamatanList.find((k) => k.tahun)?.tahun ??
+        2026
+    );
+});
 
 const legendQuantileRanges = computed(() => {
     const q = props.quantiles;
@@ -417,25 +430,35 @@ function selectMetric(metric: MetricDefinition) {
             <div class="space-y-1 mt-1">
                 <template v-for="layer in LAYER_DEFINITIONS" :key="layer.id">
                     <div
-                        @click="toggleLayer(layer.id)"
-                        class="flex items-center justify-between p-2 rounded-lg dark:hover:bg-[#181818] hover:bg-[#F4F5F2] transition-colors cursor-pointer select-none border border-transparent dark:hover:border-[#1E1E1E] hover:border-[#E0E4DD]"
+                        @click="!isLayerDisabled(layer.id) && toggleLayer(layer.id)"
+                        class="flex items-center justify-between p-2 rounded-lg transition-colors select-none border border-transparent"
+                        :class="isLayerDisabled(layer.id)
+                            ? 'opacity-50 cursor-not-allowed'
+                            : 'dark:hover:bg-[#181818] hover:bg-[#F4F5F2] cursor-pointer dark:hover:border-[#1E1E1E] hover:border-[#E0E4DD]'"
                     >
                         <div class="flex flex-col text-left">
                             <span class="text-xs font-semibold dark:text-[#F5F5F5] text-[#171B17]">{{ layer.label }}</span>
-                            <span class="text-xs dark:text-[#8A948E] text-[#5F675D]">{{ layer.sublabel }}</span>
+                            <span class="text-xs dark:text-[#8A948E] text-[#5F675D]">
+                                {{ isLayerDisabled(layer.id) ? 'Khusus kategori Populasi' : layer.sublabel }}
+                            </span>
                         </div>
                         <!-- Accessible Switch Button -->
                         <button
                             type="button"
                             role="switch"
-                            :aria-checked="!!internalLayers[layer.id]"
+                            :disabled="isLayerDisabled(layer.id)"
+                            :aria-disabled="isLayerDisabled(layer.id) ? 'true' : 'false'"
+                            :aria-checked="!isLayerDisabled(layer.id) && !!internalLayers[layer.id]"
                             @click.stop="toggleLayer(layer.id)"
-                            class="w-9 h-5 rounded-full transition-colors relative focus:outline-none dark:focus:ring-2 dark:focus:ring-[#00D084]/50 focus:ring-2 focus:ring-[#171B17]/30 cursor-pointer shrink-0"
-                            :class="internalLayers[layer.id] ? 'dark:bg-[#00D084] bg-[#171B17]' : 'dark:bg-[#1E1E1E] bg-[#CCD2C8]'"
+                            class="w-9 h-5 rounded-full transition-colors relative focus:outline-none dark:focus:ring-2 dark:focus:ring-[#00D084]/50 focus:ring-2 focus:ring-[#171B17]/30 shrink-0"
+                            :class="[
+                                !isLayerDisabled(layer.id) && internalLayers[layer.id] ? 'dark:bg-[#00D084] bg-[#171B17]' : 'dark:bg-[#1E1E1E] bg-[#CCD2C8]',
+                                isLayerDisabled(layer.id) ? 'cursor-not-allowed' : 'cursor-pointer',
+                            ]"
                         >
                             <span
                                 class="w-4 h-4 rounded-full bg-white shadow-sm transform transition-transform absolute top-0.5"
-                                :class="internalLayers[layer.id] ? 'translate-x-4 left-0.5' : 'translate-x-0.5 left-0'"
+                                :class="!isLayerDisabled(layer.id) && internalLayers[layer.id] ? 'translate-x-4 left-0.5' : 'translate-x-0.5 left-0'"
                             />
                         </button>
                     </div>
@@ -530,7 +553,7 @@ function selectMetric(metric: MetricDefinition) {
 
                 <!-- Legenda Kasus Penyakit (Simbol Proporsional & Pola Zona) -->
                 <div v-else class="space-y-2">
-                    <div class="text-[11px] font-semibold dark:text-[#B3B3B3] text-[#6E776D] mb-1">Status Zona Wilayah:</div>
+                    <div class="text-[11px] font-semibold dark:text-[#B3B3B3] text-[#6E776D] mb-1">Status Zona Wilayah (Tahun {{ diseaseDataYear }}):</div>
                     <div class="flex items-center gap-2 text-xs">
                         <span class="w-4 h-4 rounded border border-[#DC625F] bg-[#DC625F]/20 pattern-bahaya shrink-0"></span>
                         <span class="text-[#DC625F] font-semibold">Zona Merah (Bahaya)</span>

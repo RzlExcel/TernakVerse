@@ -6,7 +6,52 @@ import type { User } from '../../../types/auth';
 
 export type KecamatanDataSource = Ref<KecamatanData[]> | ComputedRef<KecamatanData[]> | (() => KecamatanData[]);
 
-export type AdminTab = 'dashboard' | 'webgis' | 'data' | 'create' | 'ews' | 'rph' | 'laporan' | 'profile' | 'rbac' | 'master_data' | 'maintenance' | 'governance';
+export type AdminTab =
+    | 'dashboard'
+    | 'data'
+    | 'create'
+    | 'ews'
+    | 'rph'
+    | 'laporan'
+    | 'profile'
+    | 'rbac'
+    | 'master_data'
+    | 'maintenance'
+    | 'governance'
+    | 'uat'
+    | 'users'
+    | 'puskeswan_cs';
+
+const VALID_ADMIN_TABS: ReadonlySet<string> = new Set<AdminTab>([
+    'dashboard',
+    'data',
+    'create',
+    'ews',
+    'rph',
+    'laporan',
+    'profile',
+    'rbac',
+    'master_data',
+    'maintenance',
+    'governance',
+    'uat',
+    'users',
+    'puskeswan_cs',
+]);
+
+function resolveInitialAdminTab(): AdminTab {
+    if (typeof window === 'undefined') {
+        return 'dashboard';
+    }
+    const rawTab = new URLSearchParams(window.location.search).get('tab')?.trim().toLowerCase();
+    if (!rawTab || rawTab === 'webgis') {
+        return 'dashboard';
+    }
+    if (rawTab === 'maintenance') {
+        return 'governance';
+    }
+    return VALID_ADMIN_TABS.has(rawTab) ? (rawTab as AdminTab) : 'dashboard';
+}
 
 export interface AuditLogItem {
     id: number;
@@ -199,7 +244,7 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
     // ----------------------------------------------------
     // NAVIGASI TAB & RESPONSIVE DRAWER / SIDEBAR STATE
     // ----------------------------------------------------
-    const currentTab = ref<AdminTab>('dashboard');
+    const currentTab = ref<AdminTab>(resolveInitialAdminTab());
     const isMobileMenuOpen = ref(false);
     const isSidebarCollapsed = ref(false);
 
@@ -656,20 +701,58 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
     const filteredKecamatan = computed<KecamatanData[]>(() => {
         return resolveSourceList().filter(k => {
             const q = searchQuery.value.toLowerCase().trim();
-            const matchesQuery =
+            let matchesQuery =
                 !q ||
                 k.nama.toLowerCase().includes(q) ||
                 k.kode_kec.toLowerCase().includes(q);
+
+            if (!matchesQuery && q) {
+                if (q === 'bahaya' || q === 'merah' || q === 'waspada' || q === 'kuning' || q === 'aman' || q === 'hijau') {
+                    const targetZona =
+                        q === 'bahaya' || q === 'merah'
+                            ? 'bahaya'
+                            : q === 'waspada' || q === 'kuning'
+                              ? 'waspada'
+                              : 'aman';
+                    matchesQuery = k.zona === targetZona;
+                } else if (q.includes('sapi potong')) {
+                    matchesQuery = (k.sapi_potong || 0) > 500;
+                } else if (q.includes('sapi perah') || q.includes('susu')) {
+                    matchesQuery = (k.sapi_perah || 0) > 50;
+                } else if (q.includes('sapi')) {
+                    matchesQuery = (k.sapi_potong || 0) > 500 || (k.sapi_perah || 0) > 50;
+                } else if (q.includes('kambing perah')) {
+                    matchesQuery = (k.kambing_perah || 0) > 200;
+                } else if (q.includes('kambing')) {
+                    matchesQuery = (k.kambing || 0) > 1000;
+                } else if (q.includes('domba')) {
+                    matchesQuery = (k.domba || 0) > 500;
+                } else if (q.includes('petelur') || q.includes('layer') || q.includes('telur')) {
+                    matchesQuery = (k.ayam_petelur || 0) > 1000;
+                } else if (q.includes('broiler') || q.includes('unggas') || q.includes('ayam')) {
+                    matchesQuery = (k.ayam_broiler ?? k.ayam_potong ?? 0) > 5000;
+                } else if (q.includes('pmk') || q.includes('lsd') || q.includes('wabah')) {
+                    matchesQuery = (k.pmk || 0) + (k.lsd || 0) > 0;
+                }
+            }
 
             let matchesCat = true;
             if (selectedCategoryFilter.value === 'sapi_potong') {
                 matchesCat = (k.sapi_potong || 0) > 500;
             } else if (selectedCategoryFilter.value === 'sapi_perah') {
                 matchesCat = (k.sapi_perah || 0) > 50;
+            } else if (selectedCategoryFilter.value === 'kambing') {
+                matchesCat = (k.kambing || 0) > 1000;
+            } else if (selectedCategoryFilter.value === 'kambing_perah') {
+                matchesCat = (k.kambing_perah || 0) > 200;
+            } else if (selectedCategoryFilter.value === 'domba') {
+                matchesCat = (k.domba || 0) > 500;
             } else if (selectedCategoryFilter.value === 'kambing_domba') {
                 matchesCat = (k.kambing || 0) + (k.domba || 0) > 1000;
             } else if (selectedCategoryFilter.value === 'unggas') {
                 matchesCat = (k.ayam_broiler ?? k.ayam_potong ?? 0) > 5000;
+            } else if (selectedCategoryFilter.value === 'ayam_petelur') {
+                matchesCat = (k.ayam_petelur || 0) > 1000;
             }
 
             let matchesZona = true;

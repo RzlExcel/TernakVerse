@@ -547,41 +547,60 @@ final class UiUxTransformationVerificationTest extends TestCase
 
     public function test_super_admin_webgis_tab_contracts_and_components(): void
     {
-        $adminWebGisTabPath = resource_path('js/components/ternakverse/admin/webgis/AdminWebGisTab.vue');
-        $this->assertFileExists($adminWebGisTabPath);
-        $tabContent = (string) file_get_contents($adminWebGisTabPath);
-        $this->assertStringContainsString('SUPER ADMIN GEOSPATIAL COMMAND CENTER', $tabContent);
-
         $sidebarPath = resource_path('js/components/ternakverse/admin/AdminSidebarNav.vue');
         $this->assertFileExists($sidebarPath);
         $sidebarContent = (string) file_get_contents($sidebarPath);
-        $this->assertStringContainsString(
+        $this->assertStringNotContainsString(
             'WebGIS Command Center',
             $sidebarContent,
-            "AdminSidebarNav.vue must contain 'WebGIS Command Center'"
+            "AdminSidebarNav.vue must not contain removed 'WebGIS Command Center' nav item (UI-01)"
         );
 
         $portalPath = resource_path('js/Pages/Internal/AdminPortal.vue');
         $this->assertFileExists($portalPath);
         $portalContent = (string) file_get_contents($portalPath);
-        $this->assertStringContainsString(
+        $this->assertStringNotContainsString(
             'AdminWebGisTab',
             $portalContent,
-            'AdminPortal.vue must import and render AdminWebGisTab'
+            'AdminPortal.vue must not import or mount AdminWebGisTab (UI-01)'
+        );
+        $this->assertStringNotContainsString(
+            "currentTab === 'webgis'",
+            $portalContent,
+            "AdminPortal.vue must not render removed 'webgis' tab branch (UI-01)"
         );
         $this->assertStringContainsString(
-            "'webgis'",
+            '@goToDinasMap="goToDinasMap"',
             $portalContent,
-            "AdminPortal.vue must reference tab 'webgis'"
+            'AdminPortal.vue must wire @goToDinasMap handler to route users to WebGIS Dinas (UI-01)'
         );
 
         $composablePath = resource_path('js/composables/ternakverse/admin/useAdminPortal.ts');
         $this->assertFileExists($composablePath);
         $composableContent = (string) file_get_contents($composablePath);
         $this->assertStringContainsString(
-            "'webgis'",
+            "if (!rawTab || rawTab === 'webgis') {\n        return 'dashboard';",
+            str_replace("\r\n", "\n", $composableContent),
+            "useAdminPortal.ts must fall back ?tab=webgis to 'dashboard' (UI-01)"
+        );
+        $this->assertStringContainsString(
+            "router.visit('/internal/dinas')",
             $composableContent,
-            "useAdminPortal.ts must include 'webgis' in AdminTab union type"
+            'useAdminPortal.ts goToDinasMap() must navigate to /internal/dinas (UI-01)'
+        );
+
+        $topBarPath = resource_path('js/components/ternakverse/admin/AdminTopBar.vue');
+        $this->assertFileExists($topBarPath);
+        $topBarContent = (string) file_get_contents($topBarPath);
+        $this->assertStringContainsString(
+            'WebGIS Dinas',
+            $topBarContent,
+            "AdminTopBar.vue must expose 'WebGIS Dinas' shortcut (UI-01)"
+        );
+        $this->assertStringContainsString(
+            "emit('goToDinasMap')",
+            $topBarContent,
+            "AdminTopBar.vue must emit 'goToDinasMap' for the WebGIS Dinas shortcut (UI-01)"
         );
     }
 

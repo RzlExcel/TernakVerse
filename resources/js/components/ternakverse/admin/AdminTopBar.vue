@@ -13,11 +13,27 @@ import {
     Check,
     MoreVertical,
     X,
+    LayoutDashboard,
+    FolderKanban,
+    PlusSquare,
+    ShieldAlert,
+    Building2,
+    ClipboardCheck,
+    FileDown,
+    User,
+    Database,
+    ShieldCheck,
+    PhoneCall,
+    Users,
+    MapPin,
+    Layers,
+    CornerDownLeft,
 } from 'lucide-vue-next';
 import ThemeToggle from '../ThemeToggle.vue';
 import VetaLogo from '../VetaLogo.vue';
 import NotificationPopover, { type NotificationNavigatePayload } from './NotificationPopover.vue';
 import type { AdminTab } from '../../../composables/ternakverse/admin/useAdminPortal';
+import { usePermissions } from '../../../composables/ternakverse/usePermissions';
 import type { KecamatanData } from '../../../data/banyumasData';
 
 const props = withDefaults(
@@ -78,6 +94,7 @@ const emit = defineEmits<{
     (e: 'update:isMobileMenuOpen', val: boolean): void;
     (e: 'update:isSidebarCollapsed', val: boolean): void;
     (e: 'selectTab', tab: AdminTab): void;
+    (e: 'selectCategory', category: string): void;
     (e: 'globalSearch', query: string): void;
     (e: 'goToPublicPortal'): void;
     (e: 'goToDinasMap'): void;
@@ -85,8 +102,404 @@ const emit = defineEmits<{
     (e: 'filterYear', year: number | 'all'): void;
 }>();
 
+const { can, canAny } = usePermissions();
+
 const topSearch = ref('');
 const searchInputRef = ref<HTMLInputElement | null>(null);
+const searchContainerRef = ref<HTMLElement | null>(null);
+const isCommandPaletteOpen = ref(false);
+const isMobileSearchFocused = ref(false);
+const activeResultIndex = ref(0);
+
+interface CommandPaletteMenuItem {
+    id: string;
+    kind: 'menu';
+    label: string;
+    sublabel: string;
+    keywords: string;
+    icon: typeof LayoutDashboard;
+    tab?: AdminTab;
+    externalAction?: 'dinas_map' | 'public_portal';
+    badge?: string;
+    superAdminOnly?: boolean;
+    allowed?: () => boolean;
+}
+
+interface CommandPaletteKecamatanItem {
+    id: string;
+    kind: 'kecamatan';
+    label: string;
+    sublabel: string;
+    zona: KecamatanData['zona'];
+    nama: string;
+}
+
+interface CommandPaletteCommodityItem {
+    id: string;
+    kind: 'commodity';
+    label: string;
+    sublabel: string;
+    filterKey: string;
+    keywords: string;
+}
+
+type CommandPaletteItem =
+    | CommandPaletteMenuItem
+    | CommandPaletteKecamatanItem
+    | CommandPaletteCommodityItem;
+
+const MENU_PALETTE_ITEMS: CommandPaletteMenuItem[] = [
+    {
+        id: 'menu-dashboard',
+        kind: 'menu',
+        label: 'Dashboard',
+        sublabel: 'Ringkasan KPI, grafik & aktivitas terbaru',
+        keywords: 'beranda ringkasan utama kpi analitik',
+        icon: LayoutDashboard,
+        tab: 'dashboard',
+    },
+    {
+        id: 'menu-data',
+        kind: 'menu',
+        label: 'Data Peternakan',
+        sublabel: 'Tabel populasi, produksi & filter 27 kecamatan',
+        keywords: 'tabel populasi ternak kecamatan survei',
+        icon: FolderKanban,
+        tab: 'data',
+        allowed: () => canAny(['population.view', 'production.view', 'disease.view']),
+    },
+    {
+        id: 'menu-create',
+        kind: 'menu',
+        label: 'Input Data Baru',
+        sublabel: 'Form input & pembaruan data survei triwulan',
+        keywords: 'tambah form input survei entry baru',
+        icon: PlusSquare,
+        tab: 'create',
+        allowed: () => can('population.create'),
+    },
+    {
+        id: 'menu-ews',
+        kind: 'menu',
+        label: 'Monitoring EWS',
+        sublabel: 'Peringatan dini wabah PMK, LSD & zonasi risiko',
+        keywords: 'wabah pmk lsd zonasi darurat peringatan dini',
+        icon: ShieldAlert,
+        tab: 'ews',
+        allowed: () => can('ews.view'),
+    },
+    {
+        id: 'menu-rph',
+        kind: 'menu',
+        label: 'Fasilitas RPH',
+        sublabel: 'Status operasional RPH, Puskeswan & Pasar Hewan',
+        keywords: 'rumah potong hewan pasar hewan puskeswan fasilitas',
+        icon: Building2,
+        tab: 'rph',
+        allowed: () => can('webgis.view'),
+    },
+    {
+        id: 'menu-uat',
+        kind: 'menu',
+        label: 'Evaluasi UAT',
+        sublabel: 'Rekapitulasi SUS & respons kuesioner pengujian',
+        keywords: 'sus kuesioner usability pengujian evaluasi',
+        icon: ClipboardCheck,
+        tab: 'uat',
+    },
+    {
+        id: 'menu-laporan',
+        kind: 'menu',
+        label: 'Ekspor Laporan',
+        sublabel: 'Unduh laporan PDF, Excel, CSV & metadata KUGI',
+        keywords: 'pdf excel csv kugi iso unduh cetak rekap',
+        icon: FileDown,
+        tab: 'laporan',
+        allowed: () => can('reports.view'),
+    },
+    {
+        id: 'menu-profile',
+        kind: 'menu',
+        label: 'Pengaturan Akun',
+        sublabel: 'Profil petugas, notifikasi & preferensi sesi',
+        keywords: 'profil akun petugas sandi notifikasi',
+        icon: User,
+        tab: 'profile',
+    },
+    {
+        id: 'menu-master-data',
+        kind: 'menu',
+        label: 'Master Data',
+        sublabel: 'Kelola referensi wilayah, ternak & penyakit',
+        keywords: 'referensi master wilayah jenis ternak penyakit',
+        icon: Database,
+        tab: 'master_data',
+        badge: 'SA',
+        superAdminOnly: true,
+    },
+    {
+        id: 'menu-governance',
+        kind: 'menu',
+        label: 'Tata Kelola & Keamanan',
+        sublabel: 'Maintenance mode, firewall IP & banner darurat',
+        keywords: 'maintenance firewall ip banner darurat keamanan',
+        icon: ShieldCheck,
+        tab: 'governance',
+        badge: 'SA',
+        superAdminOnly: true,
+    },
+    {
+        id: 'menu-puskeswan-cs',
+        kind: 'menu',
+        label: 'CS Puskeswan',
+        sublabel: 'Kelola kontak petugas layanan & WhatsApp VETA',
+        keywords: 'kontak petugas whatsapp layanan puskeswan cs veta',
+        icon: PhoneCall,
+        tab: 'puskeswan_cs',
+        badge: 'SA',
+        superAdminOnly: true,
+    },
+    {
+        id: 'menu-users',
+        kind: 'menu',
+        label: 'Manajemen Akun',
+        sublabel: 'Tambah, ubah & nonaktifkan akun pengguna internal',
+        keywords: 'pengguna user staff admin akun manajemen',
+        icon: Users,
+        tab: 'users',
+        badge: 'SA',
+        superAdminOnly: true,
+    },
+    {
+        id: 'menu-rbac',
+        kind: 'menu',
+        label: 'Role & Permission',
+        sublabel: 'Matriks peran dan otorisasi hak akses modul',
+        keywords: 'hak akses peran rbac otorisasi izin',
+        icon: ShieldCheck,
+        tab: 'rbac',
+        badge: 'SA',
+        superAdminOnly: true,
+    },
+    {
+        id: 'menu-dinas-map',
+        kind: 'menu',
+        label: 'WebGIS Dinas',
+        sublabel: 'Buka peta spasial kuantitatif interaktif Dinas',
+        keywords: 'peta spasial gis webgis choropleth dinas',
+        icon: Compass,
+        externalAction: 'dinas_map',
+        badge: 'Peta',
+    },
+    {
+        id: 'menu-public-portal',
+        kind: 'menu',
+        label: 'Portal Publik',
+        sublabel: 'Pratinjau portal informasi publik TernakVerse',
+        keywords: 'publik pratinjau halaman depan portal',
+        icon: Globe,
+        externalAction: 'public_portal',
+        badge: 'Publik',
+    },
+];
+
+const COMMODITY_PALETTE_ITEMS: CommandPaletteCommodityItem[] = [
+    {
+        id: 'commodity-sapi-potong',
+        kind: 'commodity',
+        label: 'Sapi Potong',
+        sublabel: 'Saring sentra populasi > 500 ekor',
+        filterKey: 'sapi_potong',
+        keywords: 'sapi potong daging ternak besar ruminansia',
+    },
+    {
+        id: 'commodity-sapi-perah',
+        kind: 'commodity',
+        label: 'Sapi Perah',
+        sublabel: 'Saring sentra populasi > 50 ekor',
+        filterKey: 'sapi_perah',
+        keywords: 'sapi perah susu laktasi ternak besar',
+    },
+    {
+        id: 'commodity-kambing',
+        kind: 'commodity',
+        label: 'Kambing Potong',
+        sublabel: 'Saring sentra populasi > 1.000 ekor',
+        filterKey: 'kambing',
+        keywords: 'kambing potong pedaging ternak kecil',
+    },
+    {
+        id: 'commodity-kambing-perah',
+        kind: 'commodity',
+        label: 'Kambing Perah',
+        sublabel: 'Saring sentra populasi > 200 ekor',
+        filterKey: 'kambing_perah',
+        keywords: 'kambing perah etawa susu ternak kecil',
+    },
+    {
+        id: 'commodity-domba',
+        kind: 'commodity',
+        label: 'Domba',
+        sublabel: 'Saring sentra populasi > 500 ekor',
+        filterKey: 'domba',
+        keywords: 'domba ternak kecil ruminansia',
+    },
+    {
+        id: 'commodity-unggas',
+        kind: 'commodity',
+        label: 'Ayam Broiler / Potong',
+        sublabel: 'Saring sentra populasi > 5.000 ekor',
+        filterKey: 'unggas',
+        keywords: 'ayam broiler potong pedaging unggas',
+    },
+    {
+        id: 'commodity-ayam-petelur',
+        kind: 'commodity',
+        label: 'Ayam Petelur / Layer',
+        sublabel: 'Saring sentra populasi > 1.000 ekor',
+        filterKey: 'ayam_petelur',
+        keywords: 'ayam petelur layer telur unggas',
+    },
+];
+
+const normalizedPaletteQuery = computed(() => topSearch.value.trim().toLowerCase());
+
+const paletteMenuResults = computed<CommandPaletteMenuItem[]>(() => {
+    const q = normalizedPaletteQuery.value;
+    const accessible = MENU_PALETTE_ITEMS.filter((item) => {
+        if (props.isSuperAdmin) {
+            return true;
+        }
+        if (item.superAdminOnly) {
+            return false;
+        }
+        return item.allowed ? item.allowed() : true;
+    });
+
+    if (!q) {
+        return accessible.slice(0, 6);
+    }
+
+    return accessible.filter(
+        (item) =>
+            item.label.toLowerCase().includes(q) ||
+            item.sublabel.toLowerCase().includes(q) ||
+            item.keywords.toLowerCase().includes(q)
+    );
+});
+
+const paletteKecamatanResults = computed<CommandPaletteKecamatanItem[]>(() => {
+    const q = normalizedPaletteQuery.value;
+    const source = props.kecamatanList ?? [];
+    const matched = !q
+        ? source
+        : source.filter(
+              (k) =>
+                  k.nama.toLowerCase().includes(q) ||
+                  k.kode_kec.toLowerCase().includes(q)
+          );
+
+    return matched.slice(0, 6).map((k) => ({
+        id: `kec-${k.id || k.kode_kec}`,
+        kind: 'kecamatan' as const,
+        label: k.nama,
+        sublabel: `Kode ${k.kode_kec} · ${(k.sapi_potong || 0).toLocaleString('id-ID')} sapi potong`,
+        zona: k.zona,
+        nama: k.nama,
+    }));
+});
+
+const paletteCommodityResults = computed<CommandPaletteCommodityItem[]>(() => {
+    const q = normalizedPaletteQuery.value;
+    if (!q) {
+        return COMMODITY_PALETTE_ITEMS;
+    }
+    return COMMODITY_PALETTE_ITEMS.filter(
+        (item) =>
+            item.label.toLowerCase().includes(q) ||
+            item.sublabel.toLowerCase().includes(q) ||
+            item.keywords.toLowerCase().includes(q)
+    );
+});
+
+const flattenedPaletteItems = computed<CommandPaletteItem[]>(() => [
+    ...paletteMenuResults.value,
+    ...paletteKecamatanResults.value,
+    ...paletteCommodityResults.value,
+]);
+
+const paletteIndexMap = computed<Map<string, number>>(() => {
+    const map = new Map<string, number>();
+    flattenedPaletteItems.value.forEach((item, idx) => {
+        map.set(item.id, idx);
+    });
+    return map;
+});
+
+const activePaletteItemId = computed<string | undefined>(() => {
+    const item = flattenedPaletteItems.value[activeResultIndex.value];
+    return item ? `cmd-opt-${item.id}` : undefined;
+});
+
+watch(topSearch, () => {
+    activeResultIndex.value = 0;
+});
+
+watch(flattenedPaletteItems, (items) => {
+    if (activeResultIndex.value >= items.length) {
+        activeResultIndex.value = 0;
+    }
+});
+
+function openCommandPalette(): void {
+    isCommandPaletteOpen.value = true;
+    isDateDropdownOpen.value = false;
+    isNotificationOpen.value = false;
+    activeResultIndex.value = 0;
+}
+
+function closeCommandPalette(): void {
+    isCommandPaletteOpen.value = false;
+    isMobileSearchFocused.value = false;
+}
+
+function selectPaletteItem(item: CommandPaletteItem): void {
+    if (item.kind === 'menu') {
+        if (item.externalAction === 'dinas_map') {
+            emit('goToDinasMap');
+        } else if (item.externalAction === 'public_portal') {
+            emit('goToPublicPortal');
+        } else if (item.tab) {
+            emit('selectTab', item.tab);
+        }
+    } else if (item.kind === 'kecamatan') {
+        emit('globalSearch', item.nama);
+    } else if (item.kind === 'commodity') {
+        emit('selectCategory', item.filterKey);
+    }
+
+    topSearch.value = '';
+    isCommandPaletteOpen.value = false;
+    isMobileSearchFocused.value = false;
+    isQuickMenuOpen.value = false;
+    searchInputRef.value?.blur();
+}
+
+function getZonaBadgeClass(zona: KecamatanData['zona']): string {
+    if (zona === 'bahaya') {
+        return 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/25';
+    }
+    if (zona === 'waspada') {
+        return 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/25';
+    }
+    return 'bg-emerald-500/15 text-emerald-600 dark:text-[#00D084] border-emerald-500/25';
+}
+
+function getZonaBadgeLabel(zona: KecamatanData['zona']): string {
+    if (zona === 'bahaya') return 'Bahaya';
+    if (zona === 'waspada') return 'Waspada';
+    return 'Aman';
+}
 
 // Interactive Notification Popover
 const isNotificationOpen = ref(false);
@@ -248,6 +661,9 @@ function handleQuickDinasMap(): void {
 
 function handleClickOutside(event: MouseEvent): void {
     const target = event.target as Node;
+    if (searchContainerRef.value && !searchContainerRef.value.contains(target)) {
+        isCommandPaletteOpen.value = false;
+    }
     if (dateDropdownRef.value && !dateDropdownRef.value.contains(target)) {
         isDateDropdownOpen.value = false;
     }
@@ -256,21 +672,68 @@ function handleClickOutside(event: MouseEvent): void {
     }
     if (quickMenuRef.value && !quickMenuRef.value.contains(target)) {
         isQuickMenuOpen.value = false;
+        isMobileSearchFocused.value = false;
     }
 }
 
 function submitTopSearch(): void {
     if (topSearch.value.trim()) {
         emit('globalSearch', topSearch.value.trim());
+        isCommandPaletteOpen.value = false;
+        isMobileSearchFocused.value = false;
         isQuickMenuOpen.value = false;
+    }
+}
+
+function handleSearchKeydown(e: KeyboardEvent): void {
+    const items = flattenedPaletteItems.value;
+    if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        if (!isCommandPaletteOpen.value && !isQuickMenuOpen.value) {
+            openCommandPalette();
+        }
+        if (items.length > 0) {
+            activeResultIndex.value = (activeResultIndex.value + 1) % items.length;
+        }
+        return;
+    }
+    if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (!isCommandPaletteOpen.value && !isQuickMenuOpen.value) {
+            openCommandPalette();
+        }
+        if (items.length > 0) {
+            activeResultIndex.value = (activeResultIndex.value - 1 + items.length) % items.length;
+        }
+        return;
+    }
+    if (e.key === 'Enter') {
+        e.preventDefault();
+        const isOpen = isCommandPaletteOpen.value || isMobileSearchFocused.value || topSearch.value.trim().length > 0;
+        const selected = items[activeResultIndex.value];
+        if (isOpen && selected) {
+            selectPaletteItem(selected);
+        } else {
+            submitTopSearch();
+        }
+        return;
+    }
+    if (e.key === 'Escape') {
+        e.preventDefault();
+        closeCommandPalette();
+        searchInputRef.value?.blur();
     }
 }
 
 function handleKeydown(e: KeyboardEvent): void {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
+        openCommandPalette();
         searchInputRef.value?.focus();
+        searchInputRef.value?.select();
     } else if (e.key === 'Escape') {
+        isCommandPaletteOpen.value = false;
+        isMobileSearchFocused.value = false;
         isQuickMenuOpen.value = false;
         isDateDropdownOpen.value = false;
         isNotificationOpen.value = false;
@@ -338,19 +801,215 @@ onUnmounted(() => {
 
         <!-- Bagian Kanan: Search Bar, Date Range, Navigasi Cepat, Quick Menu, Notifikasi, Theme Toggle & User Pill -->
         <div class="flex items-center gap-1.5 lg:gap-2 xl:gap-2.5 shrink-0">
-            <!-- Search Bar Global with Ctrl+K shortcut badge -->
-            <div class="relative hidden lg:flex items-center">
+            <!-- Search Bar Global with Ctrl+K Command Palette -->
+            <div ref="searchContainerRef" class="relative hidden lg:flex items-center">
                 <Search class="w-3.5 h-3.5 absolute left-3 dark:text-[#858585] text-[#737B71] pointer-events-none" />
                 <input
                     ref="searchInputRef"
                     v-model="topSearch"
-                    @keyup.enter="submitTopSearch"
+                    @focus="openCommandPalette"
+                    @input="isCommandPaletteOpen = true"
+                    @keydown="handleSearchKeydown"
                     type="text"
-                    placeholder="Cari komoditas atau wilayah"
-                    class="w-40 xl:w-60 h-9 dark:bg-[#111111] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] focus:dark:border-[#00D084]/60 focus:border-[#00D084]/60 rounded-lg pl-8 xl:pl-9 pr-14 xl:pr-16 text-xs dark:text-[#F5F5F5] text-[#171B17] dark:placeholder:text-[#858585] placeholder:text-[#737B71] outline-none transition-colors"
+                    role="combobox"
+                    aria-autocomplete="list"
+                    aria-controls="admin-command-palette-listbox"
+                    :aria-expanded="isCommandPaletteOpen"
+                    :aria-activedescendant="isCommandPaletteOpen ? activePaletteItemId : undefined"
+                    placeholder="Cari menu, wilayah, atau komoditas"
+                    class="w-44 xl:w-64 h-9 dark:bg-[#111111] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] focus:dark:border-[#00D084]/60 focus:border-[#00D084]/60 rounded-lg pl-8 xl:pl-9 pr-14 xl:pr-16 text-xs dark:text-[#F5F5F5] text-[#171B17] dark:placeholder:text-[#858585] placeholder:text-[#737B71] outline-none transition-colors"
                 />
                 <div class="absolute right-1.5 xl:right-2 flex items-center pointer-events-none">
                     <kbd class="px-1.5 py-0.5 text-[11px] xl:text-xs font-mono font-medium dark:text-[#B3B3B3] text-[#555E54] dark:bg-[#181818] bg-[#E4E8E1] border dark:border-[#1E1E1E] border-[#CBD2C8] rounded shadow-xs">Ctrl + K</kbd>
+                </div>
+
+                <!-- Command Palette Results Dropdown -->
+                <div
+                    v-if="isCommandPaletteOpen"
+                    id="admin-command-palette-listbox"
+                    role="listbox"
+                    aria-label="Hasil pencarian global"
+                    class="absolute right-0 top-full mt-1.5 w-[380px] xl:w-[420px] max-w-[calc(100vw-2rem)] rounded-xl bg-white dark:bg-[#141715] border border-[#E0E4DD] dark:border-[#1E2622] text-[#171B17] dark:text-[#F5F5F5] shadow-2xl z-50 overflow-hidden"
+                >
+                    <div class="max-h-[400px] overflow-y-auto p-1.5 space-y-2">
+                        <!-- Group 1: Menu & Modul -->
+                        <div v-if="paletteMenuResults.length > 0" class="space-y-0.5">
+                            <div class="px-2.5 pt-1 pb-0.5 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-[#737B71] dark:text-[#8A948E]">
+                                <span>Menu &amp; Modul</span>
+                                <span class="font-mono text-[9px]">{{ paletteMenuResults.length }}</span>
+                            </div>
+                            <button
+                                v-for="item in paletteMenuResults"
+                                :key="item.id"
+                                :id="`cmd-opt-${item.id}`"
+                                type="button"
+                                role="option"
+                                :aria-selected="paletteIndexMap.get(item.id) === activeResultIndex"
+                                @mouseenter="activeResultIndex = paletteIndexMap.get(item.id) ?? 0"
+                                @mousedown.prevent="selectPaletteItem(item)"
+                                class="w-full text-left px-2.5 py-2 rounded-lg text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer"
+                                :class="
+                                    paletteIndexMap.get(item.id) === activeResultIndex
+                                        ? 'bg-[#171B17] text-white dark:bg-[#1E2622] dark:text-[#F5F5F5]'
+                                        : 'text-[#171B17] dark:text-[#F5F5F5] hover:bg-[#F4F5F2] dark:hover:bg-[#1B201D]'
+                                "
+                            >
+                                <div class="flex items-center gap-2.5 min-w-0">
+                                    <component
+                                        :is="item.icon"
+                                        class="w-4 h-4 shrink-0"
+                                        :class="
+                                            paletteIndexMap.get(item.id) === activeResultIndex
+                                                ? 'text-[#00D084]'
+                                                : 'text-[#737B71] dark:text-[#8A948E]'
+                                        "
+                                    />
+                                    <div class="min-w-0">
+                                        <div class="font-medium truncate">{{ item.label }}</div>
+                                        <div
+                                            class="text-[10px] truncate"
+                                            :class="
+                                                paletteIndexMap.get(item.id) === activeResultIndex
+                                                    ? 'text-[#B3B3B3] dark:text-[#9CA8A1]'
+                                                    : 'text-[#737B71] dark:text-[#858585]'
+                                            "
+                                        >
+                                            {{ item.sublabel }}
+                                        </div>
+                                    </div>
+                                </div>
+                                <span
+                                    v-if="item.badge"
+                                    class="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-[#00D084]/15 text-[#00D084] border border-[#00D084]/25 shrink-0"
+                                >
+                                    {{ item.badge }}
+                                </span>
+                            </button>
+                        </div>
+
+                        <!-- Group 2: Wilayah Kecamatan -->
+                        <div v-if="paletteKecamatanResults.length > 0" class="space-y-0.5">
+                            <div class="px-2.5 pt-1 pb-0.5 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-[#737B71] dark:text-[#8A948E]">
+                                <span>Wilayah Kecamatan</span>
+                                <span class="font-mono text-[9px]">{{ paletteKecamatanResults.length }}</span>
+                            </div>
+                            <button
+                                v-for="item in paletteKecamatanResults"
+                                :key="item.id"
+                                :id="`cmd-opt-${item.id}`"
+                                type="button"
+                                role="option"
+                                :aria-selected="paletteIndexMap.get(item.id) === activeResultIndex"
+                                @mouseenter="activeResultIndex = paletteIndexMap.get(item.id) ?? 0"
+                                @mousedown.prevent="selectPaletteItem(item)"
+                                class="w-full text-left px-2.5 py-2 rounded-lg text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer"
+                                :class="
+                                    paletteIndexMap.get(item.id) === activeResultIndex
+                                        ? 'bg-[#171B17] text-white dark:bg-[#1E2622] dark:text-[#F5F5F5]'
+                                        : 'text-[#171B17] dark:text-[#F5F5F5] hover:bg-[#F4F5F2] dark:hover:bg-[#1B201D]'
+                                "
+                            >
+                                <div class="flex items-center gap-2.5 min-w-0">
+                                    <MapPin
+                                        class="w-4 h-4 shrink-0"
+                                        :class="
+                                            paletteIndexMap.get(item.id) === activeResultIndex
+                                                ? 'text-[#00D084]'
+                                                : 'text-[#737B71] dark:text-[#8A948E]'
+                                        "
+                                    />
+                                    <div class="min-w-0">
+                                        <div class="font-medium truncate">{{ item.label }}</div>
+                                        <div
+                                            class="text-[10px] truncate"
+                                            :class="
+                                                paletteIndexMap.get(item.id) === activeResultIndex
+                                                    ? 'text-[#B3B3B3] dark:text-[#9CA8A1]'
+                                                    : 'text-[#737B71] dark:text-[#858585]'
+                                            "
+                                        >
+                                            {{ item.sublabel }}
+                                        </div>
+                                    </div>
+                                </div>
+                                <span
+                                    class="text-[9px] font-mono font-semibold px-1.5 py-0.5 rounded border shrink-0"
+                                    :class="getZonaBadgeClass(item.zona)"
+                                >
+                                    {{ getZonaBadgeLabel(item.zona) }}
+                                </span>
+                            </button>
+                        </div>
+
+                        <!-- Group 3: Komoditas Ternak -->
+                        <div v-if="paletteCommodityResults.length > 0" class="space-y-0.5">
+                            <div class="px-2.5 pt-1 pb-0.5 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-[#737B71] dark:text-[#8A948E]">
+                                <span>Komoditas Ternak</span>
+                                <span class="font-mono text-[9px]">{{ paletteCommodityResults.length }}</span>
+                            </div>
+                            <button
+                                v-for="item in paletteCommodityResults"
+                                :key="item.id"
+                                :id="`cmd-opt-${item.id}`"
+                                type="button"
+                                role="option"
+                                :aria-selected="paletteIndexMap.get(item.id) === activeResultIndex"
+                                @mouseenter="activeResultIndex = paletteIndexMap.get(item.id) ?? 0"
+                                @mousedown.prevent="selectPaletteItem(item)"
+                                class="w-full text-left px-2.5 py-2 rounded-lg text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer"
+                                :class="
+                                    paletteIndexMap.get(item.id) === activeResultIndex
+                                        ? 'bg-[#171B17] text-white dark:bg-[#1E2622] dark:text-[#F5F5F5]'
+                                        : 'text-[#171B17] dark:text-[#F5F5F5] hover:bg-[#F4F5F2] dark:hover:bg-[#1B201D]'
+                                "
+                            >
+                                <div class="flex items-center gap-2.5 min-w-0">
+                                    <Layers
+                                        class="w-4 h-4 shrink-0"
+                                        :class="
+                                            paletteIndexMap.get(item.id) === activeResultIndex
+                                                ? 'text-[#00D084]'
+                                                : 'text-[#737B71] dark:text-[#8A948E]'
+                                        "
+                                    />
+                                    <div class="min-w-0">
+                                        <div class="font-medium truncate">{{ item.label }}</div>
+                                        <div
+                                            class="text-[10px] truncate"
+                                            :class="
+                                                paletteIndexMap.get(item.id) === activeResultIndex
+                                                    ? 'text-[#B3B3B3] dark:text-[#9CA8A1]'
+                                                    : 'text-[#737B71] dark:text-[#858585]'
+                                            "
+                                        >
+                                            {{ item.sublabel }}
+                                        </div>
+                                    </div>
+                                </div>
+                                <CornerDownLeft
+                                    v-if="paletteIndexMap.get(item.id) === activeResultIndex"
+                                    class="w-3.5 h-3.5 text-[#00D084] shrink-0"
+                                />
+                            </button>
+                        </div>
+
+                        <!-- Empty State -->
+                        <div
+                            v-if="flattenedPaletteItems.length === 0"
+                            class="px-3 py-6 text-center text-xs text-[#737B71] dark:text-[#8A948E]"
+                        >
+                            Tidak ada hasil untuk "<span class="font-semibold dark:text-[#F5F5F5] text-[#171B17]">{{ topSearch }}</span>". Tekan Enter untuk mencari di tabel data.
+                        </div>
+                    </div>
+
+                    <!-- Footer Keyboard Hints -->
+                    <div class="px-3 py-2 border-t border-[#E0E4DD] dark:border-[#1E2622] bg-[#FBFBFA] dark:bg-[#0E1210] flex items-center justify-between text-[10px] text-[#737B71] dark:text-[#8A948E]">
+                        <div class="flex items-center gap-2">
+                            <span><kbd class="px-1 py-0.5 rounded bg-[#E4E8E1] dark:bg-[#1E2622] font-mono text-[9px]">↑↓</kbd> navigasi</span>
+                            <span><kbd class="px-1 py-0.5 rounded bg-[#E4E8E1] dark:bg-[#1E2622] font-mono text-[9px]">Enter</kbd> pilih</span>
+                        </div>
+                        <span><kbd class="px-1 py-0.5 rounded bg-[#E4E8E1] dark:bg-[#1E2622] font-mono text-[9px]">Esc</kbd> tutup</span>
+                    </div>
                 </div>
             </div>
 
@@ -530,9 +1189,15 @@ onUnmounted(() => {
                                 <input
                                     id="admin-mobile-search"
                                     v-model="topSearch"
-                                    @keyup.enter="submitTopSearch"
+                                    @focus="isMobileSearchFocused = true; activeResultIndex = 0"
+                                    @input="isMobileSearchFocused = true"
+                                    @keydown="handleSearchKeydown"
                                     type="text"
-                                    placeholder="Cari komoditas atau wilayah"
+                                    role="combobox"
+                                    aria-autocomplete="list"
+                                    aria-controls="admin-mobile-command-palette-listbox"
+                                    :aria-expanded="isMobileSearchFocused || topSearch.trim().length > 0"
+                                    placeholder="Cari menu, wilayah, atau komoditas"
                                     class="w-full h-11 dark:bg-[#111111] bg-white border dark:border-[#242B28] border-[#CBD2C8] focus:border-[#00D084] rounded-lg pl-9 pr-3 text-xs dark:text-[#F5F5F5] text-[#171B17] dark:placeholder:text-[#858585] placeholder:text-[#737B71] outline-none transition-colors"
                                 />
                             </div>
@@ -543,6 +1208,107 @@ onUnmounted(() => {
                             >
                                 Cari
                             </button>
+                        </div>
+
+                        <!-- Mobile Inline Command Palette Results -->
+                        <div
+                            v-if="isMobileSearchFocused || topSearch.trim().length > 0"
+                            id="admin-mobile-command-palette-listbox"
+                            role="listbox"
+                            aria-label="Hasil pencarian global mobile"
+                            class="mt-2 max-h-60 overflow-y-auto rounded-lg bg-white dark:bg-[#111111] border border-[#E0E4DD] dark:border-[#1E2622] p-1 space-y-1.5"
+                        >
+                            <div v-if="paletteMenuResults.length > 0" class="space-y-0.5">
+                                <div class="px-2 pt-1 text-[10px] font-semibold uppercase tracking-wider text-[#737B71] dark:text-[#8A948E]">
+                                    Menu &amp; Modul
+                                </div>
+                                <button
+                                    v-for="item in paletteMenuResults"
+                                    :key="`mob-${item.id}`"
+                                    type="button"
+                                    role="option"
+                                    :aria-selected="paletteIndexMap.get(item.id) === activeResultIndex"
+                                    @click="selectPaletteItem(item)"
+                                    class="w-full min-h-10 text-left px-2.5 py-1.5 rounded-md text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer"
+                                    :class="
+                                        paletteIndexMap.get(item.id) === activeResultIndex
+                                            ? 'bg-[#171B17] text-white dark:bg-[#1E2622] dark:text-[#F5F5F5]'
+                                            : 'text-[#171B17] dark:text-[#F5F5F5] hover:bg-[#F4F5F2] dark:hover:bg-[#1B201D]'
+                                    "
+                                >
+                                    <div class="flex items-center gap-2 min-w-0">
+                                        <component :is="item.icon" class="w-3.5 h-3.5 text-[#00D084] shrink-0" />
+                                        <span class="font-medium truncate">{{ item.label }}</span>
+                                    </div>
+                                    <span
+                                        v-if="item.badge"
+                                        class="text-[9px] font-mono font-bold px-1 py-0.5 rounded bg-[#00D084]/15 text-[#00D084] shrink-0"
+                                    >
+                                        {{ item.badge }}
+                                    </span>
+                                </button>
+                            </div>
+
+                            <div v-if="paletteKecamatanResults.length > 0" class="space-y-0.5">
+                                <div class="px-2 pt-1 text-[10px] font-semibold uppercase tracking-wider text-[#737B71] dark:text-[#8A948E]">
+                                    Wilayah Kecamatan
+                                </div>
+                                <button
+                                    v-for="item in paletteKecamatanResults"
+                                    :key="`mob-${item.id}`"
+                                    type="button"
+                                    role="option"
+                                    :aria-selected="paletteIndexMap.get(item.id) === activeResultIndex"
+                                    @click="selectPaletteItem(item)"
+                                    class="w-full min-h-10 text-left px-2.5 py-1.5 rounded-md text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer"
+                                    :class="
+                                        paletteIndexMap.get(item.id) === activeResultIndex
+                                            ? 'bg-[#171B17] text-white dark:bg-[#1E2622] dark:text-[#F5F5F5]'
+                                            : 'text-[#171B17] dark:text-[#F5F5F5] hover:bg-[#F4F5F2] dark:hover:bg-[#1B201D]'
+                                    "
+                                >
+                                    <div class="flex items-center gap-2 min-w-0">
+                                        <MapPin class="w-3.5 h-3.5 text-[#00D084] shrink-0" />
+                                        <span class="font-medium truncate">{{ item.label }}</span>
+                                    </div>
+                                    <span
+                                        class="text-[9px] font-mono px-1.5 py-0.5 rounded border shrink-0"
+                                        :class="getZonaBadgeClass(item.zona)"
+                                    >
+                                        {{ getZonaBadgeLabel(item.zona) }}
+                                    </span>
+                                </button>
+                            </div>
+
+                            <div v-if="paletteCommodityResults.length > 0" class="space-y-0.5">
+                                <div class="px-2 pt-1 text-[10px] font-semibold uppercase tracking-wider text-[#737B71] dark:text-[#8A948E]">
+                                    Komoditas Ternak
+                                </div>
+                                <button
+                                    v-for="item in paletteCommodityResults"
+                                    :key="`mob-${item.id}`"
+                                    type="button"
+                                    role="option"
+                                    :aria-selected="paletteIndexMap.get(item.id) === activeResultIndex"
+                                    @click="selectPaletteItem(item)"
+                                    class="w-full min-h-10 text-left px-2.5 py-1.5 rounded-md text-xs flex items-center gap-2 transition-colors cursor-pointer"
+                                    :class="
+                                        paletteIndexMap.get(item.id) === activeResultIndex
+                                            ? 'bg-[#171B17] text-white dark:bg-[#1E2622] dark:text-[#F5F5F5]'
+                                            : 'text-[#171B17] dark:text-[#F5F5F5] hover:bg-[#F4F5F2] dark:hover:bg-[#1B201D]'
+                                    "
+                                >
+                                    <Layers class="w-3.5 h-3.5 text-[#00D084] shrink-0" />
+                                    <span class="font-medium truncate">{{ item.label }}</span>
+                                </button>
+                            </div>
+
+                            <div
+                                v-if="flattenedPaletteItems.length === 0"
+                                class="px-2.5 py-3 text-center text-xs text-[#737B71] dark:text-[#8A948E]"
+                            >
+                                Tidak ada hasil cocok. Tekan Cari untuk menyaring tabel.
+                            </div>
                         </div>
                     </div>
 
