@@ -297,10 +297,13 @@ Route::get('/csrf-token', function () {
 Route::middleware([CheckIpAccessAndMaintenance::class, EnsureUserRole::class.':superadmin,admin_dinas,admin,staff,stakeholder'])->group(function () {
     Route::get('/internal/dinas', function () {
         return Inertia::render('Internal/DinasPortal');
-    })->name('internal.dinas');
+    })->middleware(EnsurePermission::class.':webgis.view')
+        ->name('internal.dinas');
 
     // Route Dinas Dashboard Handshake Data (DinasAnalyticsService + ZoningEngineService)
-    Route::get('/dinas/dashboard', [DinasDashboardController::class, 'index'])->name('dinas.dashboard');
+    Route::get('/dinas/dashboard', [DinasDashboardController::class, 'index'])
+        ->middleware(EnsurePermission::class.':dashboard.view')
+        ->name('dinas.dashboard');
 
     // Unduh Laporan Resmi Eksekutif (PDF & Excel)
     Route::get('/internal/laporan/ekspor-pdf', fn (Request $r) => app(App\Http\Controllers\Internal\DinasDashboardController::class)->downloadLaporan($r->merge(['format' => 'pdf'])))
@@ -342,6 +345,9 @@ Route::middleware([CheckIpAccessAndMaintenance::class, EnsureUserRole::class.':s
             Route::post('/survey-quarterly', [MasterDataManagementController::class, 'storeSurveyQuarterly'])
                 ->middleware(EnsurePermission::class.':population.create,population.update,disease.create,disease.update')
                 ->name('survey.quarterly.store');
+            Route::post('/survey-quarterly/reset', [MasterDataManagementController::class, 'resetSurveyQuarterly'])
+                ->middleware(EnsurePermission::class.':population.delete,disease.delete')
+                ->name('survey.quarterly.reset');
 
             // UAT Administration API
             Route::prefix('uat')->name('uat.')->group(function () {

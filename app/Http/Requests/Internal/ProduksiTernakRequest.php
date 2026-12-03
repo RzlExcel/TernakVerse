@@ -54,9 +54,9 @@ class ProduksiTernakRequest extends FormRequest
                     $kategoriNama = strtoupper(trim($kategori->nama));
                     $komoditasKode = strtoupper(trim($komoditas->kode));
 
-                    // Aturan 1: Daging hanya valid untuk SAPI_POTONG, SAPI_PERAH, KAMBING, DOMBA, AYAM_POTONG, AYAM_TELUR
+                    // Aturan 1: Daging hanya valid untuk SAPI_POTONG, SAPI_PERAH, KAMBING, KAMBING_PERAH, DOMBA, AYAM_POTONG, AYAM_TELUR
                     if ($kategoriNama === 'DAGING') {
-                        $validDaging = ['SAPI_POTONG', 'SAPI_PERAH', 'KAMBING', 'DOMBA', 'AYAM_POTONG', 'AYAM_TELUR'];
+                        $validDaging = ['SAPI_POTONG', 'SAPI_PERAH', 'KAMBING', 'KAMBING_PERAH', 'DOMBA', 'AYAM_POTONG', 'AYAM_TELUR'];
                         if (! in_array($komoditasKode, $validDaging)) {
                             $validator->errors()->add(
                                 'komoditas_id',
@@ -65,9 +65,9 @@ class ProduksiTernakRequest extends FormRequest
                         }
                     }
 
-                    // Aturan 2: Susu hanya valid untuk SAPI_PERAH, KAMBING, DOMBA
+                    // Aturan 2: Susu hanya valid untuk SAPI_PERAH, KAMBING, KAMBING_PERAH, DOMBA
                     if ($kategoriNama === 'SUSU') {
-                        $validSusu = ['SAPI_PERAH', 'KAMBING', 'DOMBA'];
+                        $validSusu = ['SAPI_PERAH', 'KAMBING', 'KAMBING_PERAH', 'DOMBA'];
                         if (! in_array($komoditasKode, $validSusu)) {
                             $validator->errors()->add(
                                 'komoditas_id',

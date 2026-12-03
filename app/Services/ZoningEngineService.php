@@ -163,4 +163,64 @@ class ZoningEngineService
 
         return $summary;
     }
+
+    /**
+     * Menjalankan kalkulasi ulang zonasi EWS untuk seluruh periode (tahun, triwulan)
+     * yang memiliki data aktif di tabel kasus_penyakit, lalu mengembalikan ringkasan
+     * periode aktif terbaru (atau periode preferensi jika tersedia).
+     */
+    public function recalculateActivePeriods(?int $preferredTahun = null, ?int $preferredTriwulan = null): array
+    {
+        $activePeriods = DB::table('kasus_penyakit')
+            ->select('tahun', 'triwulan')
+            ->distinct()
+            ->orderByDesc('tahun')
+            ->orderByDesc('triwulan')
+            ->get()
+            ->map(fn ($row) => [
+                'tahun' => (int) $row->tahun,
+                'triwulan' => (int) $row->triwulan,
+            ])
+            ->values()
+            ->all();
+
+        if (empty($activePeriods)) {
+            $activePeriods = [[
+                'tahun' => $preferredTahun ?? (int) date('Y'),
+                'triwulan' => $preferredTriwulan ?? (int) ceil(date('n') / 3),
+            ]];
+        }
+
+        $summaries = [];
+        foreach ($activePeriods as $period) {
+            $key = "{$period['tahun']}-{$period['triwulan']}";
+            $summaries[$key] = $this->recalculateZoning($period['tahun'], $period['triwulan']);
+        }
+
+        $selectedSummary = null;
+        if ($preferredTahun !== null && $preferredTriwulan !== null) {
+            $exactKey = "{$preferredTahun}-{$preferredTriwulan}";
+            if (isset($summaries[$exactKey])) {
+                $selectedSummary = $summaries[$exactKey];
+            }
+        }
+
+        if ($selectedSummary === null && $preferredTahun !== null) {
+            foreach ($activePeriods as $period) {
+                if ($period['tahun'] === $preferredTahun) {
+                    $selectedSummary = $summaries["{$period['tahun']}-{$period['triwulan']}"];
+                    break;
+                }
+            }
+        }
+
+        if ($selectedSummary === null) {
+            $latest = $activePeriods[0];
+            $selectedSummary = $summaries["{$latest['tahun']}-{$latest['triwulan']}"];
+        }
+
+        $selectedSummary['recalculated_periods'] = $activePeriods;
+
+        return $selectedSummary;
+    }
 }

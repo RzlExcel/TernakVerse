@@ -1,12 +1,23 @@
 <script setup lang="ts">
-import { watch } from 'vue';
+import { computed, watch } from 'vue';
+import { Lock } from 'lucide-vue-next';
 import type { AdminFormData } from '../../../composables/ternakverse/admin/useAdminPortal';
 import { KECAMATAN_LIST } from '../../../data/banyumasData';
+import { usePermissions } from '../../../composables/ternakverse/usePermissions';
+
+const { can } = usePermissions();
 
 const props = defineProps<{
     isEditing: boolean;
     formData: AdminFormData;
 }>();
+
+const canEditPopulation = computed(() =>
+    props.isEditing ? can('population.update') : can('population.create')
+);
+const canEditDisease = computed(() =>
+    props.isEditing ? can('disease.update') : can('disease.create')
+);
 
 const emit = defineEmits<{
     (e: 'save', createAnother: boolean): void;
@@ -158,13 +169,22 @@ watch(
                     </div>
 
                     <!-- Grid Angka Populasi & Kasus -->
+                    <div
+                        v-if="!canEditPopulation"
+                        class="flex items-center gap-1.5 text-[11px] font-medium text-[#6E776D] dark:text-[#858585] bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-lg px-3 py-2"
+                    >
+                        <Lock class="w-3.5 h-3.5 flex-shrink-0" />
+                        <span>Izin ubah data populasi ternak dinonaktifkan</span>
+                    </div>
+
                     <div class="grid grid-cols-2 gap-3 w-full">
                         <div>
                             <label class="block text-[11px] font-semibold text-[#6E776D] dark:text-[#B3B3B3] mb-1">Populasi Sapi Potong</label>
                             <input
                                 v-model.number="props.formData.sapi_potong"
                                 type="number"
-                                class="w-full h-10 bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-lg px-3 text-sm text-[#171B17] dark:text-[#F5F5F5] outline-none focus:border-[#00D084] font-mono tabular-nums"
+                                :disabled="!canEditPopulation"
+                                class="w-full h-10 bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-lg px-3 text-sm text-[#171B17] dark:text-[#F5F5F5] outline-none focus:border-[#00D084] font-mono tabular-nums disabled:opacity-50 disabled:cursor-not-allowed"
                             />
                         </div>
                         <div>
@@ -172,7 +192,8 @@ watch(
                             <input
                                 v-model.number="props.formData.sapi_perah"
                                 type="number"
-                                class="w-full h-10 bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-lg px-3 text-sm text-[#171B17] dark:text-[#F5F5F5] outline-none focus:border-[#00D084] font-mono tabular-nums"
+                                :disabled="!canEditPopulation"
+                                class="w-full h-10 bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-lg px-3 text-sm text-[#171B17] dark:text-[#F5F5F5] outline-none focus:border-[#00D084] font-mono tabular-nums disabled:opacity-50 disabled:cursor-not-allowed"
                             />
                         </div>
                         <div>
@@ -180,7 +201,8 @@ watch(
                             <input
                                 v-model.number="props.formData.kambing"
                                 type="number"
-                                class="w-full h-10 bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-lg px-3 text-sm text-[#171B17] dark:text-[#F5F5F5] outline-none focus:border-[#00D084] font-mono tabular-nums"
+                                :disabled="!canEditPopulation"
+                                class="w-full h-10 bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-lg px-3 text-sm text-[#171B17] dark:text-[#F5F5F5] outline-none focus:border-[#00D084] font-mono tabular-nums disabled:opacity-50 disabled:cursor-not-allowed"
                             />
                         </div>
                         <div>
@@ -188,7 +210,8 @@ watch(
                             <input
                                 v-model.number="props.formData.kambing_perah"
                                 type="number"
-                                class="w-full h-10 bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-lg px-3 text-sm text-[#171B17] dark:text-[#F5F5F5] outline-none focus:border-[#00D084] font-mono tabular-nums"
+                                :disabled="!canEditPopulation"
+                                class="w-full h-10 bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-lg px-3 text-sm text-[#171B17] dark:text-[#F5F5F5] outline-none focus:border-[#00D084] font-mono tabular-nums disabled:opacity-50 disabled:cursor-not-allowed"
                             />
                         </div>
                         <div>
@@ -196,7 +219,8 @@ watch(
                             <input
                                 v-model.number="props.formData.domba"
                                 type="number"
-                                class="w-full h-10 bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-lg px-3 text-sm text-[#171B17] dark:text-[#F5F5F5] outline-none focus:border-[#00D084] font-mono tabular-nums"
+                                :disabled="!canEditPopulation"
+                                class="w-full h-10 bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-lg px-3 text-sm text-[#171B17] dark:text-[#F5F5F5] outline-none focus:border-[#00D084] font-mono tabular-nums disabled:opacity-50 disabled:cursor-not-allowed"
                             />
                         </div>
                         <div>
@@ -204,7 +228,8 @@ watch(
                             <input
                                 v-model.number="props.formData.ayam_broiler"
                                 type="number"
-                                class="w-full h-10 bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-lg px-3 text-sm text-[#171B17] dark:text-[#F5F5F5] outline-none focus:border-[#00D084] font-mono tabular-nums"
+                                :disabled="!canEditPopulation"
+                                class="w-full h-10 bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-lg px-3 text-sm text-[#171B17] dark:text-[#F5F5F5] outline-none focus:border-[#00D084] font-mono tabular-nums disabled:opacity-50 disabled:cursor-not-allowed"
                             />
                         </div>
                         <div>
@@ -212,7 +237,8 @@ watch(
                             <input
                                 v-model.number="props.formData.ayam_petelur"
                                 type="number"
-                                class="w-full h-10 bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-lg px-3 text-sm text-[#171B17] dark:text-[#F5F5F5] outline-none focus:border-[#00D084] font-mono tabular-nums"
+                                :disabled="!canEditPopulation"
+                                class="w-full h-10 bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-lg px-3 text-sm text-[#171B17] dark:text-[#F5F5F5] outline-none focus:border-[#00D084] font-mono tabular-nums disabled:opacity-50 disabled:cursor-not-allowed"
                             />
                         </div>
                         <div>
@@ -220,7 +246,8 @@ watch(
                             <input
                                 v-model.number="props.formData.luas_hmt_ha"
                                 type="number"
-                                class="w-full h-10 bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-lg px-3 text-sm text-[#171B17] dark:text-[#F5F5F5] outline-none focus:border-[#00D084] font-mono tabular-nums"
+                                :disabled="!canEditPopulation"
+                                class="w-full h-10 bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-lg px-3 text-sm text-[#171B17] dark:text-[#F5F5F5] outline-none focus:border-[#00D084] font-mono tabular-nums disabled:opacity-50 disabled:cursor-not-allowed"
                             />
                         </div>
                         <div>
@@ -228,7 +255,8 @@ watch(
                             <input
                                 v-model.number="props.formData.pmk"
                                 type="number"
-                                class="w-full h-10 bg-[#F4F5F2] dark:bg-[#181818] border border-rose-300 dark:border-rose-500/30 rounded-lg px-3 text-sm text-rose-600 dark:text-rose-400 font-bold outline-none focus:border-rose-500 font-mono tabular-nums"
+                                :disabled="!canEditDisease"
+                                class="w-full h-10 bg-[#F4F5F2] dark:bg-[#181818] border border-rose-300 dark:border-rose-500/30 rounded-lg px-3 text-sm text-rose-600 dark:text-rose-400 font-bold outline-none focus:border-rose-500 font-mono tabular-nums disabled:opacity-50 disabled:cursor-not-allowed"
                             />
                         </div>
                         <div>
@@ -236,16 +264,26 @@ watch(
                             <input
                                 v-model.number="props.formData.lsd"
                                 type="number"
-                                class="w-full h-10 bg-[#F4F5F2] dark:bg-[#181818] border border-amber-300 dark:border-amber-500/30 rounded-lg px-3 text-sm text-amber-600 dark:text-amber-400 font-bold outline-none focus:border-amber-500 font-mono tabular-nums"
+                                :disabled="!canEditDisease"
+                                class="w-full h-10 bg-[#F4F5F2] dark:bg-[#181818] border border-amber-300 dark:border-amber-500/30 rounded-lg px-3 text-sm text-amber-600 dark:text-amber-400 font-bold outline-none focus:border-amber-500 font-mono tabular-nums disabled:opacity-50 disabled:cursor-not-allowed"
                             />
                         </div>
+                    </div>
+
+                    <div
+                        v-if="!canEditDisease"
+                        class="flex items-center gap-1.5 text-[11px] font-medium text-[#6E776D] dark:text-[#858585] bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-lg px-3 py-2"
+                    >
+                        <Lock class="w-3.5 h-3.5 flex-shrink-0" />
+                        <span>Izin kasus penyakit dinonaktifkan</span>
                     </div>
 
                     <div>
                         <label class="block text-[11px] font-semibold text-[#6E776D] dark:text-[#B3B3B3] mb-1">Status Zonasi EWS</label>
                         <select
                             v-model="props.formData.zona"
-                            class="w-full h-10 bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-lg px-3.5 text-sm text-[#171B17] dark:text-[#F5F5F5] outline-none focus:border-[#00D084] cursor-pointer"
+                            :disabled="!canEditDisease"
+                            class="w-full h-10 bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-lg px-3.5 text-sm text-[#171B17] dark:text-[#F5F5F5] outline-none focus:border-[#00D084] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                         >
                             <option value="aman" class="bg-white dark:bg-[#181818] text-[#171B17] dark:text-[#F5F5F5]">Zona Hijau (Aman / Bebas Wabah)</option>
                             <option value="waspada" class="bg-white dark:bg-[#181818] text-[#171B17] dark:text-[#F5F5F5]">Zona Kuning (Waspada)</option>
@@ -272,16 +310,18 @@ watch(
             <div class="flex flex-wrap items-center gap-3 pt-5 border-t border-[#E0E4DD] dark:border-[#1E1E1E] w-full">
                 <button
                     type="button"
-                    @click="emit('save', false)"
-                    class="h-10 px-6 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-colors cursor-pointer"
+                    :disabled="!canEditPopulation && !canEditDisease"
+                    @click="(canEditPopulation || canEditDisease) && emit('save', false)"
+                    class="h-10 px-6 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                     Simpan Perubahan
                 </button>
 
                 <button
                     type="button"
-                    @click="emit('save', true)"
-                    class="h-10 px-4 rounded-lg bg-white dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] hover:border-[#00D084] text-[#171B17] dark:text-[#F5F5F5] text-xs font-semibold transition-colors cursor-pointer"
+                    :disabled="!canEditPopulation && !canEditDisease"
+                    @click="(canEditPopulation || canEditDisease) && emit('save', true)"
+                    class="h-10 px-4 rounded-lg bg-white dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] hover:border-[#00D084] text-[#171B17] dark:text-[#F5F5F5] text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                     Simpan &amp; Tambah Lagi
                 </button>

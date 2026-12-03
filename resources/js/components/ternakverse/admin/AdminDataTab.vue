@@ -9,12 +9,13 @@ import {
     ChevronDown,
     ChevronLeft,
     ChevronRight,
+    Lock,
 } from 'lucide-vue-next';
 import { formatAngka, type KecamatanData } from '../../../data/banyumasData';
 import { getDesaByKecamatan } from '../../../data/banyumasDesaData';
 import { usePermissions } from '../../../composables/ternakverse/usePermissions';
 
-const { can } = usePermissions();
+const { can, canAny } = usePermissions();
 
 const props = defineProps<{
     searchQuery: string;
@@ -170,7 +171,7 @@ function getCommoditySubDetails(kec: KecamatanData): string {
             </div>
 
             <button
-                v-if="can('population.create')"
+                v-if="canAny(['population.create', 'disease.create'])"
                 type="button"
                 @click="emit('startCreateNew')"
                 class="bg-emerald-600 hover:bg-emerald-500 text-white font-semibold px-4 py-2.5 rounded-lg text-xs flex items-center gap-2 shadow-sm transition-colors self-start sm:self-auto cursor-pointer"
@@ -209,7 +210,7 @@ function getCommoditySubDetails(kec: KecamatanData): string {
                     </div>
 
                     <!-- 2. Dropdown Filter Kategori Komoditas Ternak -->
-                    <div class="relative w-full sm:w-48 flex-shrink-0">
+                    <div v-if="can('population.view')" class="relative w-full sm:w-48 flex-shrink-0">
                         <select
                             :value="props.selectedCategoryFilter"
                             @change="emit('update:selectedCategoryFilter', ($event.target as HTMLSelectElement).value)"
@@ -229,7 +230,7 @@ function getCommoditySubDetails(kec: KecamatanData): string {
                     </div>
 
                     <!-- 3. Dropdown Filter Status Zonasi EWS -->
-                    <div class="relative w-full sm:w-44 flex-shrink-0">
+                    <div v-if="can('disease.view')" class="relative w-full sm:w-44 flex-shrink-0">
                         <select
                             :value="props.selectedZonaFilter"
                             @change="emit('update:selectedZonaFilter', ($event.target as HTMLSelectElement).value)"
@@ -269,7 +270,7 @@ function getCommoditySubDetails(kec: KecamatanData): string {
                 </div>
 
                 <!-- SISI KANAN: Fitur Export CSV / Excel -->
-                <div v-if="can('population.export')" class="flex items-center gap-2 flex-shrink-0">
+                <div v-if="canAny(['population.export', 'disease.export'])" class="flex items-center gap-2 flex-shrink-0">
                     <button
                         type="button"
                         @click="emit('openExportModal')"
@@ -360,19 +361,28 @@ function getCommoditySubDetails(kec: KecamatanData): string {
 
                             <!-- Populasi Ekor -->
                             <td class="py-3.5 px-4 font-mono tabular-nums">
-                                <div
-                                    class="font-bold text-xs"
-                                    :class="props.selectedRowIds.includes(kec.id) ? 'text-white' : 'text-[#171B17] dark:text-[#F5F5F5]'"
+                                <template v-if="can('population.view')">
+                                    <div
+                                        class="font-bold text-xs"
+                                        :class="props.selectedRowIds.includes(kec.id) ? 'text-white' : 'text-[#171B17] dark:text-[#F5F5F5]'"
+                                    >
+                                        {{ formatAngka(getCommodityPopulation(kec, props.selectedCategoryFilter)) }} ekor
+                                    </div>
+                                    <div
+                                        class="text-[10px] mt-0.5 tracking-tight"
+                                        :class="props.selectedRowIds.includes(kec.id) ? 'text-white/70' : 'text-[#6E776D] dark:text-[#858585]'"
+                                        :title="getCommoditySubDetails(kec)"
+                                    >
+                                        {{ getCommoditySubDetails(kec) }}
+                                    </div>
+                                </template>
+                                <span
+                                    v-else
+                                    class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded text-[10px] font-semibold font-ui border border-[#E0E4DD] dark:border-[#292929] bg-[#F4F5F2] dark:bg-[#181818] text-[#6E776D] dark:text-[#858585]"
                                 >
-                                    {{ formatAngka(getCommodityPopulation(kec, props.selectedCategoryFilter)) }} ekor
-                                </div>
-                                <div
-                                    class="text-[10px] mt-0.5 tracking-tight"
-                                    :class="props.selectedRowIds.includes(kec.id) ? 'text-white/70' : 'text-[#6E776D] dark:text-[#858585]'"
-                                    :title="getCommoditySubDetails(kec)"
-                                >
-                                    {{ getCommoditySubDetails(kec) }}
-                                </div>
+                                    <Lock class="w-3 h-3" />
+                                    <span>Populasi Terkunci</span>
+                                </span>
                             </td>
 
                             <!-- Year -->
@@ -385,23 +395,32 @@ function getCommoditySubDetails(kec: KecamatanData): string {
 
                             <!-- Status Zona EWS -->
                             <td class="py-3.5 px-4">
-                                <span
-                                    v-if="kec.zona === 'aman'"
-                                    class="inline-flex items-center px-2.5 py-0.5 rounded text-[10px] font-bold tracking-wider uppercase border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
-                                >
-                                    AKTIF / AMAN
-                                </span>
-                                <span
-                                    v-else-if="kec.zona === 'waspada'"
-                                    class="inline-flex items-center px-2.5 py-0.5 rounded text-[10px] font-bold tracking-wider uppercase border border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400"
-                                >
-                                    WASPADA
-                                </span>
+                                <template v-if="can('disease.view')">
+                                    <span
+                                        v-if="kec.zona === 'aman'"
+                                        class="inline-flex items-center px-2.5 py-0.5 rounded text-[10px] font-bold tracking-wider uppercase border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+                                    >
+                                        AKTIF / AMAN
+                                    </span>
+                                    <span
+                                        v-else-if="kec.zona === 'waspada'"
+                                        class="inline-flex items-center px-2.5 py-0.5 rounded text-[10px] font-bold tracking-wider uppercase border border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400"
+                                    >
+                                        WASPADA
+                                    </span>
+                                    <span
+                                        v-else
+                                        class="inline-flex items-center px-2.5 py-0.5 rounded text-[10px] font-bold tracking-wider uppercase border border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-400"
+                                    >
+                                        BAHAYA
+                                    </span>
+                                </template>
                                 <span
                                     v-else
-                                    class="inline-flex items-center px-2.5 py-0.5 rounded text-[10px] font-bold tracking-wider uppercase border border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-400"
+                                    class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded text-[10px] font-semibold border border-[#E0E4DD] dark:border-[#292929] bg-[#F4F5F2] dark:bg-[#181818] text-[#6E776D] dark:text-[#858585]"
                                 >
-                                    BAHAYA
+                                    <Lock class="w-3 h-3" />
+                                    <span>Wabah Terkunci</span>
                                 </span>
                             </td>
 
@@ -417,7 +436,7 @@ function getCommoditySubDetails(kec: KecamatanData): string {
                             <td class="py-3.5 px-4 text-right">
                                 <div class="flex items-center justify-end gap-3 font-semibold text-xs">
                                     <button
-                                        v-if="can('population.update')"
+                                        v-if="canAny(['population.update', 'disease.update'])"
                                         type="button"
                                         @click="emit('editKecamatan', kec)"
                                         class="transition-colors cursor-pointer"
@@ -426,7 +445,7 @@ function getCommoditySubDetails(kec: KecamatanData): string {
                                         Edit
                                     </button>
                                     <button
-                                        v-if="can('population.delete')"
+                                        v-if="canAny(['population.delete', 'disease.delete'])"
                                         type="button"
                                         @click="emit('deleteKecamatan', kec)"
                                         class="transition-colors cursor-pointer"
@@ -436,7 +455,7 @@ function getCommoditySubDetails(kec: KecamatanData): string {
                                         Hapus
                                     </button>
                                     <span
-                                        v-if="!can('population.update') && !can('population.delete')"
+                                        v-if="!canAny(['population.update', 'disease.update']) && !canAny(['population.delete', 'disease.delete'])"
                                         class="text-[11px] font-medium"
                                         :class="props.selectedRowIds.includes(kec.id) ? 'text-white/60' : 'text-[#6E776D] dark:text-[#858585]'"
                                     >

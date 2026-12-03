@@ -43,9 +43,11 @@ const props = withDefaults(
         currentRole: 'publik' | 'dinas' | 'admin';
         selectedKecamatanId?: string;
         layerStates?: Record<string, boolean>;
+        canManageLayers?: boolean;
     }>(),
     {
         currentRole: 'publik',
+        canManageLayers: true,
     }
 );
 
@@ -155,8 +157,18 @@ watch(
     { deep: true }
 );
 
-function isLayerDisabled(layerId: string): boolean {
+const LAYER_LOCKED_TOOLTIP = 'Terkunci oleh hak akses Layer Geospasial';
+
+function isLayerLockedByPermission(): boolean {
+    return props.canManageLayers === false;
+}
+
+function isHeatmapUnavailable(layerId: string): boolean {
     return layerId === 'heatmapPopulasi' && props.activeKategori !== 'Populasi';
+}
+
+function isLayerDisabled(layerId: string): boolean {
+    return isLayerLockedByPermission() || isHeatmapUnavailable(layerId);
 }
 
 function toggleLayer(key: string) {
@@ -178,6 +190,7 @@ function toggleLayer(key: string) {
 }
 
 function toggleSubFacility(key: string) {
+    if (isLayerLockedByPermission()) return;
     const current = internalLayers.value[key] !== false;
     const nextVal = !current;
     const updated: Record<string, boolean> = {
@@ -424,13 +437,14 @@ function selectMetric(metric: MetricDefinition) {
                 </h3>
             </div>
             <p class="text-xs dark:text-[#B8C0BC] text-[#5F675D] -mt-1">
-                Aktifkan layer sesuai kebutuhan.
+                {{ isLayerLockedByPermission() ? LAYER_LOCKED_TOOLTIP : 'Aktifkan layer sesuai kebutuhan.' }}
             </p>
 
             <div class="space-y-1 mt-1">
                 <template v-for="layer in LAYER_DEFINITIONS" :key="layer.id">
                     <div
                         @click="!isLayerDisabled(layer.id) && toggleLayer(layer.id)"
+                        :title="isLayerLockedByPermission() ? LAYER_LOCKED_TOOLTIP : undefined"
                         class="flex items-center justify-between p-2 rounded-lg transition-colors select-none border border-transparent"
                         :class="isLayerDisabled(layer.id)
                             ? 'opacity-50 cursor-not-allowed'
@@ -439,7 +453,7 @@ function selectMetric(metric: MetricDefinition) {
                         <div class="flex flex-col text-left">
                             <span class="text-xs font-semibold dark:text-[#F5F5F5] text-[#171B17]">{{ layer.label }}</span>
                             <span class="text-xs dark:text-[#8A948E] text-[#5F675D]">
-                                {{ isLayerDisabled(layer.id) ? 'Khusus kategori Populasi' : layer.sublabel }}
+                                {{ isHeatmapUnavailable(layer.id) ? 'Khusus kategori Populasi' : layer.sublabel }}
                             </span>
                         </div>
                         <!-- Accessible Switch Button -->
@@ -448,17 +462,18 @@ function selectMetric(metric: MetricDefinition) {
                             role="switch"
                             :disabled="isLayerDisabled(layer.id)"
                             :aria-disabled="isLayerDisabled(layer.id) ? 'true' : 'false'"
-                            :aria-checked="!isLayerDisabled(layer.id) && !!internalLayers[layer.id]"
+                            :aria-checked="!isHeatmapUnavailable(layer.id) && !!internalLayers[layer.id]"
+                            :title="isLayerLockedByPermission() ? LAYER_LOCKED_TOOLTIP : undefined"
                             @click.stop="toggleLayer(layer.id)"
                             class="w-9 h-5 rounded-full transition-colors relative focus:outline-none dark:focus:ring-2 dark:focus:ring-[#00D084]/50 focus:ring-2 focus:ring-[#171B17]/30 shrink-0"
                             :class="[
-                                !isLayerDisabled(layer.id) && internalLayers[layer.id] ? 'dark:bg-[#00D084] bg-[#171B17]' : 'dark:bg-[#1E1E1E] bg-[#CCD2C8]',
+                                !isHeatmapUnavailable(layer.id) && internalLayers[layer.id] ? 'dark:bg-[#00D084] bg-[#171B17]' : 'dark:bg-[#1E1E1E] bg-[#CCD2C8]',
                                 isLayerDisabled(layer.id) ? 'cursor-not-allowed' : 'cursor-pointer',
                             ]"
                         >
                             <span
                                 class="w-4 h-4 rounded-full bg-white shadow-sm transform transition-transform absolute top-0.5"
-                                :class="!isLayerDisabled(layer.id) && internalLayers[layer.id] ? 'translate-x-4 left-0.5' : 'translate-x-0.5 left-0'"
+                                :class="!isHeatmapUnavailable(layer.id) && internalLayers[layer.id] ? 'translate-x-4 left-0.5' : 'translate-x-0.5 left-0'"
                             />
                         </button>
                     </div>
@@ -476,17 +491,23 @@ function selectMetric(metric: MetricDefinition) {
                             <label
                                 v-for="sub in FACILITY_SUB_FILTERS"
                                 :key="sub.id"
-                                class="flex items-center justify-between p-1.5 rounded-lg text-xs cursor-pointer select-none transition-colors border"
-                                :class="internalLayers[sub.id] !== false
-                                    ? `${sub.activeBg} ${sub.activeBorder} ${sub.activeText} font-semibold`
-                                    : 'border-transparent text-[#6E776D] dark:text-[#858585] hover:bg-black/5 dark:hover:bg-white/5'"
+                                :title="isLayerLockedByPermission() ? LAYER_LOCKED_TOOLTIP : undefined"
+                                class="flex items-center justify-between p-1.5 rounded-lg text-xs select-none transition-colors border"
+                                :class="[
+                                    isLayerLockedByPermission() ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer',
+                                    internalLayers[sub.id] !== false
+                                        ? `${sub.activeBg} ${sub.activeBorder} ${sub.activeText} font-semibold`
+                                        : 'border-transparent text-[#6E776D] dark:text-[#858585] hover:bg-black/5 dark:hover:bg-white/5',
+                                ]"
                             >
                                 <div class="flex items-center gap-2 truncate">
                                     <input
                                         type="checkbox"
+                                        :disabled="isLayerLockedByPermission()"
                                         :checked="internalLayers[sub.id] !== false"
                                         @change="toggleSubFacility(sub.id)"
-                                        class="w-3.5 h-3.5 rounded border-[#CCD2C8] dark:border-[#333333] text-emerald-600 focus:ring-[#00D084]/50 dark:bg-[#181818] cursor-pointer"
+                                        class="w-3.5 h-3.5 rounded border-[#CCD2C8] dark:border-[#333333] text-emerald-600 focus:ring-[#00D084]/50 dark:bg-[#181818]"
+                                        :class="isLayerLockedByPermission() ? 'cursor-not-allowed' : 'cursor-pointer'"
                                     />
                                     <span class="truncate">{{ sub.label }}</span>
                                 </div>

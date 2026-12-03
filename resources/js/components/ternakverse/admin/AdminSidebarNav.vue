@@ -16,12 +16,13 @@ import {
     ClipboardCheck,
     Users,
     PhoneCall,
+    TrendingUp,
 } from 'lucide-vue-next';
 import VetaLogo from '../VetaLogo.vue';
 import type { AdminTab } from '../../../composables/ternakverse/admin/useAdminPortal';
 import { usePermissions } from '../../../composables/ternakverse/usePermissions';
 
-export type ExtendedAdminTab = AdminTab | 'uat' | 'users' | 'puskeswan_cs';
+export type ExtendedAdminTab = AdminTab | 'uat' | 'users' | 'puskeswan_cs' | 'produksi';
 
 const props = defineProps<{
     currentTab: ExtendedAdminTab;
@@ -52,6 +53,7 @@ const { can, canAny } = usePermissions();
 const mainNavItems: NavItem[] = [
     { id: 'dashboard', label: 'Dashboard', group: 'utama', icon: LayoutDashboard },
     { id: 'data', label: 'Data Peternakan', group: 'utama', icon: FolderKanban },
+    { id: 'produksi', label: 'Produksi Komoditas', group: 'utama', icon: TrendingUp },
     { id: 'create', label: 'Input Data Baru', group: 'utama', icon: PlusSquare },
 ];
 
@@ -83,11 +85,17 @@ function canViewNavItem(tab: ExtendedAdminTab): boolean {
     if (SUPERADMIN_TABS.has(tab)) {
         return false;
     }
+    if (tab === 'dashboard') {
+        return can('dashboard.view');
+    }
     if (tab === 'data') {
-        return canAny(['population.view', 'production.view', 'disease.view']);
+        return canAny(['population.view', 'disease.view']);
+    }
+    if (tab === 'produksi') {
+        return can('production.view');
     }
     if (tab === 'create') {
-        return can('population.create');
+        return canAny(['population.create', 'disease.create']);
     }
     if (tab === 'ews') {
         return can('ews.view');
@@ -269,6 +277,7 @@ function handleNavClick(tab: ExtendedAdminTab): void {
                 </div>
 
                 <button
+                    v-if="can('webgis.view')"
                     type="button"
                     @click="emit('goToDinasMap')"
                     title="WebGIS Dinas"
@@ -424,6 +433,7 @@ function handleNavClick(tab: ExtendedAdminTab): void {
 
                 <div class="space-y-1">
                     <button
+                        v-if="can('webgis.view')"
                         type="button"
                         @click="emit('goToDinasMap')"
                         class="w-full h-9 px-3 rounded-lg dark:text-[#B3B3B3] text-[#444C43] hover:text-[#00D084] dark:hover:text-[#00D084] dark:hover:bg-[#1E1E1E] hover:bg-[#EDEFEB] font-medium text-xs flex items-center gap-2 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"

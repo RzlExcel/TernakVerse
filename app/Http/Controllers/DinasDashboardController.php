@@ -62,7 +62,7 @@ class DinasDashboardController extends Controller
 
             $isAllCommodities = in_array(strtoupper((string) $komoditasKode), ['SEMUA', 'ALL', ''], true);
 
-            $cacheKey = "dinas_dashboard_payload_{$tahun}_".($triwulan ?? 'all')."_{$komoditasKode}";
+            $cacheKey = "dinas_dashboard_payload_v2_{$tahun}_".($triwulan ?? 'all')."_{$komoditasKode}";
             $dashboardData = Cache::remember($cacheKey, 300, function () use ($tahun, $triwulan, $komoditasKode, $isAllCommodities, $hasKecamatanRecords) {
                 // Hitung live carrying capacity Kabupaten Banyumas & 27 kecamatan
                 $carryingCapacity = $this->carryingCapacityService->calculateKabupaten($tahun, $triwulan);
@@ -288,16 +288,14 @@ class DinasDashboardController extends Controller
                     ->get()
                     ->keyBy('kecamatan_id');
 
-                // Ambil data spasial poligon 27 kecamatan
+                // Ambil ringkasan 27 kecamatan tanpa poligon GeoJSON berat (menghindari OOM 128MB)
                 $kecamatans = collect();
                 try {
-                    $geomViewSelect = $this->getSpatialSelect('v_kugi_administrasi_ar_peternakan', 'geom', 'geojson', 'p');
                     $kecamatans = DB::table('v_kugi_administrasi_ar_peternakan as p')
                         ->select(
                             'p.objectid', 'p.wadmkc', 'p.kdcpum',
                             'p.pop_sapipotong', 'p.pop_sapiperah', 'p.pop_kambing', 'p.pop_domba',
-                            'p.pop_ayampotong', 'p.pop_ayamtelur', 'p.pop_total',
-                            DB::raw($geomViewSelect)
+                            'p.pop_ayampotong', 'p.pop_ayamtelur', 'p.pop_total'
                         )
                         ->orderBy('p.objectid')
                         ->get();
@@ -307,14 +305,11 @@ class DinasDashboardController extends Controller
 
                 if ($kecamatans->isEmpty() && $hasKecamatanRecords) {
                     try {
-                        $geomSelect = $this->getSpatialSelect('kecamatan', 'geom', 'geojson');
-
                         $kecamatans = DB::table('kecamatan')
                             ->select(
                                 'id as objectid',
                                 'nama_kecamatan as wadmkc',
-                                'kode_kecamatan as kdcpum',
-                                DB::raw($geomSelect)
+                                'kode_kecamatan as kdcpum'
                             )
                             ->orderBy('id')
                             ->get();
@@ -358,7 +353,7 @@ class DinasDashboardController extends Controller
                         'carrying_capacity' => $ccKec,
                         'indeks_daya_dukung' => $ccKec['indeks'] ?? null,
                         'status_daya_dukung' => $ccKec['status'] ?? null,
-                        'geometry' => is_string($row->geojson ?? null) ? json_decode($row->geojson, true) : ($row->geojson ?? null),
+                        'geometry' => null,
                     ];
                 })->toArray();
 

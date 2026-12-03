@@ -614,8 +614,8 @@
         </div>
       </section>
 
-      <!-- ROW 4: COLLAPSIBLE DEVELOPER CONTRACT INSPECTOR (CLOSED BY DEFAULT) -->
-      <section class="bg-white dark:bg-[#111111] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-xl overflow-hidden shadow-sm">
+      <!-- ROW 4: COLLAPSIBLE DEVELOPER CONTRACT INSPECTOR (DEV ONLY, CLOSED BY DEFAULT) -->
+      <section v-if="isDev" class="bg-white dark:bg-[#111111] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-xl overflow-hidden shadow-sm">
         <div class="px-5 py-3.5 flex items-center justify-between gap-4">
           <div class="flex items-center gap-2.5">
             <Terminal class="w-4 h-4 text-emerald-600 dark:text-[#00D084] shrink-0" />
@@ -630,7 +630,7 @@
           </button>
         </div>
         <div v-if="showRaw" class="border-t border-[#E0E4DD] dark:border-[#1E1E1E] p-4 bg-[#0C0C0C]">
-          <pre class="text-[11px] font-mono text-emerald-300 overflow-x-auto max-h-96 leading-relaxed">{{ JSON.stringify($props, null, 2) }}</pre>
+          <pre class="text-[11px] font-mono text-emerald-300 overflow-x-auto max-h-96 leading-relaxed">{{ JSON.stringify(sanitizedDebugProps, null, 2) }}</pre>
         </div>
       </section>
     </main>
@@ -771,8 +771,13 @@ const currentUserEmail = computed(() => {
   return props.auth?.user?.email || '-'
 })
 
-// Developer JSON Contract Inspector — closed by default for Executive UI
+// Developer JSON Contract Inspector — dev-only, closed by default, CSRF token redacted
+const isDev = import.meta.env.DEV
 const showRaw = ref(false)
+const sanitizedDebugProps = computed(() => {
+  const { csrf_token: _redacted, ...rest } = props as Record<string, unknown>
+  return rest
+})
 const showAllRanking = ref(false)
 const searchKecamatan = ref('')
 const selectedZoneFilter = ref<'SEMUA' | 'HIJAU' | 'KUNING' | 'MERAH'>('SEMUA')
@@ -890,7 +895,7 @@ function getEwsDotClass(status: 'HIJAU' | 'KUNING' | 'MERAH'): string {
 function sanitizeCsvCell(val: unknown): string {
   const str = String(val ?? '')
   const escaped = str.replace(/"/g, '""')
-  if (/^[=+\-@\t\r]/.test(escaped)) {
+  if (/^[=+\-@\t\r\n]/.test(escaped.trimStart())) {
     return `"'${escaped}"`
   }
   return `"${escaped}"`

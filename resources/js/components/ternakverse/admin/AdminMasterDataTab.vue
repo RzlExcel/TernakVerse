@@ -27,6 +27,7 @@ import {
     Package,
     Milk,
     Info,
+    RotateCcw,
 } from 'lucide-vue-next';
 
 // -----------------------------------------------------------------------------
@@ -312,6 +313,8 @@ const hmtForm = ref<{
     kode_kecamatan: '',
     luas_hmt_ha: 0,
 });
+const isResetHmtModalOpen = ref<boolean>(false);
+const hmtToReset = ref<KecamatanHmtItem | null>(null);
 
 const isSaving = ref<boolean>(false);
 
@@ -921,6 +924,47 @@ async function saveKecamatanHmt(): Promise<void> {
         await fetchMasterData();
     } catch (err: unknown) {
         const message = err instanceof Error ? err.message : 'Gagal memperbarui luas lahan HMT.';
+        notify(message);
+    } finally {
+        isSaving.value = false;
+    }
+}
+
+function confirmResetHmt(item: KecamatanHmtItem): void {
+    if (Number(item.luas_hmt_ha) <= 0) {
+        return;
+    }
+    hmtToReset.value = item;
+    isResetHmtModalOpen.value = true;
+}
+
+async function executeResetKecamatanHmt(): Promise<void> {
+    if (!hmtToReset.value) {
+        return;
+    }
+
+    isSaving.value = true;
+    try {
+        const response = await csrfFetch(`/admin/api/kecamatan/${hmtToReset.value.id}/hmt`, {
+            method: 'PUT',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ luas_hmt_ha: 0 }),
+        });
+
+        const resData = await response.json();
+        if (!response.ok) {
+            throw new Error(resData?.message || 'Gagal mereset luas lahan HMT.');
+        }
+
+        const namaKecamatan = hmtToReset.value.nama_kecamatan;
+        isResetHmtModalOpen.value = false;
+        hmtToReset.value = null;
+        notify(resData.message || `Luas lahan HMT Kecamatan ${namaKecamatan} berhasil direset menjadi 0 ha.`);
+        await fetchMasterData();
+    } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : 'Gagal mereset luas lahan HMT.';
         notify(message);
     } finally {
         isSaving.value = false;
@@ -1769,6 +1813,19 @@ onMounted(() => {
                 </div>
             </div>
 
+            <!-- Info Agregat 27 Kecamatan Kanonik Banyumas -->
+            <div class="flex items-start gap-2.5 p-3 rounded-xl bg-emerald-500/5 dark:bg-[#00D084]/5 border border-emerald-500/20 dark:border-[#00D084]/20 text-xs text-[#171B17] dark:text-[#D5DBD5]">
+                <Info class="w-4 h-4 text-emerald-600 dark:text-[#00D084] shrink-0 mt-0.5" />
+                <div class="leading-relaxed">
+                    <span class="inline-flex items-center px-2 py-0.5 mr-1.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-[#00D084] border border-emerald-500/25">
+                        Agregat Wilayah · 27 Kecamatan
+                    </span>
+                    Lahan Pakan HMT terikat tetap pada 27 kecamatan kanonik Kabupaten Banyumas. Gunakan
+                    <span class="font-semibold">Ubah Luas HMT</span> untuk memperbarui alokasi lahan atau
+                    <span class="font-semibold">Reset (0 ha)</span> untuk mengosongkan nilai luas HMT kecamatan terkait.
+                </div>
+            </div>
+
             <!-- Tabel HMT 27 Kecamatan -->
             <div class="rounded-xl border border-[#E0E4DD] dark:border-[#1E1E1E] bg-white dark:bg-[#111111] overflow-hidden shadow-xs">
                 <div class="overflow-x-auto">
@@ -1814,14 +1871,27 @@ onMounted(() => {
                                     </span>
                                 </td>
                                 <td class="py-3 px-4 text-right">
-                                    <button
-                                        type="button"
-                                        @click="openEditHmtModal(item)"
-                                        class="h-7 px-3 rounded-lg border border-[#E0E4DD] dark:border-[#1E1E1E] bg-[#F4F5F2] dark:bg-[#181818] hover:bg-[#EDEFEB] dark:hover:bg-[#202820] text-[#171B17] dark:text-[#F5F5F5] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-                                    >
-                                        <Edit2 class="w-3 h-3 text-[#00D084]" />
-                                        <span>Ubah Luas HMT</span>
-                                    </button>
+                                    <div class="inline-flex items-center justify-end gap-1.5">
+                                        <button
+                                            type="button"
+                                            @click="openEditHmtModal(item)"
+                                            class="h-7 px-3 rounded-lg border border-[#E0E4DD] dark:border-[#1E1E1E] bg-[#F4F5F2] dark:bg-[#181818] hover:bg-[#EDEFEB] dark:hover:bg-[#202820] text-[#171B17] dark:text-[#F5F5F5] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                                        >
+                                            <Edit2 class="w-3 h-3 text-[#00D084]" />
+                                            <span>Ubah Luas HMT</span>
+                                        </button>
+                                        <button
+                                            type="button"
+                                            @click="confirmResetHmt(item)"
+                                            :disabled="Number(item.luas_hmt_ha) <= 0 || isSaving"
+                                            class="h-7 px-2.5 rounded-lg border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 hover:bg-rose-100 dark:hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 text-xs font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                                            :title="Number(item.luas_hmt_ha) <= 0 ? 'Luas HMT sudah 0 ha' : `Reset luas HMT Kecamatan ${item.nama_kecamatan} ke 0 ha`"
+                                            :aria-label="`Reset luas HMT Kecamatan ${item.nama_kecamatan} ke 0 ha`"
+                                        >
+                                            <RotateCcw class="w-3 h-3" />
+                                            <span>Reset (0 ha)</span>
+                                        </button>
+                                    </div>
                                 </td>
                             </tr>
                             <tr v-if="filteredKecamatanHmt.length === 0">
@@ -2573,6 +2643,58 @@ onMounted(() => {
                         class="h-9 px-4 rounded-lg bg-[#00D084] hover:bg-[#00F0A0] text-[#062117] text-xs font-bold cursor-pointer transition-colors disabled:opacity-50"
                     >
                         {{ isSaving ? 'Menyimpan...' : 'Simpan Luas HMT' }}
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- =================================================================== -->
+        <!-- MODAL KONFIRMASI RESET LUAS HMT KE 0 HA                             -->
+        <!-- =================================================================== -->
+        <div
+            v-if="isResetHmtModalOpen"
+            class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs"
+            role="dialog"
+            aria-modal="true"
+        >
+            <div class="relative w-full max-w-sm rounded-2xl bg-white dark:bg-[#141414] border border-rose-200 dark:border-rose-500/20 shadow-2xl p-6 space-y-4">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-full bg-rose-500/10 text-rose-500 flex items-center justify-center shrink-0">
+                        <AlertTriangle class="w-5 h-5" />
+                    </div>
+                    <div>
+                        <h3 class="font-display font-bold text-base text-[#171B17] dark:text-[#F5F5F5]">
+                            Reset Luas HMT ke 0 ha?
+                        </h3>
+                        <p class="text-xs text-[#737B71] dark:text-[#858585]">
+                            Kecamatan {{ hmtToReset?.nama_kecamatan }} ({{ hmtToReset?.kode_kecamatan }})
+                        </p>
+                    </div>
+                </div>
+
+                <p class="text-xs text-[#737B71] dark:text-[#858585] leading-relaxed">
+                    Luas lahan HMT saat ini
+                    <span class="font-mono font-bold text-[#171B17] dark:text-[#F5F5F5]">
+                        {{ Number(hmtToReset?.luas_hmt_ha ?? 0).toLocaleString('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 2 }) }} ha
+                    </span>
+                    akan direset menjadi <span class="font-mono font-bold text-rose-600 dark:text-rose-400">0 ha</span> (kapasitas pakan 0 ST). Baris kecamatan tetap dipertahankan sebagai agregat wilayah.
+                </p>
+
+                <div class="flex items-center justify-end gap-2.5 pt-2">
+                    <button
+                        type="button"
+                        @click="isResetHmtModalOpen = false; hmtToReset = null"
+                        class="h-9 px-4 rounded-lg border border-[#E0E4DD] dark:border-[#1E1E1E] bg-[#F4F5F2] dark:bg-[#181818] text-[#171B17] dark:text-[#F5F5F5] text-xs font-semibold hover:bg-[#EDEFEB] dark:hover:bg-[#1E1E1E] cursor-pointer"
+                    >
+                        Batal
+                    </button>
+                    <button
+                        type="button"
+                        @click="executeResetKecamatanHmt"
+                        :disabled="isSaving"
+                        class="h-9 px-4 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer transition-colors disabled:opacity-50"
+                    >
+                        {{ isSaving ? 'Memproses...' : 'Ya, Reset ke 0 ha' }}
                     </button>
                 </div>
             </div>

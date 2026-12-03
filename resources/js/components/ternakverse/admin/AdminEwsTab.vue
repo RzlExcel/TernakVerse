@@ -1,7 +1,10 @@
 <script setup lang="ts">
-import { ShieldAlert, RotateCcw, Bell } from 'lucide-vue-next';
+import { ShieldAlert, RotateCcw, Bell, Lock, Save } from 'lucide-vue-next';
 import type { KecamatanData } from '../../../data/banyumasData';
 import type { EwsParameters } from '../../../composables/ternakverse/admin/useAdminPortal';
+import { usePermissions } from '../../../composables/ternakverse/usePermissions';
+
+const { can, canAny } = usePermissions();
 
 const props = defineProps<{
     ewsParams: EwsParameters;
@@ -9,6 +12,7 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
+    (e: 'saveThresholds'): void;
     (e: 'recalculate'): void;
     (e: 'broadcastAlert'): void;
 }>();
@@ -26,6 +30,7 @@ const emit = defineEmits<{
                 </p>
             </div>
             <button
+                v-if="canAny(['ews.manage_threshold', 'ews.recalculate'])"
                 type="button"
                 @click="emit('broadcastAlert')"
                 class="h-9 px-4 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs font-semibold flex items-center gap-2 self-start sm:self-auto transition-colors cursor-pointer"
@@ -42,14 +47,49 @@ const emit = defineEmits<{
                     <ShieldAlert class="w-5 h-5 text-[#00D084]" />
                     <span>Konfigurasi Ambang Batas Zonasi Risiko</span>
                 </h3>
-                <button
-                    type="button"
-                    @click="emit('recalculate')"
-                    class="h-9 px-4 rounded-lg bg-[#171B17] dark:bg-[#00D084] hover:bg-[#2A2E2A] dark:hover:bg-[#00B98B] text-white dark:text-[#090909] text-xs font-bold flex items-center gap-1.5 transition-colors self-start sm:self-auto cursor-pointer shadow-xs"
-                >
-                    <RotateCcw class="w-3.5 h-3.5" />
-                    <span>Terapkan &amp; Rekalkulasi Batch</span>
-                </button>
+                <div class="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+                    <button
+                        type="button"
+                        :disabled="!can('ews.manage_threshold')"
+                        @click="can('ews.manage_threshold') && emit('saveThresholds')"
+                        class="h-9 px-4 rounded-lg border text-xs font-bold flex items-center gap-1.5 transition-colors shadow-xs"
+                        :class="
+                            can('ews.manage_threshold')
+                                ? 'bg-white dark:bg-[#181818] border-[#E0E4DD] dark:border-[#292929] hover:border-[#00D084] text-[#171B17] dark:text-[#F5F5F5] cursor-pointer'
+                                : 'bg-[#F4F5F2] dark:bg-[#181818] border-[#E0E4DD] dark:border-[#1E1E1E] text-[#6E776D] dark:text-[#858585] opacity-60 cursor-not-allowed'
+                        "
+                        :title="
+                            can('ews.manage_threshold')
+                                ? 'Simpan konfigurasi ambang batas EWS'
+                                : 'Izin Kelola Ambang Batas EWS dinonaktifkan'
+                        "
+                    >
+                        <Save v-if="can('ews.manage_threshold')" class="w-3.5 h-3.5 text-[#00D084]" />
+                        <Lock v-else class="w-3.5 h-3.5" />
+                        <span>Simpan Ambang Batas</span>
+                    </button>
+
+                    <button
+                        type="button"
+                        :disabled="!can('ews.recalculate')"
+                        @click="can('ews.recalculate') && emit('recalculate')"
+                        class="h-9 px-4 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors shadow-xs"
+                        :class="
+                            can('ews.recalculate')
+                                ? 'bg-[#171B17] dark:bg-[#00D084] hover:bg-[#2A2E2A] dark:hover:bg-[#00B98B] text-white dark:text-[#090909] cursor-pointer'
+                                : 'bg-[#E0E4DD] dark:bg-[#222222] text-[#6E776D] dark:text-[#858585] opacity-60 cursor-not-allowed'
+                        "
+                        :title="
+                            can('ews.recalculate')
+                                ? 'Jalankan rekalkulasi batch zonasi EWS'
+                                : 'Izin Rekalkulasi Zonasi EWS dinonaktifkan'
+                        "
+                    >
+                        <RotateCcw v-if="can('ews.recalculate')" class="w-3.5 h-3.5" />
+                        <Lock v-else class="w-3.5 h-3.5" />
+                        <span>Rekalkulasi Batch</span>
+                    </button>
+                </div>
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs w-full">
@@ -58,7 +98,8 @@ const emit = defineEmits<{
                     <input
                         v-model.number="props.ewsParams.jendelaHari"
                         type="number"
-                        class="w-full bg-transparent text-[#171B17] dark:text-[#F5F5F5] font-mono tabular-nums font-bold text-2xl outline-none"
+                        :disabled="!can('ews.manage_threshold')"
+                        class="w-full bg-transparent text-[#171B17] dark:text-[#F5F5F5] font-mono tabular-nums font-bold text-2xl outline-none disabled:opacity-60 disabled:cursor-not-allowed"
                     />
                     <span class="text-[10px] text-[#6E776D] dark:text-[#B3B3B3] font-mono tabular-nums">Default: 14 hari terakhir</span>
                 </div>
@@ -68,9 +109,10 @@ const emit = defineEmits<{
                     <input
                         v-model.number="props.ewsParams.ambangKuningMaks"
                         type="number"
-                        class="w-full bg-transparent text-amber-700 dark:text-amber-400 font-mono tabular-nums font-bold text-2xl outline-none"
+                        :disabled="!can('ews.manage_threshold')"
+                        class="w-full bg-transparent text-amber-700 dark:text-amber-400 font-mono tabular-nums font-bold text-2xl outline-none disabled:opacity-60 disabled:cursor-not-allowed"
                     />
-                    <span class="text-[10px] text-[#6E776D] dark:text-[#B3B3B3] font-mono tabular-nums">1 s.d. 5 kasus aktif</span>
+                    <span class="text-[10px] text-[#6E776D] dark:text-[#B3B3B3] font-mono tabular-nums">1 s.d. {{ props.ewsParams.ambangKuningMaks }} kasus aktif</span>
                 </div>
 
                 <div class="p-4 bg-rose-500/5 dark:bg-rose-500/10 border border-rose-500/30 rounded-xl">
@@ -78,9 +120,10 @@ const emit = defineEmits<{
                     <input
                         v-model.number="props.ewsParams.ambangMerahMin"
                         type="number"
-                        class="w-full bg-transparent text-rose-700 dark:text-rose-400 font-mono tabular-nums font-bold text-2xl outline-none"
+                        :disabled="!can('ews.manage_threshold')"
+                        class="w-full bg-transparent text-rose-700 dark:text-rose-400 font-mono tabular-nums font-bold text-2xl outline-none disabled:opacity-60 disabled:cursor-not-allowed"
                     />
-                    <span class="text-[10px] text-[#6E776D] dark:text-[#B3B3B3] font-mono tabular-nums">&gt; 5 kasus aktif</span>
+                    <span class="text-[10px] text-[#6E776D] dark:text-[#B3B3B3] font-mono tabular-nums">&gt; {{ props.ewsParams.ambangKuningMaks }} kasus aktif (min {{ props.ewsParams.ambangMerahMin }})</span>
                 </div>
             </div>
         </div>

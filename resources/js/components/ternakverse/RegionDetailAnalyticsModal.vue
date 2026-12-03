@@ -3,6 +3,7 @@ import { ref, computed, onMounted, onUnmounted } from 'vue';
 import type { KecamatanData, MetricDefinition } from '../../data/banyumasData';
 import { formatAngka, calculateQuantiles, getClassLevel, KECAMATAN_LIST } from '../../data/banyumasData';
 import { getDesaByKecamatan, getDesaStatus, type DesaData } from '../../data/banyumasDesaData';
+import { usePermissions } from '../../composables/ternakverse/usePermissions';
 import {
     X,
     Building2,
@@ -40,6 +41,11 @@ const emit = defineEmits<{
     (e: 'editRegion', kec: KecamatanData): void;
     (e: 'focusDesa', desa: DesaData): void;
 }>();
+
+const { canAny } = usePermissions();
+const canExportRegionCsv = computed<boolean>(
+    () => props.currentRole !== 'publik' && canAny(['population.export', 'disease.export', 'reports.export_excel'])
+);
 
 // Luas Wilayah resmi (km²)
 const KECAMATAN_LUAS: Record<string, string> = {
@@ -385,7 +391,7 @@ function getDesaEwsStatus(desa: DesaData) {
 function sanitizeCsvCell(val: unknown): string {
     const str = String(val ?? '');
     const escaped = str.replace(/"/g, '""');
-    if (/^[=+\-@\t\r]/.test(escaped)) {
+    if (/^[=+\-@\t\r\n]/.test(escaped.trimStart())) {
         return `"'${escaped}"`;
     }
     return `"${escaped}"`;
@@ -393,7 +399,7 @@ function sanitizeCsvCell(val: unknown): string {
 
 // Client-side UTF-8 CSV Export
 function exportRegionCsv() {
-    if (!props.kecamatan) return;
+    if (!canExportRegionCsv.value || !props.kecamatan) return;
     const k = props.kecamatan;
     const desas = desaList.value;
 
@@ -539,9 +545,9 @@ onUnmounted(() => {
 
                     <!-- Right: Quick Action & Close Buttons -->
                     <div class="flex items-center gap-2 shrink-0">
-                        <!-- Ekspor CSV (Dinas & Admin) -->
+                        <!-- Ekspor CSV (Dinas & Admin dengan izin ekspor) -->
                         <button
-                            v-if="currentRole !== 'publik'"
+                            v-if="canExportRegionCsv"
                             type="button"
                             @click="exportRegionCsv"
                             class="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 h-11 sm:h-9 px-3 rounded-xl dark:bg-[#181818] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] dark:hover:border-[#00D084]/40 hover:border-[#171B17] dark:text-[#F5F5F5] text-[#171B17] dark:hover:text-[#00D084] hover:text-black text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
@@ -1343,7 +1349,7 @@ onUnmounted(() => {
                         Tutup
                     </button>
                     <button
-                        v-if="currentRole !== 'publik'"
+                        v-if="canExportRegionCsv"
                         type="button"
                         @click="exportRegionCsv"
                         class="h-9 px-4 rounded-xl dark:bg-[#00D084] dark:text-[#062117] hover:dark:bg-[#00F0A0] bg-[#171B17] text-white hover:bg-[#2A312A] font-semibold text-xs inline-flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs"

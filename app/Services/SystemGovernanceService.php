@@ -26,6 +26,11 @@ class SystemGovernanceService
     protected const CACHE_PREFIX = 'sys_setting_';
 
     /**
+     * Instance-local memoized flag for system_settings table existence (cached only when true).
+     */
+    protected ?bool $hasSystemSettingsTable = null;
+
+    /**
      * Cache key and TTL (5 minutes) for active IP access rules.
      */
     protected const IP_RULES_CACHE_KEY = 'sys_ip_access_rules_active';
@@ -54,42 +59,96 @@ class SystemGovernanceService
     ];
 
     /**
+     * Check whether the system_settings table exists (memoized per instance once present).
+     */
+    protected function hasSystemSettingsTable(): bool
+    {
+        if ($this->hasSystemSettingsTable === true) {
+            return true;
+        }
+
+        $exists = Schema::hasTable('system_settings');
+        if ($exists) {
+            $this->hasSystemSettingsTable = true;
+        }
+
+        return $exists;
+    }
+
+    /**
+     * Reset the memoized table existence flag (no-op; retained for backwards compatibility).
+     */
+    public static function resetTableCheckCache(): void
+    {
+        // Table existence is memoized per instance only when true.
+    }
+
+    /**
+     * Resolve an alternative dot/underscore notation for a setting key.
+     */
+    protected function alternateKey(string $key): ?string
+    {
+        if (str_contains($key, '.')) {
+            return str_replace('.', '_', $key);
+        }
+
+        if (str_contains($key, '_')) {
+            return str_replace('_', '.', $key);
+        }
+
+        return null;
+    }
+
+    /**
      * Retrieve a system setting by key with caching and decryption support.
      */
     public function get(string $key, mixed $default = null): mixed
     {
         $cacheKey = self::CACHE_PREFIX.$key;
+        $cached = Cache::get($cacheKey);
 
-        return Cache::remember($cacheKey, self::CACHE_TTL, function () use ($key, $default) {
-            try {
-                if (! Schema::hasTable('system_settings')) {
-                    return $default;
-                }
+        if (is_array($cached) && ($cached['__tv_entry'] ?? false) === true) {
+            return ($cached['found'] ?? false) ? ($cached['val'] ?? $default) : $default;
+        }
 
-                $record = DB::table('system_settings')->where('key', $key)->first();
+        try {
+            if (! $this->hasSystemSettingsTable()) {
+                return $default;
+            }
 
-                // If not found, try alternative key notations (e.g. dot vs underscore)
-                if (! $record && str_contains($key, '_')) {
-                    $altKey = str_replace('_', '.', $key);
+            $record = DB::table('system_settings')->where('key', $key)->first();
+
+            // If not found, try alternative key notation (dot vs underscore)
+            if (! $record) {
+                $altKey = $this->alternateKey($key);
+                if ($altKey !== null) {
                     $record = DB::table('system_settings')->where('key', $altKey)->first();
-                } elseif (! $record && str_contains($key, '.')) {
-                    $altKey = str_replace('.', '_', $key);
-                    $record = DB::table('system_settings')->where('key', $altKey)->first();
                 }
+            }
 
-                if (! $record) {
-                    return $default;
-                }
-
-                $isEncrypted = (bool) ($record->is_encrypted ?? false) || ($record->type ?? '') === 'encrypted';
-
-                return $this->castValueFromDb($record->value, $record->type ?? 'string', $isEncrypted);
-            } catch (Throwable $e) {
-                Log::warning("SystemGovernanceService::get error for key [{$key}]: ".$e->getMessage());
+            if (! $record) {
+                Cache::put($cacheKey, ['__tv_entry' => true, 'found' => false, 'val' => null], self::CACHE_TTL);
 
                 return $default;
             }
-        });
+
+            $isEncrypted = (bool) ($record->is_encrypted ?? false) || ($record->type ?? '') === 'encrypted';
+            $value = $this->castValueFromDb($record->value, $record->type ?? 'string', $isEncrypted);
+
+            if ($value === null) {
+                Cache::put($cacheKey, ['__tv_entry' => true, 'found' => false, 'val' => null], self::CACHE_TTL);
+
+                return $default;
+            }
+
+            Cache::put($cacheKey, ['__tv_entry' => true, 'found' => true, 'val' => $value], self::CACHE_TTL);
+
+            return $value;
+        } catch (Throwable $e) {
+            Log::warning("SystemGovernanceService::get error for key [{$key}]: ".$e->getMessage());
+
+            return $default;
+        }
     }
 
     /**
@@ -159,10 +218,9 @@ class SystemGovernanceService
             Log::error("SystemGovernanceService::set failed for key [{$key}]: ".$e->getMessage());
         } finally {
             Cache::forget(self::CACHE_PREFIX.$key);
-            if (str_contains($key, '.')) {
-                Cache::forget(self::CACHE_PREFIX.str_replace('.', '_', $key));
-            } elseif (str_contains($key, '_')) {
-                Cache::forget(self::CACHE_PREFIX.str_replace('_', '.', $key));
+            $altKey = $this->alternateKey($key);
+            if ($altKey !== null) {
+                Cache::forget(self::CACHE_PREFIX.$altKey);
             }
         }
     }
@@ -212,7 +270,7 @@ class SystemGovernanceService
         $features = self::DEFAULT_FEATURES;
 
         try {
-            if (Schema::hasTable('system_settings')) {
+            if ($this->hasSystemSettingsTable()) {
                 $dbFeatures = DB::table('system_settings')
                     ->where('key', 'like', 'feature.%')
                     ->orWhere('key', 'like', 'feature_%')

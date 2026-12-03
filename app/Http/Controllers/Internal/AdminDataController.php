@@ -13,11 +13,14 @@ use App\Models\KasusPenyakit;
 use App\Models\ParameterZonasi;
 use App\Models\PopulasiTernak;
 use App\Models\ProduksiTernak;
+use App\Models\User;
 use App\Services\IsoMetadataGeneratorService;
+use App\Services\PermissionService;
 use App\Services\ZoningEngineService;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
@@ -25,27 +28,73 @@ use Symfony\Component\HttpFoundation\Response;
 
 class AdminDataController extends Controller
 {
+    /**
+     * Per-request cache for PostGIS geometry column checks.
+     *
+     * @var array<string, bool>
+     */
+    private array $postgisGeometryColumnCache = [];
+
+    private function hasPostgisGeometryColumn(string $table, string $column): bool
+    {
+        $cacheKey = "{$table}.{$column}";
+        if (array_key_exists($cacheKey, $this->postgisGeometryColumnCache)) {
+            return $this->postgisGeometryColumnCache[$cacheKey];
+        }
+
+        if (DB::getDriverName() !== 'pgsql') {
+            return $this->postgisGeometryColumnCache[$cacheKey] = false;
+        }
+
+        try {
+            $hasPostgis = ! empty(DB::select("SELECT 1 FROM pg_extension WHERE extname = 'postgis'"));
+            if (! $hasPostgis) {
+                return $this->postgisGeometryColumnCache[$cacheKey] = false;
+            }
+
+            $col = DB::selectOne(
+                "SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = ? AND column_name = ? AND udt_name = 'geometry'",
+                [$table, $column]
+            );
+
+            return $this->postgisGeometryColumnCache[$cacheKey] = ($col !== null);
+        } catch (\Throwable) {
+            return $this->postgisGeometryColumnCache[$cacheKey] = false;
+        }
+    }
+
     // =========================================================================
     // 1. CRUD POPULASI TERNAK
     // =========================================================================
 
     public function indexPopulasi(Request $request): JsonResponse
     {
+        $filters = $request->validate([
+            'desa_id' => ['nullable', 'integer', 'min:1'],
+            'kecamatan_id' => ['nullable', 'integer', 'min:1'],
+            'komoditas_id' => ['nullable', 'integer', 'min:1'],
+            'tahun' => ['nullable', 'integer', 'min:1'],
+            'triwulan' => ['nullable', 'integer', 'min:1'],
+        ]);
+
         $query = PopulasiTernak::with(['desa.kecamatan', 'komoditas'])
             ->orderByDesc('tahun')
             ->orderByDesc('triwulan');
 
-        if ($request->has('desa_id')) {
-            $query->where('desa_id', $request->query('desa_id'));
+        if (! empty($filters['desa_id'])) {
+            $query->where('desa_id', (int) $filters['desa_id']);
         }
-        if ($request->has('komoditas_id')) {
-            $query->where('komoditas_id', $request->query('komoditas_id'));
+        if (! empty($filters['kecamatan_id'])) {
+            $query->whereHas('desa', fn ($q) => $q->where('kecamatan_id', (int) $filters['kecamatan_id']));
         }
-        if ($request->has('tahun')) {
-            $query->where('tahun', $request->query('tahun'));
+        if (! empty($filters['komoditas_id'])) {
+            $query->where('komoditas_id', (int) $filters['komoditas_id']);
         }
-        if ($request->has('triwulan')) {
-            $query->where('triwulan', $request->query('triwulan'));
+        if (! empty($filters['tahun'])) {
+            $query->where('tahun', (int) $filters['tahun']);
+        }
+        if (! empty($filters['triwulan'])) {
+            $query->where('triwulan', (int) $filters['triwulan']);
         }
 
         return response()->json($query->paginate(25));
@@ -108,21 +157,97 @@ class AdminDataController extends Controller
 
     public function indexProduksi(Request $request): JsonResponse
     {
+        $filters = $request->validate([
+            'desa_id' => ['nullable', 'integer', 'min:1'],
+            'kecamatan_id' => ['nullable', 'integer', 'min:1'],
+            'komoditas_id' => ['nullable', 'integer', 'min:1'],
+            'kategori_produksi_id' => ['nullable', 'integer', 'min:1'],
+            'tahun' => ['nullable', 'integer', 'min:1'],
+            'triwulan' => ['nullable', 'integer', 'min:1'],
+            'search' => ['nullable', 'string', 'max:100'],
+        ]);
+
         $query = ProduksiTernak::with(['desa.kecamatan', 'komoditas', 'kategoriProduksi'])
             ->orderByDesc('tahun')
-            ->orderByDesc('triwulan');
+            ->orderByDesc('triwulan')
+            ->orderByDesc('id');
 
-        if ($request->has('desa_id')) {
-            $query->where('desa_id', $request->query('desa_id'));
+        if (! empty($filters['desa_id'])) {
+            $query->where('desa_id', (int) $filters['desa_id']);
         }
-        if ($request->has('komoditas_id')) {
-            $query->where('komoditas_id', $request->query('komoditas_id'));
+        if (! empty($filters['kecamatan_id'])) {
+            $query->whereHas('desa', fn ($q) => $q->where('kecamatan_id', (int) $filters['kecamatan_id']));
         }
-        if ($request->has('kategori_produksi_id')) {
-            $query->where('kategori_produksi_id', $request->query('kategori_produksi_id'));
+        if (! empty($filters['komoditas_id'])) {
+            $query->where('komoditas_id', (int) $filters['komoditas_id']);
+        }
+        if (! empty($filters['kategori_produksi_id'])) {
+            $query->where('kategori_produksi_id', (int) $filters['kategori_produksi_id']);
+        }
+        if (! empty($filters['tahun'])) {
+            $query->where('tahun', (int) $filters['tahun']);
+        }
+        if (! empty($filters['triwulan'])) {
+            $query->where('triwulan', (int) $filters['triwulan']);
+        }
+
+        $search = trim((string) ($filters['search'] ?? ''));
+        if ($search !== '') {
+            $escaped = str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_strtolower($search, 'UTF-8'));
+            $pattern = "%{$escaped}%";
+
+            $query->where(function ($q) use ($pattern) {
+                $q->whereHas('desa', function ($desaQuery) use ($pattern) {
+                    $desaQuery->whereRaw("LOWER(nama_desa) LIKE ? ESCAPE '!'", [$pattern])
+                        ->orWhereHas('kecamatan', function ($kecQuery) use ($pattern) {
+                            $kecQuery->whereRaw("LOWER(nama_kecamatan) LIKE ? ESCAPE '!'", [$pattern]);
+                        });
+                })
+                    ->orWhereHas('komoditas', function ($komQuery) use ($pattern) {
+                        $komQuery->whereRaw("LOWER(nama) LIKE ? ESCAPE '!'", [$pattern])
+                            ->orWhereRaw("LOWER(kode) LIKE ? ESCAPE '!'", [$pattern]);
+                    })
+                    ->orWhereHas('kategoriProduksi', function ($katQuery) use ($pattern) {
+                        $katQuery->whereRaw("LOWER(nama) LIKE ? ESCAPE '!'", [$pattern]);
+                    });
+            });
         }
 
         return response()->json($query->paginate(25));
+    }
+
+    public function produksiOptions(): JsonResponse
+    {
+        $desa = DB::table('desa as d')
+            ->leftJoin('kecamatan as k', 'k.id', '=', 'd.kecamatan_id')
+            ->select([
+                'd.id',
+                'd.nama_desa',
+                'd.kecamatan_id',
+                'k.nama_kecamatan',
+            ])
+            ->orderBy('k.nama_kecamatan')
+            ->orderBy('d.nama_desa')
+            ->get();
+
+        $komoditas = DB::table('komoditas')
+            ->select(['id', 'kode', 'nama'])
+            ->orderBy('id')
+            ->get();
+
+        $kategoriProduksi = DB::table('kategori_produksi')
+            ->select(['id', 'nama', 'satuan'])
+            ->orderBy('id')
+            ->get();
+
+        return response()->json([
+            'status' => 'success',
+            'data' => [
+                'desa' => $desa,
+                'komoditas' => $komoditas,
+                'kategori_produksi' => $kategoriProduksi,
+            ],
+        ]);
     }
 
     public function storeProduksi(ProduksiTernakRequest $request): JsonResponse
@@ -182,14 +307,35 @@ class AdminDataController extends Controller
 
     public function indexKasus(Request $request): JsonResponse
     {
+        $filters = $request->validate([
+            'desa_id' => ['nullable', 'integer', 'min:1'],
+            'kecamatan_id' => ['nullable', 'integer', 'min:1'],
+            'penyakit_id' => ['nullable', 'integer', 'min:1'],
+            'komoditas_id' => ['nullable', 'integer', 'min:1'],
+            'tahun' => ['nullable', 'integer', 'min:1'],
+            'triwulan' => ['nullable', 'integer', 'min:1'],
+        ]);
+
         $query = KasusPenyakit::with(['desa.kecamatan', 'penyakit', 'komoditas'])
             ->orderByDesc('tanggal_laporan');
 
-        if ($request->has('desa_id')) {
-            $query->where('desa_id', $request->query('desa_id'));
+        if (! empty($filters['desa_id'])) {
+            $query->where('desa_id', (int) $filters['desa_id']);
         }
-        if ($request->has('penyakit_id')) {
-            $query->where('penyakit_id', $request->query('penyakit_id'));
+        if (! empty($filters['kecamatan_id'])) {
+            $query->whereHas('desa', fn ($q) => $q->where('kecamatan_id', (int) $filters['kecamatan_id']));
+        }
+        if (! empty($filters['penyakit_id'])) {
+            $query->where('penyakit_id', (int) $filters['penyakit_id']);
+        }
+        if (! empty($filters['komoditas_id'])) {
+            $query->where('komoditas_id', (int) $filters['komoditas_id']);
+        }
+        if (! empty($filters['tahun'])) {
+            $query->where('tahun', (int) $filters['tahun']);
+        }
+        if (! empty($filters['triwulan'])) {
+            $query->where('triwulan', (int) $filters['triwulan']);
         }
 
         return response()->json($query->paginate(25));
@@ -286,22 +432,17 @@ class AdminDataController extends Controller
             $rph->status_operasional = $val['status_operasional'];
             $rph->nomor_kontak = $val['nomor_kontak'] ?? null;
 
-            if (DB::getDriverName() === 'pgsql') {
-                $rph->geom_titik = [
-                    'type' => 'Point',
-                    'coordinates' => [$lng, $lat],
-                ];
-                $rph->save();
+            $rph->geom_titik = [
+                'type' => 'Point',
+                'coordinates' => [$lng, $lat],
+            ];
+            $rph->save();
+
+            if ($this->hasPostgisGeometryColumn('fasilitas_rph', 'geom_titik')) {
                 DB::statement(
                     'UPDATE fasilitas_rph SET geom_titik = ST_SetSRID(ST_MakePoint(?, ?), 4326) WHERE id = ?',
                     [$lng, $lat, $rph->id]
                 );
-            } else {
-                $rph->geom_titik = [
-                    'type' => 'Point',
-                    'coordinates' => [$lng, $lat],
-                ];
-                $rph->save();
             }
 
             AuditLog::catat('CREATE', 'fasilitas_rph', $rph->id, null, $val);
@@ -350,22 +491,17 @@ class AdminDataController extends Controller
             $rph->status_operasional = $val['status_operasional'];
             $rph->nomor_kontak = $val['nomor_kontak'] ?? null;
 
-            if (DB::getDriverName() === 'pgsql') {
-                $rph->geom_titik = [
-                    'type' => 'Point',
-                    'coordinates' => [$lng, $lat],
-                ];
-                $rph->save();
+            $rph->geom_titik = [
+                'type' => 'Point',
+                'coordinates' => [$lng, $lat],
+            ];
+            $rph->save();
+
+            if ($this->hasPostgisGeometryColumn('fasilitas_rph', 'geom_titik')) {
                 DB::statement(
                     'UPDATE fasilitas_rph SET geom_titik = ST_SetSRID(ST_MakePoint(?, ?), 4326) WHERE id = ?',
                     [$lng, $lat, $rph->id]
                 );
-            } else {
-                $rph->geom_titik = [
-                    'type' => 'Point',
-                    'coordinates' => [$lng, $lat],
-                ];
-                $rph->save();
             }
 
             AuditLog::catat('UPDATE', 'fasilitas_rph', $rph->id, $old, $val);
@@ -472,12 +608,36 @@ class AdminDataController extends Controller
 
         AuditLog::catat('CONFIG_CHANGE', 'parameter_zonasi', null, $old, $items);
 
-        // Jalankan rekalkulasi ulang zonasi dengan ambang batas baru
-        $engine->recalculateZoning((int) date('Y'), (int) ceil(date('n') / 3));
+        $user = $request->user() ?? Auth::user();
+        if (! $user && $request->hasSession() && $request->session()->has('authenticated_user_id')) {
+            try {
+                $sessionUserId = (int) $request->session()->get('authenticated_user_id');
+                if ($sessionUserId > 0) {
+                    $user = User::where('id', $sessionUserId)->where('aktif', true)->first();
+                }
+            } catch (\Throwable) {
+                $user = null;
+            }
+        }
+
+        $canRecalculate = $user !== null && app(PermissionService::class)->hasPermission($user, 'ews.recalculate');
+        $recalculationSummary = null;
+
+        if ($canRecalculate) {
+            // Jalankan rekalkulasi ulang zonasi seluruh periode aktif dengan ambang batas baru
+            $recalculationSummary = $engine->recalculateActivePeriods(
+                $request->integer('tahun') ?: null,
+                $request->integer('triwulan') ?: null
+            );
+        }
 
         return response()->json([
             'status' => 'success',
-            'message' => 'Ambang batas parameter EWS berhasil diperbarui dan zonasi wilayah otomatis disesuaikan.',
+            'message' => $canRecalculate
+                ? 'Ambang batas parameter EWS berhasil diperbarui dan zonasi wilayah otomatis disesuaikan.'
+                : 'Ambang batas parameter EWS berhasil diperbarui. Rekalkulasi zonasi dilewati karena akun tidak memiliki izin ews.recalculate.',
+            'recalculated' => $canRecalculate,
+            'recalculation_summary' => $recalculationSummary,
             'data' => ParameterZonasi::with('penyakit')->get(),
         ]);
     }
@@ -489,7 +649,7 @@ class AdminDataController extends Controller
     public function eksporKugi(): JsonResponse
     {
         try {
-            if (DB::getDriverName() === 'pgsql') {
+            if ($this->hasPostgisGeometryColumn('v_kugi_administrasi_ar_peternakan', 'geom')) {
                 $rows = DB::table('v_kugi_administrasi_ar_peternakan')
                     ->select(
                         'objectid', 'wadmkc', 'kdcpum',

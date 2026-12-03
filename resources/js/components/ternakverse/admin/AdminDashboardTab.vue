@@ -39,10 +39,17 @@ const emit = defineEmits<{
     (e: 'selectTab', tab: AdminTab): void;
     (e: 'goToDinasMap'): void;
 }>();
+
+function handleOpenWebGis(): void {
+    if (!can('webgis.view')) {
+        return;
+    }
+    emit('goToDinasMap');
+}
 </script>
 
 <template>
-    <div class="w-full space-y-6 pb-12">
+    <div v-if="can('dashboard.view')" class="w-full space-y-6 pb-12">
         <!-- Row 1: Welcome Banner -->
         <AdminWelcomeBanner
             @open-import-modal="emit('openImportModal')"
@@ -67,7 +74,7 @@ const emit = defineEmits<{
             :rphList="props.rphList"
             :selectedYear="props.selectedYear"
             :dateRangeLabel="props.dateRangeLabel"
-            @open-web-gis="emit('goToDinasMap')"
+            @open-web-gis="handleOpenWebGis"
         />
         <div
             v-else
@@ -88,5 +95,21 @@ const emit = defineEmits<{
             :kecamatan-list="props.kecamatanList"
             @select-tab="(tab) => emit('selectTab', tab as AdminTab)"
         />
+    </div>
+    <div
+        v-else
+        class="w-full max-w-2xl mx-auto my-8 dark:bg-[#111111] bg-white border dark:border-[#1E1E1E] border-[#E0E4DD] rounded-xl p-6 flex items-start gap-4"
+    >
+        <div class="w-10 h-10 rounded-lg dark:bg-[#181818] bg-[#F4F5F2] border dark:border-[#242B28] border-[#E0E4DD] flex items-center justify-center shrink-0">
+            <Lock class="w-5 h-5 dark:text-[#8A948E] text-[#6E776D]" />
+        </div>
+        <div class="space-y-1">
+            <h2 class="text-sm font-semibold dark:text-[#F5F5F5] text-[#171B17]">
+                Akses Dashboard Eksekutif Dibatasi
+            </h2>
+            <p class="text-xs dark:text-[#B8C0BC] text-[#5F675D] leading-relaxed">
+                Ringkasan KPI, grafik analitik, dan aktivitas operasional tidak tersedia untuk hak akses peran Anda saat ini. Silakan gunakan menu modul lain yang tersedia di bilah navigasi.
+            </p>
+        </div>
     </div>
 </template>

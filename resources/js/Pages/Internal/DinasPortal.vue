@@ -12,10 +12,12 @@ import RegionDetailAnalyticsModal from '../../components/ternakverse/RegionDetai
 import DiagnosticBox from '../../components/ternakverse/DiagnosticBox.vue';
 import ChatbotDrawer from '../../components/ternakverse/ChatbotDrawer.vue';
 import { LogOut, SlidersHorizontal, X, BarChart3, HelpCircle, Database } from 'lucide-vue-next';
+import { usePermissions } from '../../composables/ternakverse/usePermissions';
 
 // Autentikasi & Role Pengguna Dinamis
 const page = usePage<SharedData>();
 const authUser = computed<User | null>(() => page.props.auth?.user ?? null);
+const { can } = usePermissions();
 
 const isAdmin = computed(() => {
     const role = (authUser.value?.role || '').toLowerCase();
@@ -54,7 +56,7 @@ const userRoleTitle = computed(() => {
 const activeKategori = ref<'Populasi' | 'Produksi' | 'Penyakit' | 'Fasilitas'>('Populasi');
 const selectedMetric = ref<MetricDefinition>(METRIC_LIST[0]);
 const kecamatanList = ref<KecamatanData[]>([...KECAMATAN_LIST]);
-const selectedKecamatanId = ref<string | undefined>('wangon');
+const selectedKecamatanId = ref<string | undefined>(undefined);
 const selectedDesaId = ref<string | null>(null);
 const mapEngine = ref<'real' | 'vector'>('real');
 const leafletMapRef = ref<any>(null);
@@ -308,7 +310,11 @@ function classifyFacilityType(item: Record<string, any>): 'RPH' | 'Puskeswan' | 
     return 'Puskeswan';
 }
 
+let isFacilityKpiSynced = false;
+
 async function syncFacilityKpisFromDb(): Promise<void> {
+    if (isFacilityKpiSynced) return;
+    isFacilityKpiSynced = true;
     try {
         const res = await fetch('/api/v1/public/rph', {
             headers: { Accept: 'application/json' },
@@ -413,6 +419,7 @@ onMounted(() => {
                         <span class="hidden sm:inline xl:hidden">&larr; Admin</span>
                     </Link>
                     <Link
+                        v-if="can('dashboard.view')"
                         href="/dinas/dashboard"
                         class="min-h-[44px] h-11 sm:min-h-0 sm:h-8 px-2.5 sm:px-3 rounded-xl dark:bg-[#181818] bg-white hover:dark:bg-[#1E1E1E] hover:bg-[#E8EBE5] border dark:border-[#1E1E1E] border-[#E0E4DD] hover:dark:border-[#00D084]/40 hover:border-[#171B17] dark:text-[#F5F5F5] text-[#171B17] hover:dark:text-[#00D084] hover:text-[#171B17] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
                         title="Buka Dashboard Eksekutif Bento Dinas"
@@ -450,6 +457,7 @@ onMounted(() => {
                     :quantiles="quantiles"
                     current-role="dinas"
                     :selected-kecamatan-id="selectedKecamatanId"
+                    :can-manage-layers="can('webgis.manage_layers')"
                     v-model:layerStates="layerStates"
                     @update:active-kategori="activeKategori = $event"
                     @update:selected-metric="selectedMetric = $event"
@@ -531,6 +539,7 @@ onMounted(() => {
                         :quantiles="quantiles"
                         current-role="dinas"
                         :selected-kecamatan-id="selectedKecamatanId"
+                        :can-manage-layers="can('webgis.manage_layers')"
                         v-model:layerStates="layerStates"
                         @update:active-kategori="activeKategori = $event"
                         @update:selected-metric="selectedMetric = $event; isMobileFilterOpen = false"

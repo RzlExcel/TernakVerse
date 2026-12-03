@@ -28,11 +28,12 @@ import {
     MapPin,
     Layers,
     CornerDownLeft,
+    TrendingUp,
 } from 'lucide-vue-next';
 import ThemeToggle from '../ThemeToggle.vue';
 import VetaLogo from '../VetaLogo.vue';
 import NotificationPopover, { type NotificationNavigatePayload } from './NotificationPopover.vue';
-import type { AdminTab } from '../../../composables/ternakverse/admin/useAdminPortal';
+import type { ExtendedAdminTab } from './AdminSidebarNav.vue';
 import { usePermissions } from '../../../composables/ternakverse/usePermissions';
 import type { KecamatanData } from '../../../data/banyumasData';
 
@@ -93,7 +94,7 @@ const userRoleBadge = computed(() => {
 const emit = defineEmits<{
     (e: 'update:isMobileMenuOpen', val: boolean): void;
     (e: 'update:isSidebarCollapsed', val: boolean): void;
-    (e: 'selectTab', tab: AdminTab): void;
+    (e: 'selectTab', tab: ExtendedAdminTab): void;
     (e: 'selectCategory', category: string): void;
     (e: 'globalSearch', query: string): void;
     (e: 'goToPublicPortal'): void;
@@ -118,7 +119,7 @@ interface CommandPaletteMenuItem {
     sublabel: string;
     keywords: string;
     icon: typeof LayoutDashboard;
-    tab?: AdminTab;
+    tab?: ExtendedAdminTab;
     externalAction?: 'dinas_map' | 'public_portal';
     badge?: string;
     superAdminOnly?: boolean;
@@ -157,6 +158,7 @@ const MENU_PALETTE_ITEMS: CommandPaletteMenuItem[] = [
         keywords: 'beranda ringkasan utama kpi analitik',
         icon: LayoutDashboard,
         tab: 'dashboard',
+        allowed: () => can('dashboard.view'),
     },
     {
         id: 'menu-data',
@@ -166,7 +168,17 @@ const MENU_PALETTE_ITEMS: CommandPaletteMenuItem[] = [
         keywords: 'tabel populasi ternak kecamatan survei',
         icon: FolderKanban,
         tab: 'data',
-        allowed: () => canAny(['population.view', 'production.view', 'disease.view']),
+        allowed: () => canAny(['population.view', 'disease.view']),
+    },
+    {
+        id: 'menu-produksi',
+        kind: 'menu',
+        label: 'Produksi Komoditas',
+        sublabel: 'Kelola data produksi daging, susu & telur',
+        keywords: 'produksi komoditas daging susu telur pangan',
+        icon: TrendingUp,
+        tab: 'produksi',
+        allowed: () => can('production.view'),
     },
     {
         id: 'menu-create',
@@ -176,7 +188,7 @@ const MENU_PALETTE_ITEMS: CommandPaletteMenuItem[] = [
         keywords: 'tambah form input survei entry baru',
         icon: PlusSquare,
         tab: 'create',
-        allowed: () => can('population.create'),
+        allowed: () => canAny(['population.create', 'disease.create']),
     },
     {
         id: 'menu-ews',
@@ -290,6 +302,7 @@ const MENU_PALETTE_ITEMS: CommandPaletteMenuItem[] = [
         icon: Compass,
         externalAction: 'dinas_map',
         badge: 'Peta',
+        allowed: () => can('webgis.view'),
     },
     {
         id: 'menu-public-portal',
@@ -524,7 +537,7 @@ function handleNotificationNavigate(payload: NotificationNavigatePayload): void 
     emit('selectTab', payload.tab);
 }
 
-function handleSelectTabFromNotification(tab: AdminTab): void {
+function handleSelectTabFromNotification(tab: ExtendedAdminTab): void {
     isNotificationOpen.value = false;
     emit('selectTab', tab);
 }
@@ -1147,6 +1160,7 @@ onUnmounted(() => {
 
             <!-- Navigasi Cepat Kembali ke WebGIS Dinas (>= 1024px) -->
             <button
+                v-if="can('webgis.view')"
                 type="button"
                 @click="emit('goToDinasMap')"
                 class="hidden lg:flex h-9 px-2.5 xl:px-3 rounded-lg dark:bg-[#111111] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] hover:dark:border-[#00D084]/50 hover:border-[#00D084]/50 text-xs font-medium text-[#00D084] items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
@@ -1327,6 +1341,7 @@ onUnmounted(() => {
                             <span>Portal Publik</span>
                         </button>
                         <button
+                            v-if="can('webgis.view')"
                             type="button"
                             role="menuitem"
                             @click="handleQuickDinasMap"

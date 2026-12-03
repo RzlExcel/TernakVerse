@@ -2,6 +2,9 @@
 import { ref, computed } from 'vue';
 import { MapPin, Building2, ShoppingBag, Stethoscope } from 'lucide-vue-next';
 import type { RphFacility } from '../../../composables/ternakverse/admin/useAdminPortal';
+import { usePermissions } from '../../../composables/ternakverse/usePermissions';
+
+const { can } = usePermissions();
 
 const props = defineProps<{
     rphList: RphFacility[];
@@ -140,14 +143,26 @@ function getTypeLabel(tipe?: string): string {
                         </div>
                         <button
                             type="button"
-                            @click="emit('toggleStatus', rph.id)"
-                            class="px-2.5 py-1 rounded-full font-semibold text-[10px] border transition-colors cursor-pointer flex-shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
-                            :class="
+                            :disabled="!can('webgis.manage_points')"
+                            @click="can('webgis.manage_points') && emit('toggleStatus', rph.id)"
+                            class="px-2.5 py-1 rounded-full font-semibold text-[10px] border transition-colors flex-shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                            :class="[
+                                can('webgis.manage_points')
+                                    ? 'cursor-pointer'
+                                    : 'cursor-not-allowed opacity-70',
                                 rph.status === 'Aktif Operasional'
-                                    ? 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/30 hover:bg-emerald-100 dark:hover:bg-emerald-500/20'
-                                    : 'bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-500/30 hover:bg-amber-100 dark:hover:bg-amber-500/20'
+                                    ? can('webgis.manage_points')
+                                        ? 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/30 hover:bg-emerald-100 dark:hover:bg-emerald-500/20'
+                                        : 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/30'
+                                    : can('webgis.manage_points')
+                                      ? 'bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-500/30 hover:bg-amber-100 dark:hover:bg-amber-500/20'
+                                      : 'bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-500/30',
+                            ]"
+                            :title="
+                                can('webgis.manage_points')
+                                    ? 'Klik untuk mengganti status operasional'
+                                    : 'Izin Kelola Titik Fasilitas Geospasial dinonaktifkan'
                             "
-                            title="Klik untuk mengganti status operasional"
                             :aria-label="`Ubah status ${rph.nama}, saat ini ${rph.status}`"
                         >
                             {{ rph.status }}

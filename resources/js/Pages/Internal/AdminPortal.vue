@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, defineAsyncComponent } from 'vue';
 import { Head, usePage } from '@inertiajs/vue3';
+import { Lock } from 'lucide-vue-next';
 import DiagnosticBox from '../../components/ternakverse/DiagnosticBox.vue';
 import AdminTopBar from '../../components/ternakverse/admin/AdminTopBar.vue';
 import AdminSidebarNav from '../../components/ternakverse/admin/AdminSidebarNav.vue';
@@ -8,6 +9,7 @@ import AdminDashboardTab from '../../components/ternakverse/admin/AdminDashboard
 import AdminProfileTab from '../../components/ternakverse/admin/AdminProfileTab.vue';
 
 const AdminDataTab = defineAsyncComponent(() => import('../../components/ternakverse/admin/AdminDataTab.vue'));
+const AdminProduksiTab = defineAsyncComponent(() => import('../../components/ternakverse/admin/AdminProduksiTab.vue'));
 const AdminCreateTab = defineAsyncComponent(() => import('../../components/ternakverse/admin/AdminCreateTab.vue'));
 const AdminEwsTab = defineAsyncComponent(() => import('../../components/ternakverse/admin/AdminEwsTab.vue'));
 const AdminRphTab = defineAsyncComponent(() => import('../../components/ternakverse/admin/AdminRphTab.vue'));
@@ -81,13 +83,14 @@ const {
     toggleRphStatus,
     ewsParams,
     recalculateZonasi,
+    saveEwsThresholds,
     broadcastEwsAlert,
     profileSettings,
     isSavingProfile,
     saveProfileSettings,
     handleLogout,
     goToPublicPortal,
-    goToDinasMap,
+    goToDinasMap: navigateToDinasMap,
 } = useAdminPortal();
 
 const currentTab = baseCurrentTab as unknown as Ref<ExtendedAdminTab>;
@@ -101,6 +104,17 @@ const SUPERADMIN_TABS: ReadonlySet<ExtendedAdminTab> = new Set([
     'puskeswan_cs',
 ]);
 
+const FALLBACK_TAB_ORDER: ExtendedAdminTab[] = [
+    'dashboard',
+    'data',
+    'produksi',
+    'ews',
+    'rph',
+    'laporan',
+    'uat',
+    'profile',
+];
+
 function canAccessTab(tab: ExtendedAdminTab): boolean {
     if (isSuperAdmin.value) {
         return true;
@@ -108,11 +122,17 @@ function canAccessTab(tab: ExtendedAdminTab): boolean {
     if (SUPERADMIN_TABS.has(tab)) {
         return false;
     }
+    if (tab === 'dashboard') {
+        return can('dashboard.view');
+    }
     if (tab === 'data') {
-        return canAny(['population.view', 'production.view', 'disease.view']);
+        return canAny(['population.view', 'disease.view']);
+    }
+    if (tab === 'produksi') {
+        return can('production.view');
     }
     if (tab === 'create') {
-        return can('population.create');
+        return canAny(['population.create', 'disease.create']);
     }
     if (tab === 'ews') {
         return can('ews.view');
@@ -126,17 +146,21 @@ function canAccessTab(tab: ExtendedAdminTab): boolean {
     return true;
 }
 
+function getFirstAccessibleTab(): ExtendedAdminTab {
+    return FALLBACK_TAB_ORDER.find((tab) => canAccessTab(tab)) ?? 'profile';
+}
+
 function handleSafeSelectTab(tab: AdminTab | ExtendedAdminTab): void {
     const resolvedTab: ExtendedAdminTab = tab === 'maintenance' ? 'governance' : (tab as ExtendedAdminTab);
     if (!isSuperAdmin.value && SUPERADMIN_TABS.has(resolvedTab)) {
         showToast('Modul ini hanya dapat diakses oleh Super Administrator.');
-        currentTab.value = 'dashboard';
+        currentTab.value = getFirstAccessibleTab();
         isMobileMenuOpen.value = false;
         return;
     }
     if (!canAccessTab(resolvedTab)) {
         showToast('Anda tidak memiliki izin untuk mengakses modul tersebut.');
-        currentTab.value = 'dashboard';
+        currentTab.value = getFirstAccessibleTab();
         isMobileMenuOpen.value = false;
         return;
     }
@@ -159,14 +183,24 @@ function handleSafeStartCreateNew(): void {
     startCreateNew();
 }
 
+function goToDinasMap(): void {
+    if (!can('webgis.view')) {
+        showToast('Anda tidak memiliki izin mengakses Peta WebGIS.');
+        return;
+    }
+    navigateToDinasMap();
+}
+
 const {
     systemState,
     fetchSystemState,
 } = useAdminGovernance();
 onMounted(async () => {
     if (!canAccessTab(currentTab.value)) {
-        showToast('Anda tidak memiliki izin untuk mengakses modul tersebut.');
-        currentTab.value = 'dashboard';
+        if (currentTab.value !== 'dashboard') {
+            showToast('Anda tidak memiliki izin untuk mengakses modul tersebut.');
+        }
+        currentTab.value = getFirstAccessibleTab();
     }
     if (isSuperAdmin.value) {
         await fetchSystemState().catch(() => {
@@ -250,7 +284,7 @@ function handleDateRangeFilter(range: { startDate: string; endDate: string; labe
 
                 <!-- 1. DASHBOARD TAB -->
                 <AdminDashboardTab
-                    v-if="currentTab === 'dashboard'"
+                    v-if="currentTab === 'dashboard' && canAccessTab('dashboard')"
                     v-model:searchQueryDashboard="searchQueryDashboard"
                     :auditLogs="auditLogs"
                     :kecamatanList="activeKecamatanList"
@@ -263,6 +297,22 @@ function handleDateRangeFilter(range: { startDate: string; endDate: string; labe
                     @selectTab="handleSafeSelectTab"
                     @goToDinasMap="goToDinasMap"
                 />
+                <div
+                    v-else-if="currentTab === 'dashboard' && !can('dashboard.view')"
+                    class="w-full max-w-2xl mx-auto my-8 dark:bg-[#111111] bg-white border dark:border-[#1E1E1E] border-[#E0E4DD] rounded-xl p-6 flex items-start gap-4"
+                >
+                    <div class="w-10 h-10 rounded-lg dark:bg-[#181818] bg-[#F4F5F2] border dark:border-[#242B28] border-[#E0E4DD] flex items-center justify-center shrink-0">
+                        <Lock class="w-5 h-5 dark:text-[#8A948E] text-[#6E776D]" />
+                    </div>
+                    <div class="space-y-1">
+                        <h2 class="text-sm font-semibold dark:text-[#F5F5F5] text-[#171B17]">
+                            Akses Dashboard Eksekutif Dibatasi
+                        </h2>
+                        <p class="text-xs dark:text-[#B8C0BC] text-[#5F675D] leading-relaxed">
+                            Anda tidak memiliki izin untuk melihat Dashboard Eksekutif. Silakan pilih modul lain yang tersedia di menu navigasi.
+                        </p>
+                    </div>
+                </div>
 
                 <!-- 2. DATA PETERNAKAN TAB -->
                 <AdminDataTab
@@ -289,9 +339,15 @@ function handleDateRangeFilter(range: { startDate: string; endDate: string; labe
                     @deleteKecamatan="deleteKecamatan"
                 />
 
+                <!-- 2b. PRODUKSI KOMODITAS TAB -->
+                <AdminProduksiTab
+                    v-else-if="currentTab === 'produksi' && canAccessTab('produksi')"
+                    @show-toast="showToast"
+                />
+
                 <!-- 3. FORM CREATE / EDIT TAB -->
                 <AdminCreateTab
-                    v-else-if="currentTab === 'create' && (isEditing ? can('population.update') : canAccessTab('create'))"
+                    v-else-if="currentTab === 'create' && (isEditing ? canAny(['population.update', 'disease.update']) : canAccessTab('create'))"
                     :isEditing="isEditing"
                     :formData="formData"
                     @save="handleSaveForm"
@@ -304,6 +360,7 @@ function handleDateRangeFilter(range: { startDate: string; endDate: string; labe
                     :ewsParams="ewsParams"
                     :kecamatanList="activeKecamatanList"
                     @recalculate="recalculateZonasi"
+                    @save-thresholds="saveEwsThresholds"
                     @broadcastAlert="broadcastEwsAlert"
                 />
 

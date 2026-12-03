@@ -6,10 +6,12 @@ import {
     ShieldAlert,
     Building2,
     Package,
+    Lock,
 } from 'lucide-vue-next';
 import type { KecamatanData } from '../../../../data/banyumasData';
 import type { RphFacility as RphItem } from '../../../../composables/ternakverse/admin/useAdminPortal';
 import { KECAMATAN_LIST, formatAngka } from '../../../../data/banyumasData';
+import { usePermissions } from '../../../../composables/ternakverse/usePermissions';
 
 export interface KpiCardItem {
     id: 'card-populasi' | 'card-produksi' | 'card-penyakit' | 'card-fasilitas' | string;
@@ -24,6 +26,7 @@ export interface KpiCardItem {
     sparklineColor?: string;
     sparklineCurve?: string;
     sparklineArea?: string;
+    isLocked?: boolean;
 }
 
 /**
@@ -55,6 +58,20 @@ const emit = defineEmits<{
     (e: 'selectCard', id: string): void;
 }>();
 
+const { can } = usePermissions();
+
+const CARD_PERMISSION_MAP: Record<string, string> = {
+    'card-populasi': 'population.view',
+    'card-produksi': 'production.view',
+    'card-penyakit': 'disease.view',
+    'card-fasilitas': 'webgis.view',
+};
+
+function isCardPermitted(cardId: string): boolean {
+    const slug = CARD_PERMISSION_MAP[cardId];
+    return slug ? can(slug) : true;
+}
+
 const currentSelectedId = ref(props.selectedCardId);
 
 watch(
@@ -64,9 +81,12 @@ watch(
     }
 );
 
-function handleCardClick(id: string): void {
-    currentSelectedId.value = id;
-    emit('selectCard', id);
+function handleCardClick(card: KpiCardItem): void {
+    if (card.isLocked) {
+        return;
+    }
+    currentSelectedId.value = card.id;
+    emit('selectCard', card.id);
 }
 
 const activeList = computed<KecamatanData[]>(() => {
@@ -214,7 +234,22 @@ const dynamicCards = computed<KpiCardItem[]>(() => {
 });
 
 const displayCards = computed<KpiCardItem[]>(() => {
-    return props.cards && props.cards.length > 0 ? props.cards : dynamicCards.value;
+    const source = props.cards && props.cards.length > 0 ? props.cards : dynamicCards.value;
+    return source.map((card) => {
+        if (isCardPermitted(card.id)) {
+            return { ...card, isLocked: false };
+        }
+        return {
+            ...card,
+            value: 'Terkunci',
+            unit: '',
+            trend: 'Akses Dibatasi',
+            trendSuffix: 'Izin modul dinonaktifkan',
+            trendColorClass: 'dark:text-[#8A948E] text-[#6E776D]',
+            iconBoxClass: 'dark:bg-[#1A1F1C] bg-[#F4F5F2] dark:text-[#8A948E] text-[#6E776D] rounded-lg p-2',
+            isLocked: true,
+        };
+    });
 });
 </script>
 
@@ -223,12 +258,14 @@ const displayCards = computed<KpiCardItem[]>(() => {
         <div
             v-for="card in displayCards"
             :key="card.id"
-            @click="handleCardClick(card.id)"
-            class="rounded-xl p-4 shadow-xs transition-all flex flex-col justify-between group cursor-pointer relative"
+            @click="handleCardClick(card)"
+            class="rounded-xl p-4 shadow-xs transition-all flex flex-col justify-between group relative"
             :class="[
-                currentSelectedId === card.id
-                    ? 'border-2 border-[#171B17] bg-white dark:border-[#00D084] dark:bg-[#111111] shadow-sm ring-1 ring-[#00D084]/20'
-                    : 'dark:bg-[#111111] bg-white border dark:border-[#1E1E1E] border-[#E0E4DD] hover:dark:border-[#00D084]/40 hover:border-[#171B17]/40',
+                card.isLocked
+                    ? 'dark:bg-[#111111]/80 bg-[#F9FAF8] border dark:border-[#1E1E1E] border-[#E0E4DD] opacity-80 cursor-not-allowed'
+                    : currentSelectedId === card.id
+                        ? 'cursor-pointer border-2 border-[#171B17] bg-white dark:border-[#00D084] dark:bg-[#111111] shadow-sm ring-1 ring-[#00D084]/20'
+                        : 'cursor-pointer dark:bg-[#111111] bg-white border dark:border-[#1E1E1E] border-[#E0E4DD] hover:dark:border-[#00D084]/40 hover:border-[#171B17]/40',
             ]"
         >
             <!-- Card Header: Icon & Selected Checkmark -->
@@ -267,9 +304,17 @@ const displayCards = computed<KpiCardItem[]>(() => {
                     />
                 </div>
 
-                <!-- Emerald checkmark indicator when card is selected -->
+                <!-- Locked badge or Emerald checkmark indicator -->
                 <div
-                    v-if="currentSelectedId === card.id"
+                    v-if="card.isLocked"
+                    class="flex items-center gap-1 px-2 py-0.5 rounded-full dark:bg-[#181818] bg-[#EDEFEB] border dark:border-[#242B28] border-[#DCE1DA] text-[10px] font-medium dark:text-[#8A948E] text-[#6E776D]"
+                    title="Akses modul terkunci"
+                >
+                    <Lock class="w-3 h-3" />
+                    <span>Terkunci</span>
+                </div>
+                <div
+                    v-else-if="currentSelectedId === card.id"
                     class="flex items-center justify-center w-5 h-5 rounded-full bg-[#00D084]/15 border border-[#00D084]/30 text-[#00D084]"
                     title="Pilihan Aktif"
                 >
@@ -283,10 +328,13 @@ const displayCards = computed<KpiCardItem[]>(() => {
                     {{ card.title }}
                 </span>
                 <div class="flex items-baseline gap-1.5 mt-1">
-                    <span class="font-bold font-mono text-2xl dark:text-[#F5F5F5] text-[#171B17] tabular-nums">
+                    <span
+                        class="font-bold font-mono tabular-nums"
+                        :class="card.isLocked ? 'text-lg dark:text-[#8A948E] text-[#6E776D]' : 'text-2xl dark:text-[#F5F5F5] text-[#171B17]'"
+                    >
                         {{ card.value }}
                     </span>
-                    <span v-if="card.unit" class="text-xs dark:text-[#8A948E] text-[#5F675D] font-mono">
+                    <span v-if="card.unit && !card.isLocked" class="text-xs dark:text-[#8A948E] text-[#5F675D] font-mono">
                         {{ card.unit }}
                     </span>
                 </div>

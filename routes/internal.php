@@ -23,13 +23,13 @@ Route::middleware([EnsureUserRole::class.':superadmin,admin,admin_dinas,staff,st
     // =========================================================================
     // 1. DINAS DASHBOARD CONTROLLER (PETA, ANALITIK ECHARTS, LAPORAN RESMI)
     // =========================================================================
-    Route::prefix('peta')->group(function () {
+    Route::prefix('peta')->middleware(EnsurePermission::class.':webgis.view,population.view,disease.view,dashboard.view')->group(function () {
         Route::get('/kabupaten', [DinasDashboardController::class, 'getPetaKabupaten']);
         Route::get('/kecamatan/{id}', [DinasDashboardController::class, 'getDrilldownKecamatan']);
         Route::get('/kecamatan/{id}/drilldown', [DinasDashboardController::class, 'getDrilldownKecamatan']);
     });
 
-    Route::prefix('analitik')->group(function () {
+    Route::prefix('analitik')->middleware(EnsurePermission::class.':dashboard.view')->group(function () {
         Route::get('/data', [DinasDashboardController::class, 'getAnalitikData']);
         // Alias rute untuk integrasi modular
         Route::get('/metrik', [DinasDashboardController::class, 'getAnalitikData']);
@@ -65,6 +65,8 @@ Route::middleware([EnsureUserRole::class.':superadmin,admin,admin_dinas,staff,st
 
         // CRUD Produksi Ternak
         Route::get('/produksi', [AdminDataController::class, 'indexProduksi'])
+            ->middleware(EnsurePermission::class.':production.view');
+        Route::get('/produksi/options', [AdminDataController::class, 'produksiOptions'])
             ->middleware(EnsurePermission::class.':production.view');
         Route::post('/produksi', [AdminDataController::class, 'storeProduksi'])
             ->middleware(EnsurePermission::class.':production.create');
@@ -108,9 +110,12 @@ Route::middleware([EnsureUserRole::class.':superadmin,admin,admin_dinas,staff,st
             ->middleware(EnsurePermission::class.':ews.manage_threshold');
         Route::match(['post', 'put'], '/ews/parameters', [AdminDataController::class, 'updateParameters'])
             ->middleware(EnsurePermission::class.':ews.manage_threshold');
-        Route::post('/ews/kalkulasi-ulang', fn (ZoningEngineService $eng) => response()->json([
+        Route::post('/ews/kalkulasi-ulang', fn (Request $request, ZoningEngineService $eng) => response()->json([
             'status' => 'success',
-            'data' => $eng->recalculateZoning((int) date('Y'), (int) ceil(date('n') / 3)),
+            'data' => $eng->recalculateActivePeriods(
+                $request->integer('tahun') ?: null,
+                $request->integer('triwulan') ?: null
+            ),
         ]))->middleware(EnsurePermission::class.':ews.recalculate');
 
         // Ekspor Geospasial KUGI & ISO 19115 XML
@@ -136,6 +141,10 @@ Route::middleware([EnsureUserRole::class.':superadmin,admin,admin_dinas,staff,st
             Route::post('/survey-quarterly', [MasterDataManagementController::class, 'storeSurveyQuarterly'])
                 ->middleware(EnsurePermission::class.':population.create,population.update,disease.create,disease.update');
         });
+
+        Route::post('/survey-quarterly/reset', [MasterDataManagementController::class, 'resetSurveyQuarterly'])
+            ->middleware(EnsurePermission::class.':population.delete,disease.delete')
+            ->name('api.internal.admin.survey.quarterly.reset');
     });
 
     // =========================================================================
