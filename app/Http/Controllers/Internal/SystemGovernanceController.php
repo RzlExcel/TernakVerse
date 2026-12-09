@@ -8,7 +8,9 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Internal\UpdateSystemGovernanceRequest;
 use App\Models\AuditLog;
 use App\Models\ThematicInterval;
+use App\Services\CarryingCapacityService;
 use App\Services\DatabaseBackupService;
+use App\Services\PermissionService;
 use App\Services\SystemGovernanceService;
 use App\Services\SystemLogService;
 use Illuminate\Http\JsonResponse;
@@ -112,12 +114,28 @@ class SystemGovernanceController extends Controller
                             'updated_at' => now(),
                         ];
 
-                        if ($id) {
-                            ThematicInterval::where('id', $id)->update($payload);
-                            $record = ThematicInterval::find($id);
+                        if ($id !== null) {
+                            $existing = ThematicInterval::find($id);
+                            if ($existing) {
+                                $existing->update($payload);
+                                $record = $existing->fresh();
+                            } else {
+                                $record = ThematicInterval::updateOrCreate(
+                                    [
+                                        'kategori' => $payload['kategori'],
+                                        'tier' => $payload['tier'],
+                                    ],
+                                    $payload
+                                );
+                            }
                         } else {
-                            $payload['created_at'] = now();
-                            $record = ThematicInterval::create($payload);
+                            $record = ThematicInterval::updateOrCreate(
+                                [
+                                    'kategori' => $payload['kategori'],
+                                    'tier' => $payload['tier'],
+                                ],
+                                $payload
+                            );
                         }
 
                         if ($record) {
@@ -154,14 +172,27 @@ class SystemGovernanceController extends Controller
                     $payload['effective_date'] = $validated['effective_date'];
                 }
 
-                $rawId = $request->input('id');
-                $id = is_numeric($rawId) && (int) $rawId > 0 ? (int) $rawId : null;
+                $id = isset($validated['id']) && is_numeric($validated['id']) && (int) $validated['id'] > 0
+                    ? (int) $validated['id']
+                    : null;
                 if ($id !== null) {
-                    $interval = ThematicInterval::findOrFail($id);
+                    $interval = ThematicInterval::find($id);
+                    if (! $interval) {
+                        return response()->json([
+                            'status' => 'error',
+                            'message' => "Interval tematik #{$id} tidak ditemukan.",
+                        ], Response::HTTP_NOT_FOUND);
+                    }
                     $interval->update($payload);
                     $savedRecords[] = $interval->fresh();
                 } else {
-                    $savedRecords[] = ThematicInterval::create($payload);
+                    $savedRecords[] = ThematicInterval::updateOrCreate(
+                        [
+                            'kategori' => $payload['kategori'],
+                            'tier' => $payload['tier'],
+                        ],
+                        $payload
+                    );
                 }
             }
 
@@ -188,7 +219,7 @@ class SystemGovernanceController extends Controller
     public function recalculateThematicIntervals(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'kategori' => ['sometimes', 'string', Rule::in(['populasi', 'produksi', 'penyakit'])],
+            'kategori' => ['sometimes', 'string', Rule::in(['populasi', 'produksi', 'penyakit', 'fasilitas'])],
             'method' => ['sometimes', 'string', Rule::in(['quantile', 'jenks'])],
             'classes' => ['sometimes', 'integer', 'min:3', 'max:7'],
             'tiers_count' => ['sometimes', 'integer', 'min:3', 'max:7'],
@@ -227,6 +258,28 @@ class SystemGovernanceController extends Controller
                     ->filter(fn ($v) => $v >= 0)
                     ->values()
                     ->all();
+            } elseif ($kategori === 'fasilitas' && Schema::hasTable('fasilitas_rph')) {
+                if (Schema::hasTable('kecamatan')) {
+                    $values = DB::table('kecamatan')
+                        ->leftJoin('fasilitas_rph', 'kecamatan.id', '=', 'fasilitas_rph.kecamatan_id')
+                        ->groupBy('kecamatan.id')
+                        ->selectRaw('COUNT(fasilitas_rph.id) as total')
+                        ->pluck('total')
+                        ->map(fn ($v) => (float) $v)
+                        ->filter(fn ($v) => $v >= 0)
+                        ->values()
+                        ->all();
+                } else {
+                    $values = DB::table('fasilitas_rph')
+                        ->whereNotNull('kecamatan_id')
+                        ->groupBy('kecamatan_id')
+                        ->selectRaw('COUNT(id) as total')
+                        ->pluck('total')
+                        ->map(fn ($v) => (float) $v)
+                        ->filter(fn ($v) => $v >= 0)
+                        ->values()
+                        ->all();
+                }
             }
         } catch (Throwable $e) {
             Log::warning('SystemGovernanceController::recalculateThematicIntervals data fetch: '.$e->getMessage());
@@ -261,7 +314,12 @@ class SystemGovernanceController extends Controller
                 'min_value' => $minVal,
                 'max_value' => $maxVal,
                 'color_hex' => $palette[$i] ?? '#10B981',
-                'satuan' => $kategori === 'penyakit' ? 'kasus' : ($kategori === 'produksi' ? 'kg' : 'ekor'),
+                'satuan' => match ($kategori) {
+                    'penyakit' => 'kasus',
+                    'produksi' => 'kg',
+                    'fasilitas' => 'unit',
+                    default => 'ekor',
+                },
                 'calculation_mode' => $method,
                 'is_active' => true,
             ];
@@ -357,13 +415,37 @@ class SystemGovernanceController extends Controller
         return response()->json([
             'status' => 'success',
             'message' => 'Faktor konversi kebijakan ternak & daya dukung berhasil diperbarui.',
-            'data' => [
-                'conversion_st_sapi' => (float) $this->governanceService->get('policy.conversion_st_sapi', 1.0),
-                'conversion_st_kambing' => (float) $this->governanceService->get('policy.conversion_st_kambing', 0.14),
-                'conversion_st_unggas' => (float) $this->governanceService->get('policy.conversion_st_unggas', 0.01),
-                'hmt_multiplier' => (float) $this->governanceService->get('policy.hmt_multiplier', 10.0),
-            ],
+            'data' => $this->getConversionFactorsPayload(),
         ]);
+    }
+
+    /**
+     * Hydrate livestock policy conversion factors from governance settings with safe defaults.
+     *
+     * @return array{conversion_st_sapi: float, conversion_st_kambing: float, conversion_st_unggas: float, hmt_multiplier: float}
+     */
+    protected function getConversionFactorsPayload(): array
+    {
+        $stSapi = $this->governanceService->get('policy.conversion_st_sapi')
+            ?? $this->governanceService->get('policy.st_sapi')
+            ?? $this->governanceService->get('policy.st_sapi_potong')
+            ?? CarryingCapacityService::DEFAULT_ST_SAPI;
+        $stKambing = $this->governanceService->get('policy.conversion_st_kambing')
+            ?? $this->governanceService->get('policy.st_kambing')
+            ?? CarryingCapacityService::DEFAULT_ST_KAMBING;
+        $stUnggas = $this->governanceService->get('policy.conversion_st_unggas')
+            ?? $this->governanceService->get('policy.st_unggas')
+            ?? CarryingCapacityService::DEFAULT_ST_UNGGAS;
+        $hmtMultiplier = $this->governanceService->get('policy.hmt_multiplier')
+            ?? $this->governanceService->get('policy.hmt_ton_per_ha')
+            ?? CarryingCapacityService::DEFAULT_HMT_MULTIPLIER;
+
+        return [
+            'conversion_st_sapi' => (float) $stSapi,
+            'conversion_st_kambing' => (float) $stKambing,
+            'conversion_st_unggas' => (float) $stUnggas,
+            'hmt_multiplier' => (float) $hmtMultiplier,
+        ];
     }
 
     // =========================================================================
@@ -405,6 +487,7 @@ class SystemGovernanceController extends Controller
                     'level' => $bannerLevel,
                 ],
                 'features' => $this->governanceService->getAllFeatures(),
+                'conversion_factors' => $this->getConversionFactorsPayload(),
                 'server_time' => now()->toIso8601String(),
                 'environment' => app()->environment(),
             ],
@@ -427,7 +510,7 @@ class SystemGovernanceController extends Controller
         $validated = $request->validate([
             'enabled' => ['required', 'boolean'],
             'message' => ['nullable', 'string', 'max:500'],
-            'scheduled_end' => ['nullable', 'string'],
+            'scheduled_end' => ['nullable', 'date', 'max:64'],
         ]);
 
         $active = (bool) $validated['enabled'];
@@ -706,6 +789,8 @@ class SystemGovernanceController extends Controller
         $success = $this->backupService->restoreBackup($id, $userId);
 
         if ($success) {
+            $this->flushPostRestoreCaches();
+
             return response()->json([
                 'status' => 'success',
                 'message' => "Database berhasil dipulihkan dari cadangan #{$id}.",
@@ -716,6 +801,71 @@ class SystemGovernanceController extends Controller
             'status' => 'error',
             'message' => "Gagal memulihkan database dari cadangan #{$id}. Silakan periksa log sistem.",
         ], Response::HTTP_INTERNAL_SERVER_ERROR);
+    }
+
+    /**
+     * Flush RBAC, IP firewall, governance settings, and analytics caches after database restore.
+     */
+    protected function flushPostRestoreCaches(): void
+    {
+        try {
+            app(PermissionService::class)->clearPermissionCache();
+        } catch (Throwable $e) {
+            Log::warning('SystemGovernanceController::flushPostRestoreCaches permission cache clear failed: '.$e->getMessage());
+        }
+
+        try {
+            $this->governanceService->invalidateIpRulesCache();
+            Cache::forget('sys_ip_access_rules_active');
+        } catch (Throwable $e) {
+            Log::warning('SystemGovernanceController::flushPostRestoreCaches IP rules cache clear failed: '.$e->getMessage());
+        }
+
+        try {
+            if (Schema::hasTable('system_settings')) {
+                $keys = DB::table('system_settings')->pluck('key')->all();
+                foreach ($keys as $key) {
+                    $settingKey = (string) $key;
+                    Cache::forget('sys_setting_'.$settingKey);
+                    if (str_contains($settingKey, '.')) {
+                        Cache::forget('sys_setting_'.str_replace('.', '_', $settingKey));
+                    } elseif (str_contains($settingKey, '_')) {
+                        Cache::forget('sys_setting_'.str_replace('_', '.', $settingKey));
+                    }
+                }
+            }
+        } catch (Throwable $e) {
+            Log::warning('SystemGovernanceController::flushPostRestoreCaches governance settings cache clear failed: '.$e->getMessage());
+        }
+
+        try {
+            foreach ([
+                'gis_geojson_banyumas',
+                'gis_summary',
+                'gis_thematic_intervals',
+                'dinas_analytics_summary',
+                'dinas_carrying_capacity_summary',
+                'carrying_capacity_factors',
+            ] as $staticKey) {
+                Cache::forget($staticKey);
+            }
+
+            $currentYear = (int) date('Y');
+            $years = range($currentYear - 3, $currentYear + 1);
+            $codes = ['SEMUA', 'ALL', 'SAPI_POTONG', 'SAPI_PERAH', 'KAMBING', 'KAMBING_PERAH', 'DOMBA', 'AYAM_POTONG', 'AYAM_TELUR'];
+            foreach ($years as $tahun) {
+                foreach (['all', '1', '2', '3', '4'] as $twKey) {
+                    foreach ($codes as $code) {
+                        Cache::forget("dinas_dashboard_payload_{$tahun}_{$twKey}_{$code}");
+                        Cache::forget("dinas_dashboard_payload_v2_{$tahun}_{$twKey}_{$code}");
+                    }
+                }
+            }
+
+            Cache::flush();
+        } catch (Throwable $e) {
+            Log::warning('SystemGovernanceController::flushPostRestoreCaches analytics/global cache flush failed: '.$e->getMessage());
+        }
     }
 
     /**
@@ -913,6 +1063,7 @@ class SystemGovernanceController extends Controller
         $userId = $request->user()?->id;
         $ipPattern = trim($validated['ip_address']);
         $ruleType = strtolower($validated['rule_type']);
+        $isActive = $request->boolean('is_active', true);
         $clientIp = trim((string) ($request->ip() ?? ''));
 
         if (in_array($ruleType, ['blacklist', 'block', 'deny'], true)
@@ -928,6 +1079,37 @@ class SystemGovernanceController extends Controller
             ], Response::HTTP_UNPROCESSABLE_ENTITY);
         }
 
+        if ($isActive
+            && in_array($ruleType, ['whitelist', 'allow'], true)
+            && $clientIp !== ''
+            && ! $this->ipMatchesPattern($clientIp, $ipPattern)
+        ) {
+            $existingWhitelistCoversClient = false;
+            if (Schema::hasTable('ip_access_rules')) {
+                $activeWhitelists = DB::table('ip_access_rules')
+                    ->where('is_active', true)
+                    ->whereIn('rule_type', ['whitelist', 'allow'])
+                    ->pluck('ip_address');
+
+                foreach ($activeWhitelists as $existingPattern) {
+                    if ($this->ipMatchesPattern($clientIp, (string) $existingPattern)) {
+                        $existingWhitelistCoversClient = true;
+                        break;
+                    }
+                }
+            }
+
+            if (! $existingWhitelistCoversClient) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Aturan whitelist harus mencakup alamat IP Anda saat ini untuk mencegah terkunci dari sistem.',
+                    'errors' => [
+                        'ip_address' => ['Aturan whitelist harus mencakup alamat IP Anda saat ini untuk mencegah terkunci dari sistem.'],
+                    ],
+                ], Response::HTTP_UNPROCESSABLE_ENTITY);
+            }
+        }
+
         try {
             if (! Schema::hasTable('ip_access_rules')) {
                 return response()->json([
@@ -940,7 +1122,7 @@ class SystemGovernanceController extends Controller
                 'ip_address' => $ipPattern,
                 'rule_type' => $ruleType,
                 'description' => $validated['description'] ?? null,
-                'is_active' => $request->boolean('is_active', true),
+                'is_active' => $isActive,
                 'created_by' => $userId,
                 'created_at' => now(),
                 'updated_at' => now(),
@@ -1571,7 +1753,7 @@ class SystemGovernanceController extends Controller
                 $provider = strtolower((string) config('chatbot.default_provider', 'gemini'));
                 if ($provider === 'ollama') {
                     $ollamaUrl = trim((string) config('chatbot.ollama_base_url', 'http://127.0.0.1:11434'));
-                    [$connected, $message] = $this->probeHttpEndpoint($ollamaUrl, 'Layanan AI Ollama');
+                    [$connected, $message] = $this->probeHttpEndpoint($ollamaUrl, 'Layanan AI Ollama', allowConfiguredOllama: true);
                 } else {
                     $apiKey = $provider === 'openai'
                         ? trim((string) config('chatbot.openai_api_key', ''))
@@ -1608,11 +1790,11 @@ class SystemGovernanceController extends Controller
     }
 
     /**
-     * Validate and probe an HTTP(S) integration endpoint with a bounded 2-second timeout.
+     * Validate and probe an HTTP(S) integration endpoint with a bounded 2-second timeout and DNS pinning.
      *
      * @return array{0: bool, 1: string}
      */
-    protected function probeHttpEndpoint(string $url, string $label): array
+    protected function probeHttpEndpoint(string $url, string $label, bool $allowConfiguredOllama = false): array
     {
         if ($url === '' || filter_var($url, FILTER_VALIDATE_URL) === false) {
             return [false, "URL endpoint {$label} belum dikonfigurasi atau format tidak valid."];
@@ -1628,13 +1810,19 @@ class SystemGovernanceController extends Controller
             return [false, "Host endpoint {$label} tidak valid."];
         }
 
-        if (! $this->isPublicRoutableHost($host)) {
-            Log::warning('SystemGovernanceController::probeHttpEndpoint blocked non-public host', [
-                'label' => $label,
-                'host' => $host,
-            ]);
+        $isConfiguredOllama = $allowConfiguredOllama && $this->matchesConfiguredOllamaEndpoint($url);
+        $pinnedIps = [];
 
-            return [false, "Endpoint {$label} ditolak karena mengarah ke alamat jaringan internal atau tidak valid."];
+        if (! $isConfiguredOllama) {
+            $pinnedIps = $this->resolvePublicRoutableIps($host);
+            if ($pinnedIps === []) {
+                Log::warning('SystemGovernanceController::probeHttpEndpoint blocked non-public host', [
+                    'label' => $label,
+                    'host' => $host,
+                ]);
+
+                return [false, "Endpoint {$label} ditolak karena mengarah ke alamat jaringan internal atau tidak valid."];
+            }
         }
 
         if (app()->runningUnitTests()) {
@@ -1644,9 +1832,19 @@ class SystemGovernanceController extends Controller
         }
 
         try {
+            $options = ['allow_redirects' => false];
+            if ($pinnedIps !== [] && filter_var(trim($host, '[]'), FILTER_VALIDATE_IP) === false && defined('CURLOPT_RESOLVE')) {
+                $port = (int) (parse_url($url, PHP_URL_PORT) ?: ($scheme === 'https' ? 443 : 80));
+                $pinnedIp = $pinnedIps[0];
+                $formattedIp = str_contains($pinnedIp, ':') ? "[{$pinnedIp}]" : $pinnedIp;
+                $options['curl'] = [
+                    CURLOPT_RESOLVE => ["{$host}:{$port}:{$formattedIp}"],
+                ];
+            }
+
             $response = Http::timeout(2)
                 ->connectTimeout(2)
-                ->withOptions(['allow_redirects' => false])
+                ->withOptions($options)
                 ->head($url);
             $status = $response->status();
             if ($status >= 200 && $status < 500) {
@@ -1666,13 +1864,44 @@ class SystemGovernanceController extends Controller
     }
 
     /**
+     * Check whether a probe URL strictly matches the server-configured Ollama base URL.
+     */
+    protected function matchesConfiguredOllamaEndpoint(string $url): bool
+    {
+        $configured = trim((string) config('chatbot.ollama_base_url', ''));
+        if ($configured === '') {
+            return false;
+        }
+
+        $targetScheme = strtolower((string) parse_url($url, PHP_URL_SCHEME));
+        $targetHost = strtolower(trim((string) parse_url($url, PHP_URL_HOST), '[]'));
+        $targetPort = (int) (parse_url($url, PHP_URL_PORT) ?: ($targetScheme === 'https' ? 443 : 80));
+
+        $cfgScheme = strtolower((string) parse_url($configured, PHP_URL_SCHEME));
+        $cfgHost = strtolower(trim((string) parse_url($configured, PHP_URL_HOST), '[]'));
+        $cfgPort = (int) (parse_url($configured, PHP_URL_PORT) ?: ($cfgScheme === 'https' ? 443 : 80));
+
+        return $targetScheme === $cfgScheme && $targetHost === $cfgHost && $targetPort === $cfgPort;
+    }
+
+    /**
      * Resolve IPv4/IPv6 DNS records for a host and verify every resolved IP is publicly routable.
      */
     protected function isPublicRoutableHost(string $host): bool
     {
+        return $this->resolvePublicRoutableIps($host) !== [];
+    }
+
+    /**
+     * Resolve IPv4/IPv6 addresses for a host and return them only if all resolved IPs are publicly routable.
+     *
+     * @return list<string>
+     */
+    protected function resolvePublicRoutableIps(string $host): array
+    {
         $normalizedHost = trim($host, " \t\n\r\0\x0B[]");
         if ($normalizedHost === '') {
-            return false;
+            return [];
         }
 
         $lowerHost = strtolower($normalizedHost);
@@ -1682,7 +1911,7 @@ class SystemGovernanceController extends Controller
             || str_ends_with($lowerHost, '.local')
             || str_ends_with($lowerHost, '.internal')
         ) {
-            return false;
+            return [];
         }
 
         $resolvedIps = [];
@@ -1713,25 +1942,39 @@ class SystemGovernanceController extends Controller
 
         $resolvedIps = array_values(array_unique($resolvedIps));
         if (empty($resolvedIps)) {
-            return false;
+            return [];
         }
 
         foreach ($resolvedIps as $ip) {
             if (! $this->isPublicRoutableIp($ip)) {
-                return false;
+                return [];
             }
         }
 
-        return true;
+        return $resolvedIps;
     }
 
     /**
-     * Verify a single IPv4 or IPv6 address is neither loopback, private, link-local, nor reserved.
+     * Verify a single IPv4 or IPv6 address is neither loopback, private, link-local, CGNAT, nor reserved.
      */
     protected function isPublicRoutableIp(string $ip): bool
     {
         if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false) {
             return false;
+        }
+
+        if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false) {
+            $ipLong = ip2long($ip);
+            if ($ipLong === false) {
+                return false;
+            }
+
+            // 100.64.0.0/10 (Carrier-Grade NAT, RFC 6598)
+            $cgnatStart = ip2long('100.64.0.0');
+            $cgnatMask = ~((1 << 22) - 1);
+            if (($ipLong & $cgnatMask) === ($cgnatStart & $cgnatMask)) {
+                return false;
+            }
         }
 
         if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false) {
@@ -1762,10 +2005,15 @@ class SystemGovernanceController extends Controller
                 return false;
             }
 
+            // ::/96 (IPv4-compatible IPv6)
+            if (substr($packed, 0, 12) === str_repeat("\x00", 12)) {
+                return false;
+            }
+
             // ::ffff:0:0/96 (IPv4-mapped IPv6)
             if (substr($packed, 0, 12) === "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xff\xff") {
                 $mappedIpv4 = @inet_ntop(substr($packed, 12));
-                if ($mappedIpv4 === false || filter_var($mappedIpv4, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false) {
+                if ($mappedIpv4 === false || ! $this->isPublicRoutableIp($mappedIpv4)) {
                     return false;
                 }
             }

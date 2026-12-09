@@ -2,10 +2,12 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\Role;
 use App\Models\User;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Schema;
 use Symfony\Component\HttpFoundation\Response;
 
 class EnsureUserRole
@@ -21,6 +23,10 @@ class EnsureUserRole
      */
     public function handle(Request $request, Closure $next, string ...$allowedRoles): Response
     {
+        if ((bool) config('portal.hide_legacy_paths', false) && $this->isLegacyHiddenRoute($request)) {
+            abort(Response::HTTP_NOT_FOUND);
+        }
+
         // 1. Resolve pengguna aktif (Auth Session, Bearer Token, atau X-User-Id Header hanya di environment testing)
         $user = null;
         try {
@@ -109,7 +115,7 @@ class EnsureUserRole
                 $request->session()->regenerateToken();
             }
 
-            if ($request->expectsJson() || (! $request->is('internal/admin', 'internal/dinas', 'admin/panel', 'admin/audit-logs') && $request->is('internal/*', 'admin/*', 'peta/*', 'analitik/*', 'laporan/*'))) {
+            if ($request->expectsJson() || (! $this->isBrowserPortalRoute($request) && $request->is('internal/*', 'admin/*', 'peta/*', 'analitik/*', 'laporan/*'))) {
                 return response()->json([
                     'status' => 'error',
                     'error_code' => 'ACCOUNT_INACTIVE',
@@ -128,8 +134,8 @@ class EnsureUserRole
         // Jika pengguna tidak terautentikasi
         if (! $user) {
             // Untuk web request (SPA shell routes atau browser biasa tanpa ekspektasi JSON), alihkan ke login
-            if (! $request->expectsJson() && $request->is('internal/admin', 'internal/dinas', 'admin/panel', 'admin/audit-logs')) {
-                return redirect()->route('internal.login');
+            if (! $request->expectsJson() && $this->isBrowserPortalRoute($request)) {
+                return $this->loginRedirectResponse();
             }
 
             if ($request->expectsJson() || $request->is('internal/*', 'admin/*', 'peta/*', 'analitik/*', 'laporan/*')) {
@@ -140,7 +146,7 @@ class EnsureUserRole
                 ], Response::HTTP_UNAUTHORIZED);
             }
 
-            return redirect()->route('internal.login');
+            return $this->loginRedirectResponse();
         }
 
         $role = strtolower((string) ($user->role ?? ''));
@@ -175,9 +181,12 @@ class EnsureUserRole
                 }
             }
             $allowed = array_values(array_unique($allowed));
+            $isSuperAdminOnly = $allowed === ['superadmin'];
+            $isAuthorized = in_array($role, $allowed, true)
+                || (! $isSuperAdminOnly && $this->isActiveCustomRole($role));
 
-            if (! in_array($role, $allowed, true)) {
-                if (! $request->expectsJson() && $request->is('internal/admin', 'internal/dinas', 'admin/panel', 'admin/audit-logs')) {
+            if (! $isAuthorized) {
+                if (! $request->expectsJson() && $this->isBrowserPortalRoute($request)) {
                     abort(403, "Akses Ditolak: Peran '{$role}' tidak memiliki izin untuk mengakses rute ini.");
                 }
 
@@ -206,5 +215,88 @@ class EnsureUserRole
         }
 
         return $next($request);
+    }
+
+    /**
+     * Check whether the given role slug matches an active custom RBAC role (excluding built-in and public roles).
+     */
+    private function isActiveCustomRole(string $role): bool
+    {
+        $builtInRoles = ['superadmin', 'admin', 'admin_dinas', 'staff', 'stakeholder', 'publik'];
+        if ($role === '' || in_array($role, $builtInRoles, true)) {
+            return false;
+        }
+
+        try {
+            if (! Schema::hasTable('roles')) {
+                return false;
+            }
+
+            return Role::query()
+                ->whereRaw('LOWER(slug) = ?', [$role])
+                ->where('is_active', true)
+                ->exists();
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    /**
+     * Determine whether the request targets a legacy portal path hidden in stealth mode.
+     */
+    private function isLegacyHiddenRoute(Request $request): bool
+    {
+        return $request->is(
+            'internal/dinas',
+            'dinas/dashboard',
+            'internal/admin',
+            'internal/admin/uat',
+            'admin/panel',
+            'admin/audit-logs'
+        );
+    }
+
+    /**
+     * Determine whether the request targets an interactive browser HTML portal route.
+     */
+    private function isBrowserPortalRoute(Request $request): bool
+    {
+        $opaquePrefix = trim((string) config('portal.opaque_prefix', 'p/tv-8f4a2c'), '/');
+        if ($opaquePrefix === '') {
+            $opaquePrefix = 'p/tv-8f4a2c';
+        }
+
+        return $request->is(
+            'internal/admin',
+            'internal/admin/uat',
+            'internal/dinas',
+            'dinas/dashboard',
+            'admin/panel',
+            'admin/audit-logs',
+            $opaquePrefix,
+            $opaquePrefix.'/peta',
+            $opaquePrefix.'/eksekutif',
+            $opaquePrefix.'/ruang',
+            $opaquePrefix.'/evaluasi',
+            $opaquePrefix.'/audit',
+            $opaquePrefix.'/*'
+        );
+    }
+
+    /**
+     * Build the login redirect response respecting stealth/legacy hiding configuration.
+     */
+    private function loginRedirectResponse(): Response
+    {
+        $opaquePrefix = trim((string) config('portal.opaque_prefix', 'p/tv-8f4a2c'), '/');
+        if ($opaquePrefix === '') {
+            $opaquePrefix = 'p/tv-8f4a2c';
+        }
+
+        if ((bool) config('portal.hide_legacy_paths', false)) {
+            return redirect('/'.$opaquePrefix);
+        }
+
+        return redirect()->route('internal.login');
     }
 }

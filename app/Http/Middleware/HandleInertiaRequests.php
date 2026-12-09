@@ -77,10 +77,26 @@ class HandleInertiaRequests extends Middleware
             ];
         }
 
+        $opaquePrefix = trim((string) config('portal.opaque_prefix', 'p/tv-8f4a2c'), '/');
+        if ($opaquePrefix === '') {
+            $opaquePrefix = 'p/tv-8f4a2c';
+        }
+
         return array_merge(parent::share($request), [
             'csrf_token' => Inertia::always(fn () => csrf_token()),
             'name' => config('app.name', 'TERNAKVERSE WebGIS Banyumas'),
             'appName' => config('app.name', 'TERNAKVERSE WebGIS Banyumas'),
+            'portal_urls' => [
+                'prefix' => '/'.$opaquePrefix,
+                'login' => '/'.$opaquePrefix,
+                'login_post' => '/'.$opaquePrefix.'/auth',
+                'logout_post' => '/'.$opaquePrefix.'/keluar',
+                'dinas' => '/'.$opaquePrefix.'/peta',
+                'dashboard' => '/'.$opaquePrefix.'/eksekutif',
+                'admin' => '/'.$opaquePrefix.'/ruang',
+                'uat' => '/'.$opaquePrefix.'/evaluasi',
+                'audit' => '/'.$opaquePrefix.'/audit',
+            ],
             'auth' => [
                 'user' => $userData,
             ],

@@ -22,7 +22,11 @@ class DynamicRbacSeeder extends Seeder
         $permissionService = app(PermissionService::class);
         $catalog = $permissionService->getDefaultCatalog();
 
-        // 1. Seed all 39 permissions
+        if (DB::getDriverName() === 'pgsql') {
+            DB::statement('ALTER TABLE users DROP CONSTRAINT IF EXISTS chk_users_role;');
+        }
+
+        // 1. Seed all 43 permissions across 11 modules from the dynamic catalog
         foreach ($catalog as $permData) {
             Permission::updateOrCreate(
                 ['slug' => $permData['slug']],
@@ -65,11 +69,11 @@ class DynamicRbacSeeder extends Seeder
             ]
         );
 
-        // 3. Assign all 39 permissions to Super Admin
+        // 3. Assign all 43 catalog permissions to Super Admin
         $allPermissionIds = Permission::pluck('id')->all();
         $superAdminRole->permissions()->sync($allPermissionIds);
 
-        // 4. Assign 28 operational permissions to Admin Dinas (excluding users.*, rbac.*, audit.*)
+        // 4. Assign 32 operational permissions to Admin Dinas (excluding users.*, rbac.*, audit.*)
         $operationalSlugs = $permissionService->getOperationalAdminDefaultSlugs();
         $adminPermissionIds = Permission::whereIn('slug', $operationalSlugs)->pluck('id')->all();
         $adminRole->permissions()->sync($adminPermissionIds);

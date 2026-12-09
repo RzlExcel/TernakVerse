@@ -237,7 +237,7 @@ class SystemLogService
         if (is_array($context)) {
             $redacted = [];
             foreach ($context as $k => $v) {
-                if (is_string($k) && preg_match('/^(?:password|passwd|pwd|secret|token|api_?key|api_?token|access_?token|refresh_?token|private_?key|client_?secret|secret_?key|key|db_password|gemini_api_key|openai_api_key|anthropic_api_key|groq_api_key|app_key)$/i', $k) === 1) {
+                if (is_string($k) && preg_match('/^(?:password|passwd|pwd|secret|token|api_?key|api_?token|access_?token|refresh_?token|session_?token|remember_?token|two_factor_secret|two_factor_recovery_codes|private_?key|client_?secret|secret_?key|key|db_password|gemini_api_key|openai_api_key|anthropic_api_key|groq_api_key|app_key)$/i', $k) === 1) {
                     $redacted[$k] = is_array($v) ? $this->redactContext($v) : '[REDACTED]';
                 } else {
                     $redacted[$k] = $this->redactContext($v);
@@ -279,7 +279,7 @@ class SystemLogService
         );
 
         // 3. Quoted sensitive key/value pairs (env, JSON, PHP dumps, query/header logs)
-        $sensitiveKeys = 'DB_PASSWORD|GEMINI_API_KEY|OPENAI_API_KEY|ANTHROPIC_API_KEY|GROQ_API_KEY|APP_KEY|AWS_SECRET_ACCESS_KEY|JWT_SECRET|MAIL_PASSWORD|REDIS_PASSWORD|PUSHER_APP_SECRET|api_key|apikey|api_token|access_token|refresh_token|client_secret|private_key|secret_key|password|passwd|pwd|key';
+        $sensitiveKeys = 'DB_PASSWORD|GEMINI_API_KEY|OPENAI_API_KEY|ANTHROPIC_API_KEY|GROQ_API_KEY|APP_KEY|AWS_SECRET_ACCESS_KEY|JWT_SECRET|MAIL_PASSWORD|REDIS_PASSWORD|PUSHER_APP_SECRET|api_key|apikey|api_token|access_token|refresh_token|session_token|remember_token|two_factor_secret|two_factor_recovery_codes|client_secret|private_key|secret_key|password|passwd|pwd|key';
 
         $text = (string) preg_replace(
             '/(["\']?\b(?:'.$sensitiveKeys.')\b["\']?\s*(?:=>|=|:)\s*)(?:"[^"\r\n]*"|\'[^\'\r\n]*\')/i',
@@ -293,6 +293,10 @@ class SystemLogService
             '$1[REDACTED]',
             $text
         );
+
+        // 5. Standalone API key tokens (Google Gemini AIza..., OpenAI/Groq sk-...)
+        $text = (string) preg_replace('/\bAIza[0-9A-Za-z\-_]{35}\b/', '[REDACTED]', $text);
+        $text = (string) preg_replace('/\bsk-[A-Za-z0-9_\-]{20,}\b/', '[REDACTED]', $text);
 
         return $text;
     }

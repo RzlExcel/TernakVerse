@@ -114,4 +114,18 @@ return [
 
     'password_timeout' => env('AUTH_PASSWORD_TIMEOUT', 10800),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Public Self-Registration Gate
+    |--------------------------------------------------------------------------
+    |
+    | Disabled by default outside automated testing. In production, public
+    | self-registration is unconditionally blocked regardless of this flag.
+    |
+    */
+
+    'registration_enabled' => env('AUTH_REGISTRATION_ENABLED') !== null
+        ? filter_var(env('AUTH_REGISTRATION_ENABLED'), FILTER_VALIDATE_BOOLEAN)
+        : (env('APP_ENV') === 'testing' ? null : false),
+
 ];

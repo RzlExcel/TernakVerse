@@ -17,6 +17,7 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
         then: function () {
             // Rute Portal WebGIS Publik (ternak.banyumaskab.go.id)
+            // Catatan: CheckIpAccessAndMaintenance sudah terpasang pada grup middleware 'api'
             Route::prefix('api/v1/public')
                 ->middleware('api')
                 ->name('public.')
@@ -61,6 +62,10 @@ return Application::configure(basePath: dirname(__DIR__))
             CheckIpAccessAndMaintenance::class,
             HandleAppearance::class,
             HandleInertiaRequests::class,
+        ]);
+
+        $middleware->api(append: [
+            CheckIpAccessAndMaintenance::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions) {

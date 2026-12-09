@@ -19,6 +19,15 @@ const page = usePage<SharedData>();
 const authUser = computed<User | null>(() => page.props.auth?.user ?? null);
 const { can } = usePermissions();
 
+const portalUrls = computed(() => {
+    const urls = (page.props as Record<string, any>)?.portal_urls ?? {};
+    return {
+        admin: typeof urls.admin === 'string' && urls.admin.trim() !== '' ? urls.admin : '/internal/admin',
+        dashboard: typeof urls.dashboard === 'string' && urls.dashboard.trim() !== '' ? urls.dashboard : '/dinas/dashboard',
+        logout_post: typeof urls.logout_post === 'string' && urls.logout_post.trim() !== '' ? urls.logout_post : '/internal/logout',
+    };
+});
+
 const isAdmin = computed(() => {
     const role = (authUser.value?.role || '').toLowerCase();
     return (
@@ -101,8 +110,11 @@ function handleLogout() {
     if (typeof window !== 'undefined') {
         localStorage.removeItem('ternakverse_role');
         localStorage.removeItem('ternakverse_name');
+        localStorage.removeItem('ternakverse_chatbot_conv_id');
+        localStorage.removeItem('ternakverse_chatbot_session_token');
+        localStorage.removeItem('ternakverse_chatbot_messages');
     }
-    router.post('/internal/logout');
+    router.post(portalUrls.value.logout_post);
 }
 
 function resetFilter() {
@@ -409,7 +421,7 @@ onMounted(() => {
                 <div class="flex items-center gap-1.5 shrink-0">
                     <Link
                         v-if="isAdmin"
-                        href="/internal/admin"
+                        :href="portalUrls.admin"
                         class="min-w-[44px] min-h-[44px] h-11 sm:min-w-0 sm:min-h-0 sm:h-8 px-2.5 rounded-xl dark:bg-emerald-500/10 bg-emerald-50 dark:hover:bg-emerald-500/20 hover:bg-emerald-100 border dark:border-emerald-500/30 border-emerald-300 dark:text-[#00D084] text-emerald-800 text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
                         title="Kembali ke Panel Admin"
                         aria-label="Kembali ke Panel Admin"
@@ -420,7 +432,7 @@ onMounted(() => {
                     </Link>
                     <Link
                         v-if="can('dashboard.view')"
-                        href="/dinas/dashboard"
+                        :href="portalUrls.dashboard"
                         class="min-h-[44px] h-11 sm:min-h-0 sm:h-8 px-2.5 sm:px-3 rounded-xl dark:bg-[#181818] bg-white hover:dark:bg-[#1E1E1E] hover:bg-[#E8EBE5] border dark:border-[#1E1E1E] border-[#E0E4DD] hover:dark:border-[#00D084]/40 hover:border-[#171B17] dark:text-[#F5F5F5] text-[#171B17] hover:dark:text-[#00D084] hover:text-[#171B17] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
                         title="Buka Dashboard Eksekutif Bento Dinas"
                         aria-label="Dashboard Analitik"
@@ -455,7 +467,7 @@ onMounted(() => {
                     :active-kategori="activeKategori"
                     :kecamatan-list="kecamatanList"
                     :quantiles="quantiles"
-                    current-role="dinas"
+                    :current-role="currentRole"
                     :selected-kecamatan-id="selectedKecamatanId"
                     :can-manage-layers="can('webgis.manage_layers')"
                     v-model:layerStates="layerStates"
@@ -471,7 +483,7 @@ onMounted(() => {
                     ref="leafletMapRef"
                     :selected-metric="selectedMetric"
                     :quantiles="quantiles"
-                    current-role="dinas"
+                    :current-role="currentRole"
                     :selected-kecamatan-id="selectedKecamatanId"
                     :layer-states="layerStates"
                     :kecamatan-list="kecamatanList"
@@ -484,7 +496,7 @@ onMounted(() => {
                     v-if="selectedKecamatan"
                     :kecamatan="selectedKecamatan"
                     :selected-metric="selectedMetric"
-                    current-role="dinas"
+                    :current-role="currentRole"
                     :selected-desa-id="selectedDesaId"
                     @close="selectedKecamatanId = undefined; selectedDesaId = null"
                     @drill-down="handleOpenRegionDetail"
@@ -537,7 +549,7 @@ onMounted(() => {
                         :active-kategori="activeKategori"
                         :kecamatan-list="kecamatanList"
                         :quantiles="quantiles"
-                        current-role="dinas"
+                        :current-role="currentRole"
                         :selected-kecamatan-id="selectedKecamatanId"
                         :can-manage-layers="can('webgis.manage_layers')"
                         v-model:layerStates="layerStates"
@@ -600,7 +612,7 @@ onMounted(() => {
             :is-open="isRegionDetailOpen"
             :kecamatan="selectedKecamatanForDetail"
             :selected-metric="selectedMetric"
-            current-role="dinas"
+            :current-role="currentRole"
             @close="isRegionDetailOpen = false"
             @focus-desa="handleSelectDesa"
         />

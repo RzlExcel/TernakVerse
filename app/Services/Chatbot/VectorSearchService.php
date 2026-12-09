@@ -40,11 +40,12 @@ class VectorSearchService
             return collect();
         }
 
+        $safeFilters = $this->sanitizeFilters($filters);
         $queryEmbedding = $this->embeddingService->generateEmbedding($query);
 
         if ($this->isPgVectorAvailable()) {
             try {
-                return $this->searchWithPgVector($queryEmbedding, $limit, $filters);
+                return $this->searchWithPgVector($queryEmbedding, $limit, $safeFilters);
             } catch (\Throwable $e) {
                 Log::warning('VectorSearchService: pgvector search failed, falling back to adaptive search', [
                     'error' => $e->getMessage(),
@@ -52,7 +53,36 @@ class VectorSearchService
             }
         }
 
-        return $this->searchAdaptive($query, $queryEmbedding, $limit, $filters);
+        return $this->searchAdaptive($query, $queryEmbedding, $limit, $safeFilters);
+    }
+
+    /**
+     * Filter metadata criteria keys against a strict alphanumeric/underscore allowlist.
+     *
+     * @param  array<string, mixed>  $filters
+     * @return array<string, mixed>
+     */
+    protected function sanitizeFilters(array $filters): array
+    {
+        $sanitized = [];
+        foreach ($filters as $key => $value) {
+            if (! $this->isValidMetadataFilterKey($key)) {
+                continue;
+            }
+            if ($value !== null && $value !== '') {
+                $sanitized[$key] = $value;
+            }
+        }
+
+        return $sanitized;
+    }
+
+    /**
+     * Validate metadata JSON path key against strict identifier pattern.
+     */
+    protected function isValidMetadataFilterKey(mixed $key): bool
+    {
+        return is_string($key) && preg_match('/^[a-zA-Z0-9_]{1,40}$/', $key) === 1;
     }
 
     /**
@@ -128,7 +158,7 @@ class VectorSearchService
             }
 
             foreach ($filters as $key => $value) {
-                if ($value !== null && $value !== '') {
+                if ($this->isValidMetadataFilterKey($key) && $value !== null && $value !== '') {
                     $queryBuilder->where("metadata->{$key}", $value);
                 }
             }
@@ -158,7 +188,7 @@ class VectorSearchService
         }
 
         foreach ($filters as $key => $value) {
-            if ($value !== null && $value !== '') {
+            if ($this->isValidMetadataFilterKey($key) && $value !== null && $value !== '') {
                 $queryBuilder->where("knowledge_chunks.metadata->{$key}", $value);
             }
         }
@@ -213,7 +243,7 @@ class VectorSearchService
 
         try {
             foreach ($filters as $key => $value) {
-                if ($value !== null && $value !== '') {
+                if ($this->isValidMetadataFilterKey($key) && $value !== null && $value !== '') {
                     $queryBuilder->where("metadata->{$key}", $value);
                 }
             }

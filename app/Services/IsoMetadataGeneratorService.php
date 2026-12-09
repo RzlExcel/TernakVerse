@@ -10,17 +10,45 @@ class IsoMetadataGeneratorService
      */
     public function generateIso19115Xml(string $datasetType = 'PETERNAKAN'): string
     {
-        $fileId = $datasetType === 'PENYAKIT'
-            ? 'ID-DINPERTAN-BMS-TERNAKVERSE-EWS-2026'
-            : 'ID-DINPERTAN-BMS-TERNAKVERSE-2026';
+        $normalizedType = strtoupper(trim($datasetType));
 
-        $title = $datasetType === 'PENYAKIT'
-            ? 'Data Geospasial Sebaran Kasus Penyakit Hewan Menular (PMK & LSD) Kabupaten Banyumas'
-            : 'Data Geospasial Populasi, Produksi Ternak, dan Rumah Potong Hewan Kabupaten Banyumas';
+        $catalog = [
+            'PETERNAKAN' => [
+                'fileId' => 'ID-DINPERTAN-BMS-TERNAKVERSE-2026',
+                'title' => 'Data Geospasial Populasi, Produksi Ternak, dan Rumah Potong Hewan Kabupaten Banyumas',
+                'abstract' => 'Dataset geospasial tematik komoditas peternakan (sapi potong, sapi perah, kambing, kambing perah, domba, unggas), produksi peternakan, dan sebaran fasilitas Rumah Potong Hewan (RPH) di 27 kecamatan Kabupaten Banyumas mengacu standar KUGI unsur ADMINISTRASI_AR_PETERNAKAN.',
+            ],
+            'PENYAKIT' => [
+                'fileId' => 'ID-DINPERTAN-BMS-TERNAKVERSE-EWS-2026',
+                'title' => 'Data Geospasial Sebaran Penyakit Hewan Menular (PMK dan LSD) Kabupaten Banyumas',
+                'abstract' => 'Dataset geospasial tematik kejadian dan zonasi risiko penyakit hewan menular (Penyakit Mulut dan Kuku / PMK dan Lumpy Skin Disease / LSD) tingkat kecamatan di Kabupaten Banyumas mengacu standar KUGI unsur ADMINISTRASI_AR_PENYAKITHEWAN.',
+            ],
+            'FASILITAS' => [
+                'fileId' => 'ID-DINPERTAN-BMS-TERNAKVERSE-FASILITAS-2026',
+                'title' => 'Data Geospasial Sebaran Fasilitas Peternakan (RPH, Puskeswan, dan Pasar Hewan) Kabupaten Banyumas',
+                'abstract' => 'Dataset geospasial titik lokasi, kapasitas layanan, status operasional, dan kontak fasilitas peternakan meliputi Rumah Potong Hewan (RPH), Pusat Kesehatan Hewan (Puskeswan), dan Pasar Hewan di 27 kecamatan Kabupaten Banyumas.',
+            ],
+            'POPULASI' => [
+                'fileId' => 'ID-DINPERTAN-BMS-TERNAKVERSE-POPULASI-2026',
+                'title' => 'Data Geospasial Populasi Ternak Menurut Komoditas dan Wilayah Kabupaten Banyumas',
+                'abstract' => 'Dataset geospasial tematik agregasi populasi ternak besar, ternak kecil, dan unggas per desa dan kecamatan beserta analisis daya dukung lahan hijauan makanan ternak (HMT) di Kabupaten Banyumas.',
+            ],
+            'KASUS' => [
+                'fileId' => 'ID-DINPERTAN-BMS-TERNAKVERSE-KASUS-2026',
+                'title' => 'Data Geospasial Surveilans Kejadian Kasus Wabah Ternak (EWS) Kabupaten Banyumas',
+                'abstract' => 'Dataset geospasial laporan surveilans epidemiologi kasus suspek, positif, sembuh, mati, dan aktif penyakit hewan menular strategis beserta status peringatan dini (Early Warning System) di Kabupaten Banyumas.',
+            ],
+            'KOMODITAS' => [
+                'fileId' => 'ID-DINPERTAN-BMS-TERNAKVERSE-KOMODITAS-2026',
+                'title' => 'Data Geospasial Sebaran Komoditas dan Produksi Hasil Peternakan Kabupaten Banyumas',
+                'abstract' => 'Dataset geospasial tematik katalog komoditas peternakan (sapi potong, sapi perah, kambing, kambing perah, domba, unggas) serta capaian produksi daging, susu, dan telur di 27 kecamatan Kabupaten Banyumas.',
+            ],
+        ];
 
-        $abstract = $datasetType === 'PENYAKIT'
-            ? 'Dataset geospasial tematik kejadian dan zonasi risiko penyakit hewan menular (Penyakit Mulut dan Kuku / PMK dan Lumpy Skin Disease / LSD) tingkat kecamatan di Kabupaten Banyumas mengacu standar KUGI unsur ADMINISTRASI_AR_PENYAKITHEWAN.'
-            : 'Dataset geospasial tematik komoditas peternakan (sapi potong, sapi perah, kambing, domba, unggas), produksi peternakan, dan sebaran fasilitas Rumah Potong Hewan (RPH) di 27 kecamatan Kabupaten Banyumas mengacu standar KUGI unsur ADMINISTRASI_AR_PETERNAKAN.';
+        $meta = $catalog[$normalizedType] ?? $catalog['PETERNAKAN'];
+        $fileId = htmlspecialchars($meta['fileId'], ENT_XML1 | ENT_QUOTES, 'UTF-8');
+        $title = htmlspecialchars($meta['title'], ENT_XML1 | ENT_QUOTES, 'UTF-8');
+        $abstract = htmlspecialchars($meta['abstract'], ENT_XML1 | ENT_QUOTES, 'UTF-8');
 
         $dateStamp = date('Y-m-d');
         $pubDate = '2026-09-30';

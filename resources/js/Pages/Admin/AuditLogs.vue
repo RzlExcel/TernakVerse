@@ -35,7 +35,7 @@
               <span>Kembali ke Panel Admin</span>
             </a>
             <a
-              href="/internal/admin"
+              :href="portalUrls.admin"
               class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm transition-colors"
             >
               <LayoutDashboard class="w-3.5 h-3.5" />
@@ -184,8 +184,8 @@
         </div>
       </section>
 
-      <!-- RAW CONTRACT PROPS INSPECTOR (COLLAPSED BY DEFAULT) -->
-      <section class="bg-white dark:bg-[#111111] border border-slate-200 dark:border-[#1E1E1E] rounded-xl p-4 shadow-sm">
+      <!-- RAW CONTRACT PROPS INSPECTOR (DEV ONLY, COLLAPSED BY DEFAULT) -->
+      <section v-if="isDev" class="bg-white dark:bg-[#111111] border border-slate-200 dark:border-[#1E1E1E] rounded-xl p-4 shadow-sm">
         <div class="flex items-center justify-between gap-3">
           <div class="flex items-center gap-2">
             <Terminal class="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
@@ -203,9 +203,9 @@
           </button>
         </div>
         <pre
-          v-if="showRaw"
+          v-if="isDev && showRaw"
           class="mt-3 p-4 rounded-lg bg-[#090909] text-sky-300 font-mono text-[11px] leading-relaxed max-h-80 overflow-auto border border-[#1E1E1E]"
-        >{{ $props }}</pre>
+        >{{ sanitizedRawProps }}</pre>
       </section>
     </main>
   </div>
@@ -213,6 +213,7 @@
 
 <script setup lang="ts">
 import { ref, computed } from 'vue'
+import { usePage } from '@inertiajs/vue3'
 import ThemeToggle from '@/components/ternakverse/ThemeToggle.vue'
 import {
   FileSearch,
@@ -231,8 +232,26 @@ const props = defineProps<{
   appName?: string
 }>()
 
+const page = usePage()
+const isDev = import.meta.env.DEV
+
+const portalUrls = computed(() => {
+  const raw = (page.props as { portal_urls?: Record<string, string> } | undefined)?.portal_urls
+  return {
+    admin: raw?.admin || '/internal/admin',
+  }
+})
+
 const showRaw = ref(false)
 const searchQuery = ref('')
+
+const sanitizedRawProps = computed(() => {
+  const safe: Record<string, unknown> = { ...props }
+  if ('csrf_token' in safe) {
+    safe.csrf_token = '[REDACTED]'
+  }
+  return JSON.stringify(safe, null, 2)
+})
 const selectedAction = ref<'ALL' | 'CREATE' | 'UPDATE' | 'DELETE' | 'CONFIG_CHANGE'>('ALL')
 
 const actionFilters = [

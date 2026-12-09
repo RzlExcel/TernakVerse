@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, onMounted, onUnmounted } from 'vue';
-import { Link } from '@inertiajs/vue3';
-import { Satellite, RotateCcw, HelpCircle, Menu, X, LogIn, LayoutDashboard, Compass } from 'lucide-vue-next';
+import { Link, usePage } from '@inertiajs/vue3';
+import { Satellite, RotateCcw, HelpCircle, Menu, X, LayoutDashboard, Compass } from 'lucide-vue-next';
 import ThemeToggle from '@/components/ternakverse/ThemeToggle.vue';
 import VetaLogo from '@/components/ternakverse/VetaLogo.vue';
+import type { SharedData } from '@/types';
 
 interface WebGisHeaderProps {
     mapEngine: 'real' | 'vector';
@@ -23,10 +24,46 @@ const emit = defineEmits<{
     (e: 'update:mapEngine', val: 'real' | 'vector'): void;
     (e: 'resetFilter'): void;
     (e: 'openHelp'): void;
+    (e: 'openStealthLogin'): void;
 }>();
+
+const page = usePage<SharedData>();
+const isAuthenticated = computed(() => Boolean(page.props.auth?.user));
+
+const portalUrls = computed(() => {
+    const urls = (page.props as Record<string, any>)?.portal_urls ?? {};
+    return {
+        admin: typeof urls.admin === 'string' && urls.admin.trim() !== '' ? urls.admin : '/internal/admin',
+        dinas: typeof urls.dinas === 'string' && urls.dinas.trim() !== '' ? urls.dinas : '/internal/dinas',
+    };
+});
 
 const isMobileMenuOpen = ref(false);
 const mobileMenuRef = ref<HTMLElement | null>(null);
+
+const logoClickCount = ref(0);
+let logoClickTimer: ReturnType<typeof setTimeout> | null = null;
+
+function handleBrandLogoClick(): void {
+    if (isAuthenticated.value) return;
+
+    logoClickCount.value += 1;
+    if (logoClickTimer) {
+        clearTimeout(logoClickTimer);
+    }
+
+    if (logoClickCount.value >= 3) {
+        logoClickCount.value = 0;
+        logoClickTimer = null;
+        emit('openStealthLogin');
+        return;
+    }
+
+    logoClickTimer = setTimeout(() => {
+        logoClickCount.value = 0;
+        logoClickTimer = null;
+    }, 900);
+}
 
 const isAdminRole = computed(() => {
     const role = (props.currentRole || '').toLowerCase();
@@ -83,6 +120,10 @@ onMounted(() => {
 onUnmounted(() => {
     document.removeEventListener('click', handleClickOutside);
     window.removeEventListener('keydown', handleKeydown);
+    if (logoClickTimer) {
+        clearTimeout(logoClickTimer);
+        logoClickTimer = null;
+    }
 });
 </script>
 
@@ -91,7 +132,9 @@ onUnmounted(() => {
         <!-- Sisi Kiri: Brand Logo, Judul & Status Badge -->
         <div class="flex items-center gap-2.5 md:gap-3 lg:gap-4 min-w-0 flex-1">
             <!-- Brand Icon: Pure Veta logo without background container box -->
-            <VetaLogo size="lg" :glow="true" class="shrink-0" />
+            <div class="shrink-0" @click="handleBrandLogoClick">
+                <VetaLogo size="lg" :glow="true" class="shrink-0" />
+            </div>
 
             <!-- Brand Name & Subtitle -->
             <div class="flex flex-col min-w-0">
@@ -147,8 +190,8 @@ onUnmounted(() => {
 
             <!-- Role / Portal Action Link (Desktop / Tablet >= md) -->
             <Link
-                v-if="isAdminRole"
-                href="/internal/admin"
+                v-if="isAuthenticated && isAdminRole"
+                :href="portalUrls.admin"
                 class="hidden md:inline-flex items-center gap-1.5 h-8 px-2.5 lg:px-3 rounded-lg dark:bg-[#00D084]/15 bg-[#171B17] hover:dark:bg-[#00D084]/25 hover:bg-[#282828] border dark:border-[#00D084]/40 border-[#171B17] dark:text-[#00D084] text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
                 title="Kembali ke Panel Admin"
             >
@@ -156,8 +199,8 @@ onUnmounted(() => {
                 <span class="hidden xl:inline">&larr; Kembali ke Panel Admin</span>
             </Link>
             <Link
-                v-else-if="isDinasRole"
-                href="/internal/dinas"
+                v-else-if="isAuthenticated && isDinasRole"
+                :href="portalUrls.dinas"
                 class="hidden md:inline-flex items-center gap-1.5 h-8 px-3 rounded-lg dark:bg-[#00D084]/15 bg-[#171B17] hover:dark:bg-[#00D084]/25 hover:bg-[#282828] border dark:border-[#00D084]/40 border-[#171B17] dark:text-[#00D084] text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
             >
                 <span>Portal Dinas</span>
@@ -242,11 +285,14 @@ onUnmounted(() => {
                             <span>Bantuan Penggunaan Peta</span>
                         </button>
 
-                        <div class="my-1 border-t border-[#E0E4DD] dark:border-[#1E1E1E]"></div>
+                        <div
+                            v-if="isAuthenticated && (isAdminRole || isDinasRole)"
+                            class="my-1 border-t border-[#E0E4DD] dark:border-[#1E1E1E]"
+                        ></div>
 
                         <Link
-                            v-if="isAdminRole"
-                            href="/internal/admin"
+                            v-if="isAuthenticated && isAdminRole"
+                            :href="portalUrls.admin"
                             role="menuitem"
                             @click="isMobileMenuOpen = false"
                             class="w-full min-h-11 px-3 rounded-lg dark:bg-[#00D084]/15 bg-[#171B17] hover:dark:bg-[#00D084]/25 hover:bg-[#282828] border dark:border-[#00D084]/40 border-[#171B17] dark:text-[#00D084] text-white text-xs font-semibold flex items-center gap-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
@@ -255,24 +301,14 @@ onUnmounted(() => {
                             <span>Kembali ke Panel Admin</span>
                         </Link>
                         <Link
-                            v-else-if="isDinasRole"
-                            href="/internal/dinas"
+                            v-else-if="isAuthenticated && isDinasRole"
+                            :href="portalUrls.dinas"
                             role="menuitem"
                             @click="isMobileMenuOpen = false"
                             class="w-full min-h-11 px-3 rounded-lg dark:bg-[#00D084]/15 bg-[#171B17] hover:dark:bg-[#00D084]/25 hover:bg-[#282828] border dark:border-[#00D084]/40 border-[#171B17] dark:text-[#00D084] text-white text-xs font-semibold flex items-center gap-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
                         >
                             <Compass class="w-4 h-4 shrink-0" />
                             <span>Portal Dinas</span>
-                        </Link>
-                        <Link
-                            v-else
-                            href="/internal/login"
-                            role="menuitem"
-                            @click="isMobileMenuOpen = false"
-                            class="w-full min-h-11 px-3 rounded-lg dark:bg-[#00D084]/15 bg-[#171B17] hover:dark:bg-[#00D084]/25 hover:bg-[#282828] border dark:border-[#00D084]/40 border-[#171B17] dark:text-[#00D084] text-white text-xs font-semibold flex items-center gap-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
-                        >
-                            <LogIn class="w-4 h-4 shrink-0" />
-                            <span>Login Portal Internal</span>
                         </Link>
                     </div>
                 </div>

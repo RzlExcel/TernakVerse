@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue';
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
 import { Head, usePage } from '@inertiajs/vue3';
 import type { SharedData, User } from '../../types';
 import { KECAMATAN_LIST, METRIC_LIST, KecamatanData, MetricDefinition, calculateQuantiles } from '../../data/banyumasData';
@@ -11,11 +11,13 @@ import SelectedRegionPanel from '../../components/ternakverse/SelectedRegionPane
 import RegionDetailAnalyticsModal from '../../components/ternakverse/RegionDetailAnalyticsModal.vue';
 import ChatbotDrawer from '../../components/ternakverse/ChatbotDrawer.vue';
 import DiagnosticBox from '../../components/ternakverse/DiagnosticBox.vue';
+import StealthLoginModal from '../../components/ternakverse/StealthLoginModal.vue';
 import { HelpCircle, X, SlidersHorizontal } from 'lucide-vue-next';
 
 // Autentikasi & Role Pengguna Dinamis
 const page = usePage<SharedData>();
 const authUser = computed<User | null>(() => page.props.auth?.user ?? null);
+const isAuthenticated = computed(() => Boolean(authUser.value));
 
 const currentRole = computed<'publik' | 'dinas' | 'admin'>(() => {
     const role = (authUser.value?.role || '').toLowerCase();
@@ -87,6 +89,13 @@ const isHelpOpen = ref(false);
 const isMobileFilterOpen = ref(false);
 const isRegionDetailOpen = ref(false);
 const selectedKecamatanForDetail = ref<KecamatanData | null>(null);
+const showStealthLogin = ref(false);
+
+function openStealthLogin() {
+    if (!isAuthenticated.value) {
+        showStealthLogin.value = true;
+    }
+}
 
 function handleOpenRegionDetail(kec?: KecamatanData | null) {
     selectedKecamatanForDetail.value = kec ?? selectedKecamatan.value;
@@ -140,6 +149,13 @@ function resetFilter() {
 }
 
 function handleKeyDown(e: KeyboardEvent) {
+    if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'l') {
+        if (!isAuthenticated.value) {
+            e.preventDefault();
+            showStealthLogin.value = true;
+        }
+        return;
+    }
     if (e.key === 'Escape') {
         selectedKecamatanId.value = undefined;
         selectedDesaId.value = null;
@@ -147,6 +163,7 @@ function handleKeyDown(e: KeyboardEvent) {
         isHelpOpen.value = false;
         isMobileFilterOpen.value = false;
         isRegionDetailOpen.value = false;
+        showStealthLogin.value = false;
     }
 }
 
@@ -229,7 +246,7 @@ onMounted(() => {
     void syncPublicZonasiFromDb();
 });
 
-onUnmounted(() => {
+onBeforeUnmount(() => {
     window.removeEventListener('keydown', handleKeyDown);
 });
 </script>
@@ -248,6 +265,7 @@ onUnmounted(() => {
             :user-role-title="userRoleTitle"
             @resetFilter="resetFilter"
             @openHelp="isHelpOpen = true"
+            @openStealthLogin="openStealthLogin"
         />
 
         <!-- EMERGENCY BROADCAST BANNER -->
@@ -262,7 +280,7 @@ onUnmounted(() => {
                     :active-kategori="activeKategori"
                     :kecamatan-list="kecamatanList"
                     :quantiles="quantiles"
-                    :current-role="currentRole"
+                    current-role="publik"
                     :selected-kecamatan-id="selectedKecamatanId"
                     v-model:layerStates="layerStates"
                     @update:active-kategori="activeKategori = $event"
@@ -278,7 +296,7 @@ onUnmounted(() => {
                     ref="leafletMapRef"
                     :selected-metric="selectedMetric"
                     :quantiles="quantiles"
-                    :current-role="currentRole"
+                    current-role="publik"
                     :selected-kecamatan-id="selectedKecamatanId"
                     :layer-states="layerStates"
                     :kecamatan-list="kecamatanList"
@@ -291,7 +309,7 @@ onUnmounted(() => {
                     v-if="selectedKecamatan"
                     :kecamatan="selectedKecamatan"
                     :selected-metric="selectedMetric"
-                    :current-role="currentRole"
+                    current-role="publik"
                     :selected-desa-id="selectedDesaId"
                     @close="selectedKecamatanId = undefined; selectedDesaId = null"
                     @drill-down="handleOpenRegionDetail"
@@ -318,6 +336,7 @@ onUnmounted(() => {
             <ChatbotDrawer
                 :kecamatan-list="kecamatanList"
                 :is-open="isChatOpen"
+                :current-role="'publik'"
                 @open="isChatOpen = true"
                 @close="isChatOpen = false"
             />
@@ -353,7 +372,7 @@ onUnmounted(() => {
                         :active-kategori="activeKategori"
                         :kecamatan-list="kecamatanList"
                         :quantiles="quantiles"
-                        :current-role="currentRole"
+                        current-role="publik"
                         :selected-kecamatan-id="selectedKecamatanId"
                         v-model:layerStates="layerStates"
                         @update:active-kategori="activeKategori = $event"
@@ -422,6 +441,9 @@ onUnmounted(() => {
             @close="isRegionDetailOpen = false"
             @focus-desa="handleSelectDesa"
         />
+
+        <!-- Stealth Login Modal (Guest Only: Ctrl+Shift+L or Triple-Click VETA Logo) -->
+        <StealthLoginModal :open="showStealthLogin" @close="showStealthLogin = false" />
 
         <!-- Diagnostic Box -->
         <DiagnosticBox />

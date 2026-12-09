@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue';
-import { Head, router } from '@inertiajs/vue3';
+import { Head, router, usePage } from '@inertiajs/vue3';
 import { getCsrfToken, refreshCsrfToken } from '@/lib/csrf';
+import { usePermissions } from '@/composables/ternakverse/usePermissions';
 import {
     ClipboardCheck,
     CheckCircle2,
@@ -65,6 +66,39 @@ const props = withDefaults(defineProps<Props>(), {
 const emit = defineEmits<{
     (e: 'showToast', message: string): void;
 }>();
+
+const page = usePage();
+const { can } = usePermissions();
+const portalUrls = computed(() => {
+    const raw = (page.props as { portal_urls?: Record<string, string> } | undefined)?.portal_urls;
+    return {
+        admin: raw?.admin || '/internal/admin',
+    };
+});
+
+async function fetchWithCsrf(url: string, options: RequestInit = {}): Promise<Response> {
+    const execute = (token: string) =>
+        fetch(url, {
+            ...options,
+            credentials: 'include',
+            headers: {
+                Accept: 'application/json',
+                'X-Requested-With': 'XMLHttpRequest',
+                'X-CSRF-TOKEN': token,
+                ...(options.headers || {}),
+            },
+        });
+
+    let token = getCsrfToken();
+    if (!token) {
+        token = await refreshCsrfToken();
+    }
+    let response = await execute(token || '');
+    if (response.status === 419) {
+        response = await execute((await refreshCsrfToken()) || '');
+    }
+    return response;
+}
 
 // ==========================================
 // 1. DATA MASTER & DEFAULT FALLBACKS
@@ -170,6 +204,7 @@ async function fetchMetrics(): Promise<void> {
     isLoadingMetrics.value = true;
     try {
         const res = await fetch('/admin/api/uat/dashboard', {
+            credentials: 'include',
             headers: {
                 Accept: 'application/json',
             },
@@ -199,6 +234,7 @@ async function fetchSubmissions(page = 1): Promise<void> {
         if (dateTo.value) params.append('date_to', dateTo.value);
 
         const res = await fetch(`/admin/api/uat/submissions?${params.toString()}`, {
+            credentials: 'include',
             headers: {
                 Accept: 'application/json',
             },
@@ -260,6 +296,7 @@ async function openDetailModal(sub: any): Promise<void> {
 
     try {
         const res = await fetch(`/admin/api/uat/submissions/${sub.id}`, {
+            credentials: 'include',
             headers: { Accept: 'application/json' },
         });
         if (res.ok) {
@@ -298,21 +335,11 @@ async function confirmDelete(): Promise<void> {
     if (!submissionToDelete.value) return;
     isDeleting.value = true;
     try {
-        let token = getCsrfToken();
-        if (!token) {
-            token = await refreshCsrfToken();
-        }
-
-        const res = await fetch(`/admin/api/uat/submissions/${submissionToDelete.value.id}`, {
+        const res = await fetchWithCsrf(`/admin/api/uat/submissions/${submissionToDelete.value.id}`, {
             method: 'DELETE',
-            headers: {
-                Accept: 'application/json',
-                'X-CSRF-TOKEN': token || '',
-                'X-Requested-With': 'XMLHttpRequest',
-            },
         });
 
-        const json = await res.json();
+        const json = await res.json().catch(() => ({}));
         if (!res.ok || !json.success) {
             throw new Error(json.message || 'Gagal menghapus rekaman data UAT');
         }
@@ -322,7 +349,7 @@ async function confirmDelete(): Promise<void> {
         await Promise.all([fetchMetrics(), fetchSubmissions(pagination.value.current_page)]);
     } catch (err: any) {
         console.error('Error deleting submission:', err);
-        alert(err.message || 'Terjadi kesalahan saat menghapus data.');
+        triggerToast(err.message || 'Terjadi kesalahan saat menghapus data.');
     } finally {
         isDeleting.value = false;
     }
@@ -410,25 +437,15 @@ async function submitImport(): Promise<void> {
     uploadError.value = null;
 
     try {
-        let token = getCsrfToken();
-        if (!token) {
-            token = await refreshCsrfToken();
-        }
-
         const formData = new FormData();
         formData.append('file', selectedFile.value);
 
-        const res = await fetch('/admin/api/uat/import', {
+        const res = await fetchWithCsrf('/admin/api/uat/import', {
             method: 'POST',
-            headers: {
-                Accept: 'application/json',
-                'X-CSRF-TOKEN': token || '',
-                'X-Requested-With': 'XMLHttpRequest',
-            },
             body: formData,
         });
 
-        const json = await res.json();
+        const json = await res.json().catch(() => ({}));
         if (!res.ok || json.success === false) {
             throw new Error(json.message || 'Gagal mengimpor berkas UAT Google Form.');
         }
@@ -470,19 +487,19 @@ function copyFormLink(): void {
 }
 
 function openPublicForm(): void {
-    window.open('/uat', '_blank');
+    window.open('/uat', '_blank', 'noopener,noreferrer');
 }
 
 function exportPdf(): void {
-    window.open('/admin/api/uat/export/pdf', '_blank');
+    window.open('/admin/api/uat/export/pdf', '_blank', 'noopener,noreferrer');
 }
 
 function exportExcel(): void {
-    window.open('/admin/api/uat/export/excel', '_blank');
+    window.open('/admin/api/uat/export/excel', '_blank', 'noopener,noreferrer');
 }
 
 function exportSinglePdf(id: number): void {
-    window.open(`/admin/api/uat/submissions/${id}/export/pdf`, '_blank');
+    window.open(`/admin/api/uat/submissions/${id}/export/pdf`, '_blank', 'noopener,noreferrer');
 }
 
 function refreshAll(): void {
@@ -779,7 +796,7 @@ onMounted(() => {
                 <button
                     v-if="!isEmbedded"
                     type="button"
-                    @click="router.visit('/internal/admin')"
+                    @click="router.visit(portalUrls.admin)"
                     class="h-9 px-3 rounded-xl border dark:border-[#1E2622] border-[#E0E4DD] dark:bg-[#181818] bg-white dark:text-[#F5F5F5] text-[#171B17] hover:bg-[#EDEFEB] dark:hover:bg-[#1E1E1E] text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
                     title="Kembali ke Panel Utama Admin"
                 >
@@ -810,6 +827,7 @@ onMounted(() => {
 
                 <!-- Ekspor PDF Resmi -->
                 <button
+                    v-if="can('uat.export')"
                     type="button"
                     @click="exportPdf"
                     class="h-9 px-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
@@ -821,6 +839,7 @@ onMounted(() => {
 
                 <!-- Ekspor Excel Multi-Sheet -->
                 <button
+                    v-if="can('uat.export')"
                     type="button"
                     @click="exportExcel"
                     class="h-9 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
@@ -832,6 +851,7 @@ onMounted(() => {
 
                 <!-- Import Google Form -->
                 <button
+                    v-if="can('uat.import')"
                     type="button"
                     @click="openImportModal"
                     class="h-9 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
@@ -1430,6 +1450,7 @@ onMounted(() => {
 
                                     <!-- Single PDF Button -->
                                     <button
+                                        v-if="can('uat.export')"
                                         type="button"
                                         @click="exportSinglePdf(sub.id)"
                                         class="h-8 w-8 rounded-lg border dark:border-[#1E2622] border-[#E0E4DD] dark:bg-[#181818] bg-white dark:text-[#F5F5F5] text-[#171B17] hover:bg-[#EDEFEB] dark:hover:bg-[#1E1E1E] flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
@@ -1441,6 +1462,7 @@ onMounted(() => {
 
                                     <!-- Delete Button -->
                                     <button
+                                        v-if="can('uat.delete')"
                                         type="button"
                                         @click="openDeleteModal(sub)"
                                         class="h-8 w-8 rounded-lg border border-rose-500/20 bg-rose-500/10 text-rose-600 hover:bg-rose-500/20 flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
@@ -1725,7 +1747,7 @@ onMounted(() => {
                 <div class="p-4 border-t dark:border-[#1E2622] border-[#E0E4DD] flex items-center justify-between shrink-0 bg-[#F9FAF8] dark:bg-[#181818]">
                     <button
                         type="button"
-                        v-if="selectedDetailSubmission"
+                        v-if="selectedDetailSubmission && can('uat.export')"
                         @click="exportSinglePdf(selectedDetailSubmission.id)"
                         class="h-9 px-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
                     >
@@ -1748,7 +1770,7 @@ onMounted(() => {
         <!-- 6. MODAL KONFIRMASI HAPUS                           -->
         <!-- ==================================================== -->
         <div
-            v-if="isDeleteModalOpen"
+            v-if="isDeleteModalOpen && can('uat.delete')"
             class="fixed inset-0 z-50 flex items-center justify-center p-4"
             role="dialog"
             aria-modal="true"
@@ -1796,7 +1818,7 @@ onMounted(() => {
         <!-- 7. MODAL IMPORT GOOGLE FORM                         -->
         <!-- ==================================================== -->
         <div
-            v-if="isImportModalOpen"
+            v-if="isImportModalOpen && can('uat.import')"
             class="fixed inset-0 z-50 flex items-center justify-center p-4"
             role="dialog"
             aria-modal="true"

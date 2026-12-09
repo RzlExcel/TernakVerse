@@ -70,6 +70,7 @@ interface Submission {
 
 interface Props {
     submission?: Submission | null;
+    pdf_download_url?: string | null;
 }
 
 const props = defineProps<Props>();
@@ -449,8 +450,10 @@ function printReceipt(): void {
                             </button>
 
                             <a
-                                :href="`/internal/admin/uat/submissions/${submission.id}/export/pdf`"
+                                v-if="props.pdf_download_url"
+                                :href="props.pdf_download_url"
                                 target="_blank"
+                                rel="noopener noreferrer"
                                 class="h-10 px-4 text-xs font-bold rounded-xl bg-white dark:bg-[#1E293B] border border-[#E0E4DD] dark:border-[#334155] text-[#171B17] dark:text-white hover:bg-[#F1F5F9] dark:hover:bg-[#283548] transition-colors inline-flex items-center gap-2 shadow-tv-sm"
                                 title="Unduh lembar hasil pengujian dalam format PDF resmi"
                             >

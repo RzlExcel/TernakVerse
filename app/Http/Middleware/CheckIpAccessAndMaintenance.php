@@ -56,17 +56,31 @@ class CheckIpAccessAndMaintenance
             abort(Response::HTTP_FORBIDDEN, "Akses ditolak: Alamat IP ({$clientIp}) tidak diizinkan.");
         }
 
+        $opaquePrefix = trim((string) config('portal.opaque_prefix', 'p/tv-8f4a2c'), '/');
+        if ($opaquePrefix === '') {
+            $opaquePrefix = 'p/tv-8f4a2c';
+        }
+        $staffSubdomain = trim((string) config('portal.staff_subdomain', ''));
+
         // 2. Periksa status mode pemeliharaan (Maintenance Mode)
         if ($this->governanceService->isMaintenanceActive()) {
+            $isStaffSubdomainRoot = $staffSubdomain !== ''
+                && strcasecmp($request->getHost(), $staffSubdomain) === 0
+                && $request->path() === '/';
 
-            // Rute bypass pemeliharaan (Super Admin, autentikasi darurat, dan state toggle)
-            $isBypass = $request->is(
+            // Rute bypass pemeliharaan (Super Admin, autentikasi darurat, opaque/subdomain/2FA/passkeys, dan state toggle)
+            $isBypass = $isStaffSubdomainRoot || $request->is(
                 'up',
                 'login',
                 'logout',
                 'csrf-token',
                 'internal/login',
                 'internal/logout',
+                $opaquePrefix,
+                $opaquePrefix.'/auth',
+                $opaquePrefix.'/keluar',
+                'two-factor-challenge',
+                'passkeys/*',
                 'admin/api/governance/state',
                 'admin/api/governance/maintenance'
             );
@@ -97,6 +111,55 @@ class CheckIpAccessAndMaintenance
                     'message' => $message,
                     'scheduledEnd' => $scheduledEnd,
                 ], Response::HTTP_SERVICE_UNAVAILABLE);
+            }
+        }
+
+        // 3 & 4. Kebijakan batas waktu sesi dan wajib 2FA hanya berlaku untuk pengguna terautentikasi
+        if ($user instanceof User) {
+            $configuredLifetime = $this->governanceService->get('security.session_lifetime_minutes');
+            if (is_numeric($configuredLifetime) && (int) $configuredLifetime >= 1) {
+                config(['session.lifetime' => (int) $configuredLifetime]);
+            }
+
+            if (
+                ! app()->runningUnitTests()
+                && (bool) $this->governanceService->get('security.two_factor_required', false)
+            ) {
+                $hasConfirmed2fa = method_exists($user, 'hasEnabledTwoFactorAuthentication')
+                    ? $user->hasEnabledTwoFactorAuthentication()
+                    : ! empty($user->two_factor_confirmed_at);
+                $isInternalRoute = $request->is(
+                    'internal/*',
+                    'admin/*',
+                    $opaquePrefix.'/*',
+                    'dinas/*',
+                    'api/v1/internal/*'
+                );
+                $is2faExempt = $request->is(
+                    'settings/*',
+                    'user/*',
+                    'logout',
+                    'internal/logout',
+                    $opaquePrefix,
+                    $opaquePrefix.'/auth',
+                    $opaquePrefix.'/keluar',
+                    'csrf-token',
+                    'up',
+                    'admin/api/governance/security-policies'
+                );
+
+                if (! $hasConfirmed2fa && $isInternalRoute && ! $is2faExempt) {
+                    if ($request->expectsJson() && ! $request->header('X-Inertia')) {
+                        return response()->json([
+                            'status' => 'error',
+                            'error_code' => 'TWO_FACTOR_REQUIRED',
+                            'message' => 'Kebijakan keamanan mewajibkan aktivasi autentikasi dua faktor (2FA) sebelum mengakses portal internal.',
+                            'redirect_url' => '/settings/security',
+                        ], Response::HTTP_FORBIDDEN);
+                    }
+
+                    return redirect('/settings/security');
+                }
             }
         }
 

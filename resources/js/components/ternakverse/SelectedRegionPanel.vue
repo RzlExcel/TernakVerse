@@ -10,7 +10,7 @@ import {
     getClassLevel,
     KECAMATAN_LIST
 } from '../../data/banyumasData';
-import { getDesaByKecamatan, type DesaData } from '../../data/banyumasDesaData';
+import { getDesaByKecamatan, getDesaStatus, type DesaData } from '../../data/banyumasDesaData';
 import {
     X,
     ExternalLink,
@@ -218,6 +218,24 @@ const qualitativeStatus = computed(() => {
     };
 });
 
+function getPublicCategoryTier(value: number, medMin: number, highMin: number): string {
+    if (value >= highMin) return 'Sentra Tinggi';
+    if (value >= medMin) return 'Aktif Sedang';
+    if (value > 0) return 'Terdata';
+    return 'Minim';
+}
+
+function getDesaPublicStatus(d: DesaData): { label: string; badgeClass: string } {
+    const status = getDesaStatus(d);
+    if (status === 'bahaya') {
+        return { label: 'Bahaya', badgeClass: 'bg-[#DC625F]/15 text-[#DC625F] border-[#DC625F]/40' };
+    }
+    if (status === 'waspada') {
+        return { label: 'Waspada', badgeClass: 'bg-[#E8B84C]/15 text-[#E8B84C] border-[#E8B84C]/40' };
+    }
+    return { label: 'Aman', badgeClass: 'bg-[#20B88A]/15 text-[#20B88A] border-[#20B88A]/40' };
+}
+
 // Ringkasan 3 Kategori Komoditas (Ternak Besar, Ternak Kecil, Unggas)
 const categoryBreakdown = computed(() => {
     const k = props.kecamatan;
@@ -350,18 +368,30 @@ const carryingCapacity = computed(() => {
                     </div>
 
                     <div class="flex items-baseline justify-between mt-0.5">
-                        <div class="text-lg font-bold font-mono dark:text-[#00D084] text-[#171B17] tabular-nums">
+                        <div
+                            v-if="currentRole !== 'publik'"
+                            class="text-lg font-bold font-mono dark:text-[#00D084] text-[#171B17] tabular-nums"
+                        >
                             {{ formatAngka(activeValue) }}
                             <span class="text-xs font-normal dark:text-[#B8C0BC] text-[#5F675D]">{{ selectedMetric.satuan }}</span>
+                        </div>
+                        <div
+                            v-else
+                            class="text-base font-bold dark:text-[#00D084] text-[#171B17]"
+                        >
+                            {{ selectedMetric.kategori === 'Penyakit' ? `Zona ${zonaConfig.label}` : qualitativeStatus.label }}
                         </div>
                         <span v-if="currentRole === 'publik'" class="text-xs px-1.5 py-0.5 rounded dark:bg-[#00D084]/10 bg-[#171B17]/10 dark:text-[#00D084] text-[#171B17] font-medium">
                             Publik
                         </span>
                     </div>
 
-                    <div class="text-xs dark:text-[#39D6C0] text-[#171B17] font-medium flex items-center gap-1.5 mt-0.5">
+                    <div v-if="currentRole !== 'publik'" class="text-xs dark:text-[#39D6C0] text-[#171B17] font-medium flex items-center gap-1.5 mt-0.5">
                         <span class="w-1.5 h-1.5 rounded-full dark:bg-[#39D6C0] bg-[#171B17]"></span>
                         <span>{{ qualitativeStatus.label }}</span>
+                    </div>
+                    <div v-else class="text-[11px] dark:text-[#8A948E] text-[#5F675D] mt-0.5">
+                        Ringkasan kualitatif wilayah untuk keterbukaan informasi publik.
                     </div>
                 </div>
 
@@ -379,31 +409,55 @@ const carryingCapacity = computed(() => {
                         <!-- Ternak Besar -->
                         <div class="p-2 rounded-lg dark:bg-[#121614] bg-white border dark:border-[#242B28] border-[#E5E7EB] flex flex-col items-center">
                             <span class="text-xs font-medium text-emerald-600 dark:text-[#00D084] truncate w-full">Ruminansia Besar</span>
-                            <span class="text-xs font-bold font-mono dark:text-[#F5F5F5] text-[#171B17] tabular-nums mt-0.5">
-                                {{ formatAngka(categoryBreakdown.besar) }}
-                            </span>
-                            <span class="text-xs dark:text-[#8A948E] text-[#5F675D]">Sapi (ekor)</span>
+                            <template v-if="currentRole !== 'publik'">
+                                <span class="text-xs font-bold font-mono dark:text-[#F5F5F5] text-[#171B17] tabular-nums mt-0.5">
+                                    {{ formatAngka(categoryBreakdown.besar) }}
+                                </span>
+                                <span class="text-xs dark:text-[#8A948E] text-[#5F675D]">Sapi (ekor)</span>
+                            </template>
+                            <template v-else>
+                                <span class="text-[11px] font-semibold dark:text-[#F5F5F5] text-[#171B17] mt-1">
+                                    {{ getPublicCategoryTier(categoryBreakdown.besar, 500, 1500) }}
+                                </span>
+                                <span class="text-[10px] dark:text-[#8A948E] text-[#5F675D]">Sapi</span>
+                            </template>
                         </div>
 
                         <!-- Ternak Kecil -->
                         <div class="p-2 rounded-lg dark:bg-[#121614] bg-white border dark:border-[#242B28] border-[#E5E7EB] flex flex-col items-center">
                             <span class="text-xs font-medium text-cyan-600 dark:text-cyan-400 truncate w-full">Ruminansia Kecil</span>
-                            <span class="text-xs font-bold font-mono dark:text-[#F5F5F5] text-[#171B17] tabular-nums mt-0.5">
-                                {{ formatAngka(categoryBreakdown.kecil) }}
-                            </span>
-                            <span class="text-xs dark:text-[#8A948E] text-[#5F675D]">Kamb/Dmb</span>
-                            <span v-if="categoryBreakdown.kambingPerah > 0" class="text-xs text-amber-500 font-mono mt-0.5 truncate w-full">
-                                Perah: {{ formatAngka(categoryBreakdown.kambingPerah) }}
-                            </span>
+                            <template v-if="currentRole !== 'publik'">
+                                <span class="text-xs font-bold font-mono dark:text-[#F5F5F5] text-[#171B17] tabular-nums mt-0.5">
+                                    {{ formatAngka(categoryBreakdown.kecil) }}
+                                </span>
+                                <span class="text-xs dark:text-[#8A948E] text-[#5F675D]">Kamb/Dmb</span>
+                                <span v-if="categoryBreakdown.kambingPerah > 0" class="text-xs text-amber-500 font-mono mt-0.5 truncate w-full">
+                                    Perah: {{ formatAngka(categoryBreakdown.kambingPerah) }}
+                                </span>
+                            </template>
+                            <template v-else>
+                                <span class="text-[11px] font-semibold dark:text-[#F5F5F5] text-[#171B17] mt-1">
+                                    {{ getPublicCategoryTier(categoryBreakdown.kecil, 1500, 4000) }}
+                                </span>
+                                <span class="text-[10px] dark:text-[#8A948E] text-[#5F675D]">Kamb/Dmb</span>
+                            </template>
                         </div>
 
                         <!-- Unggas -->
                         <div class="p-2 rounded-lg dark:bg-[#121614] bg-white border dark:border-[#242B28] border-[#E5E7EB] flex flex-col items-center">
                             <span class="text-xs font-medium text-amber-600 dark:text-amber-400 truncate w-full">Unggas</span>
-                            <span class="text-xs font-bold font-mono dark:text-[#F5F5F5] text-[#171B17] tabular-nums mt-0.5">
-                                {{ formatAngka(categoryBreakdown.unggas) }}
-                            </span>
-                            <span class="text-xs dark:text-[#8A948E] text-[#5F675D]">Ayam (ekor)</span>
+                            <template v-if="currentRole !== 'publik'">
+                                <span class="text-xs font-bold font-mono dark:text-[#F5F5F5] text-[#171B17] tabular-nums mt-0.5">
+                                    {{ formatAngka(categoryBreakdown.unggas) }}
+                                </span>
+                                <span class="text-xs dark:text-[#8A948E] text-[#5F675D]">Ayam (ekor)</span>
+                            </template>
+                            <template v-else>
+                                <span class="text-[11px] font-semibold dark:text-[#F5F5F5] text-[#171B17] mt-1">
+                                    {{ getPublicCategoryTier(categoryBreakdown.unggas, 50000, 150000) }}
+                                </span>
+                                <span class="text-[10px] dark:text-[#8A948E] text-[#5F675D]">Ayam</span>
+                            </template>
                         </div>
                     </div>
                 </div>
@@ -424,28 +478,33 @@ const carryingCapacity = computed(() => {
                         </div>
                     </div>
 
-                    <div class="grid grid-cols-2 gap-1.5 mt-0.5">
-                        <div class="p-1.5 rounded-lg dark:bg-[#121212] bg-white border dark:border-[#222222] border-[#E5E7EB]">
-                            <div class="text-[10px] dark:text-[#888888] text-[#6E776D]">Kebun HMT</div>
-                            <div class="text-xs font-bold font-mono dark:text-[#F5F5F5] text-[#171B17] tabular-nums">
-                                {{ carryingCapacity.luasHmt.toLocaleString('id-ID') }} <span class="text-[10px] font-normal font-sans">Ha</span>
+                    <template v-if="currentRole !== 'publik'">
+                        <div class="grid grid-cols-2 gap-1.5 mt-0.5">
+                            <div class="p-1.5 rounded-lg dark:bg-[#121212] bg-white border dark:border-[#222222] border-[#E5E7EB]">
+                                <div class="text-[10px] dark:text-[#888888] text-[#6E776D]">Kebun HMT</div>
+                                <div class="text-xs font-bold font-mono dark:text-[#F5F5F5] text-[#171B17] tabular-nums">
+                                    {{ carryingCapacity.luasHmt.toLocaleString('id-ID') }} <span class="text-[10px] font-normal font-sans">Ha</span>
+                                </div>
+                            </div>
+                            <div class="p-1.5 rounded-lg dark:bg-[#121212] bg-white border dark:border-[#222222] border-[#E5E7EB]">
+                                <div class="text-[10px] dark:text-[#888888] text-[#6E776D]">Beban Ternak</div>
+                                <div class="text-xs font-bold font-mono dark:text-[#F5F5F5] text-[#171B17] tabular-nums">
+                                    {{ formatAngka(carryingCapacity.totalST) }} <span class="text-[10px] font-normal font-sans">ST</span>
+                                </div>
                             </div>
                         </div>
-                        <div class="p-1.5 rounded-lg dark:bg-[#121212] bg-white border dark:border-[#222222] border-[#E5E7EB]">
-                            <div class="text-[10px] dark:text-[#888888] text-[#6E776D]">Beban Ternak</div>
-                            <div class="text-xs font-bold font-mono dark:text-[#F5F5F5] text-[#171B17] tabular-nums">
-                                {{ formatAngka(carryingCapacity.totalST) }} <span class="text-[10px] font-normal font-sans">ST</span>
-                            </div>
-                        </div>
-                    </div>
 
-                    <div class="text-[10px] dark:text-[#B3B3B3] text-[#6E776D] flex items-center justify-between pt-1 border-t dark:border-[#222222] border-[#E5E7EB]">
-                        <span>Kapasitas Lahan (6 ST/Ha):</span>
-                        <span class="font-mono font-semibold dark:text-[#F5F5F5] text-[#171B17]">{{ formatAngka(carryingCapacity.kapasitasTampungST) }} ST</span>
-                    </div>
+                        <div class="text-[10px] dark:text-[#B3B3B3] text-[#6E776D] flex items-center justify-between pt-1 border-t dark:border-[#222222] border-[#E5E7EB]">
+                            <span>Kapasitas Lahan (6 ST/Ha):</span>
+                            <span class="font-mono font-semibold dark:text-[#F5F5F5] text-[#171B17]">{{ formatAngka(carryingCapacity.kapasitasTampungST) }} ST</span>
+                        </div>
+                    </template>
+                    <p v-else class="text-[11px] dark:text-[#8A948E] text-[#5F675D] leading-snug">
+                        Status ketersediaan hijauan pakan ternak wilayah dinilai secara kualitatif berdasarkan pemantauan Dinas Pertanian.
+                    </p>
                 </div>
 
-                <!-- Stat Grid: Desa button + 2-col metrics (Peternak, Luas Wilayah) -->
+                <!-- Stat Grid: Desa button + 2-col metrics (Peternak / Kategori, Luas Wilayah) -->
                 <div class="flex flex-col gap-2">
                     <!-- Desa -->
                     <button
@@ -467,13 +526,20 @@ const carryingCapacity = computed(() => {
                     </button>
 
                     <div class="grid grid-cols-2 gap-2">
-                        <!-- Peternak -->
-                        <div class="dark:bg-[#181818] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] rounded-xl p-2.5 flex flex-col items-center text-center">
+                        <!-- Peternak (Internal) / Status Kluster (Publik) -->
+                        <div v-if="currentRole !== 'publik'" class="dark:bg-[#181818] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] rounded-xl p-2.5 flex flex-col items-center text-center">
                             <Users class="w-4 h-4 dark:text-[#39D6C0] text-[#171B17] mb-1" />
                             <span class="text-xs font-bold dark:text-[#F5F5F5] text-[#171B17] font-mono tabular-nums leading-tight">
                                 {{ formatAngka(estimatedFarmers) }}
                             </span>
                             <span class="text-[10px] dark:text-[#B3B3B3] text-[#6E776D] mt-0.5">Peternak</span>
+                        </div>
+                        <div v-else class="dark:bg-[#181818] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] rounded-xl p-2.5 flex flex-col items-center text-center">
+                            <ShieldCheck class="w-4 h-4 dark:text-[#39D6C0] text-[#171B17] mb-1" />
+                            <span class="text-xs font-bold dark:text-[#F5F5F5] text-[#171B17] leading-tight">
+                                {{ zonaConfig.label }}
+                            </span>
+                            <span class="text-[10px] dark:text-[#B3B3B3] text-[#6E776D] mt-0.5">Status EWS</span>
                         </div>
 
                         <!-- Luas Wilayah -->
@@ -545,8 +611,18 @@ const carryingCapacity = computed(() => {
                             </div>
                         </div>
                         <div class="text-right shrink-0">
-                            <span class="text-xs font-bold font-mono dark:text-[#00D084] text-[#171B17] tabular-nums">
+                            <span
+                                v-if="currentRole !== 'publik'"
+                                class="text-xs font-bold font-mono dark:text-[#00D084] text-[#171B17] tabular-nums"
+                            >
                                 {{ formatAngka(getDesaMetricValue(d)) }}
+                            </span>
+                            <span
+                                v-else
+                                class="px-2 py-0.5 rounded-full border text-[10px] font-semibold"
+                                :class="getDesaPublicStatus(d).badgeClass"
+                            >
+                                {{ getDesaPublicStatus(d).label }}
                             </span>
                         </div>
                     </div>

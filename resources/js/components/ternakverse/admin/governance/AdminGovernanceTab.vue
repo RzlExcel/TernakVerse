@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, onMounted, watch } from 'vue';
 import {
     SlidersHorizontal,
     Activity,
@@ -140,8 +140,18 @@ const localFactors = ref<ConversionFactors>({
     conversion_st_sapi: 1.0,
     conversion_st_kambing: 0.14,
     conversion_st_unggas: 0.01,
-    hmt_multiplier: 10.0,
+    hmt_multiplier: 6.0,
 });
+
+watch(
+    conversionFactors,
+    (val) => {
+        if (val) {
+            localFactors.value = { ...val };
+        }
+    },
+    { deep: true, immediate: true }
+);
 
 // Category options
 const KATEGORI_OPTIONS = [
@@ -150,6 +160,86 @@ const KATEGORI_OPTIONS = [
     { id: 'penyakit' as const, label: 'Kasus Penyakit & EWS', defaultSatuan: 'kasus' },
     { id: 'fasilitas' as const, label: 'Fasilitas & Kapasitas RPH', defaultSatuan: 'unit' },
 ];
+
+type IntervalKategori = 'populasi' | 'produksi' | 'penyakit' | 'fasilitas';
+
+function buildDefaultTiersForCategory(kategori: IntervalKategori): ThematicInterval[] {
+    const presetMap: Record<
+        IntervalKategori,
+        { satuan: string; ranges: Array<[number, number | null]> }
+    > = {
+        populasi: {
+            satuan: 'ekor',
+            ranges: [
+                [0, 100],
+                [101, 500],
+                [501, 1500],
+                [1501, 3500],
+                [3501, null],
+            ],
+        },
+        produksi: {
+            satuan: 'kg',
+            ranges: [
+                [0, 500],
+                [501, 2000],
+                [2001, 5000],
+                [5001, 10000],
+                [10001, null],
+            ],
+        },
+        penyakit: {
+            satuan: 'kasus',
+            ranges: [
+                [0, 0],
+                [1, 3],
+                [4, 10],
+                [11, 25],
+                [26, null],
+            ],
+        },
+        fasilitas: {
+            satuan: 'unit',
+            ranges: [
+                [0, 1],
+                [2, 3],
+                [4, 6],
+                [7, 10],
+                [11, null],
+            ],
+        },
+    };
+
+    const labels = ['Sangat Rendah', 'Rendah', 'Sedang', 'Tinggi', 'Sangat Tinggi'];
+    const colors = ['#10B981', '#3B82F6', '#F59E0B', '#EF4444', '#7C3AED'];
+    const preset = presetMap[kategori];
+
+    return preset.ranges.map(([minVal, maxVal], index) => ({
+        id: null,
+        kategori,
+        tier: index + 1,
+        label: labels[index],
+        min_value: minVal,
+        max_value: maxVal,
+        color_hex: colors[index],
+        satuan: preset.satuan,
+        calculation_mode: 'manual',
+        is_active: true,
+    }));
+}
+
+function initializeDefaultTiersForCategory(kategori: IntervalKategori): void {
+    const existingForCategory = editedIntervals.value.some((item) => item.kategori === kategori);
+    if (existingForCategory) {
+        return;
+    }
+    editedIntervals.value = [
+        ...editedIntervals.value,
+        ...buildDefaultTiersForCategory(kategori),
+    ];
+    const kategoriLabel = KATEGORI_OPTIONS.find((opt) => opt.id === kategori)?.label || kategori;
+    triggerToast(`5 tier default untuk ${kategoriLabel} berhasil disiapkan. Klik Simpan Interval untuk menyimpan ke database.`);
+}
 
 // Active filtered intervals for selected category
 const currentCategoryIntervals = computed<ThematicInterval[]>(() => {
@@ -161,21 +251,32 @@ function syncLocalIntervals(): void {
     if (thematicIntervals.value.length > 0) {
         editedIntervals.value = JSON.parse(JSON.stringify(thematicIntervals.value));
     } else {
-        // Fallback default 5 tiers if table is empty
-        const defaultTiers: ThematicInterval[] = [
-            { id: 1, kategori: 'populasi', tier: 1, label: 'Sangat Rendah', min_value: 0, max_value: 100, color_hex: '#10B981', satuan: 'ekor', calculation_mode: 'manual', is_active: true },
-            { id: 2, kategori: 'populasi', tier: 2, label: 'Rendah', min_value: 101, max_value: 500, color_hex: '#3B82F6', satuan: 'ekor', calculation_mode: 'manual', is_active: true },
-            { id: 3, kategori: 'populasi', tier: 3, label: 'Sedang', min_value: 501, max_value: 1500, color_hex: '#F59E0B', satuan: 'ekor', calculation_mode: 'manual', is_active: true },
-            { id: 4, kategori: 'populasi', tier: 4, label: 'Tinggi', min_value: 1501, max_value: 3500, color_hex: '#EF4444', satuan: 'ekor', calculation_mode: 'manual', is_active: true },
-            { id: 5, kategori: 'populasi', tier: 5, label: 'Sangat Tinggi', min_value: 3501, max_value: null, color_hex: '#7C3AED', satuan: 'ekor', calculation_mode: 'manual', is_active: true },
-        ];
-        editedIntervals.value = defaultTiers;
+        // Fallback default 5 tiers with id: null so saveThematicIntervals upserts cleanly by ['kategori', 'tier']
+        editedIntervals.value = buildDefaultTiersForCategory(selectedKategori.value);
     }
 }
 
 async function handleSaveIntervals(): Promise<void> {
+    if (editedIntervals.value.length === 0) {
+        triggerToast('Tidak ada interval tematik untuk disimpan.');
+        return;
+    }
     try {
-        const msg = await saveThematicIntervals(editedIntervals.value);
+        const payload: ThematicInterval[] = editedIntervals.value.map((item) => {
+            const rawMax = item.max_value as unknown;
+            const normalizedMax =
+                rawMax === '' || rawMax === null || rawMax === undefined || Number.isNaN(Number(rawMax))
+                    ? null
+                    : Number(rawMax);
+            return {
+                ...item,
+                id: item.id ?? null,
+                min_value: Number(item.min_value ?? 0),
+                max_value: normalizedMax,
+            };
+        });
+        const msg = await saveThematicIntervals(payload);
+        syncLocalIntervals();
         triggerToast(msg);
     } catch (e: unknown) {
         triggerToast(e instanceof Error ? e.message : 'Gagal menyimpan interval tematik.');
@@ -539,16 +640,17 @@ async function handleTestIntegration(gateway: 'whatsapp' | 'smtp' | 'geoportal' 
     }
 }
 
+async function handleRefreshAll(): Promise<void> {
+    await initializeAll();
+    syncLocalIntervals();
+    syncStateForms();
+}
+
 // -----------------------------------------------------------------------------
 // LIFECYCLE INITIALIZATION
 // -----------------------------------------------------------------------------
 onMounted(async () => {
-    await initializeAll();
-    syncLocalIntervals();
-    syncStateForms();
-    if (conversionFactors.value) {
-        localFactors.value = { ...conversionFactors.value };
-    }
+    await handleRefreshAll();
 });
 </script>
 
@@ -581,7 +683,7 @@ onMounted(async () => {
             <div class="flex items-center gap-2 shrink-0">
                 <button
                     type="button"
-                    @click="initializeAll"
+                    @click="handleRefreshAll"
                     :disabled="isLoading"
                     class="h-9 px-4 rounded-xl border border-[#E0E4DD] dark:border-[#1E1E1E] bg-white dark:bg-[#181818] hover:bg-[#EDEFEB] dark:hover:bg-[#1E1E1E] text-xs font-semibold text-[#171B17] dark:text-[#F5F5F5] flex items-center gap-2 cursor-pointer transition-all shadow-xs disabled:opacity-50"
                     title="Segarkan seluruh status tata kelola backend"
@@ -769,6 +871,24 @@ onMounted(async () => {
                                     </button>
                                 </td>
                             </tr>
+                            <tr v-if="currentCategoryIntervals.length === 0">
+                                <td colspan="7" class="px-4 py-8 text-center">
+                                    <div class="flex flex-col items-center justify-center gap-3">
+                                        <p class="text-xs text-[#737B71] dark:text-[#858585]">
+                                            Belum ada interval tematik tersimpan untuk kategori
+                                            <span class="font-bold text-[#171B17] dark:text-[#F5F5F5]">{{ KATEGORI_OPTIONS.find((opt) => opt.id === selectedKategori)?.label || selectedKategori }}</span>.
+                                        </p>
+                                        <button
+                                            type="button"
+                                            @click="initializeDefaultTiersForCategory(selectedKategori)"
+                                            class="h-8 px-3.5 rounded-lg bg-[#00D084] text-[#062117] hover:bg-[#00B98B] font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer transition-colors shadow-xs"
+                                        >
+                                            <Plus class="w-3.5 h-3.5" />
+                                            <span>Inisialisasi 5 Tier Default</span>
+                                        </button>
+                                    </div>
+                                </td>
+                            </tr>
                         </tbody>
                     </table>
                 </div>
@@ -852,7 +972,7 @@ onMounted(async () => {
                             />
                             <span class="text-xs text-[#737B71] dark:text-[#858585] font-semibold">Ton/Thn</span>
                         </div>
-                        <p class="text-[10px] text-[#737B71] dark:text-[#858585]">Standar: 10.0 Ton HMT / ST / Thn</p>
+                        <p class="text-[10px] text-[#737B71] dark:text-[#858585]">Standar: 6.0 Ton HMT / ST / Thn</p>
                     </div>
                 </div>
             </div>
@@ -1005,7 +1125,7 @@ onMounted(async () => {
                                     type="button"
                                     @click="bannerForm.level = lvl as any"
                                     class="py-1.5 rounded-lg text-xs font-bold uppercase transition-all border cursor-pointer text-center"
-                                    :class="bannerForm.level === lvl ? 'bg-[#171B17] text-white dark:bg-[#242424] border-[#00D084] text-[#00D084]' : 'bg-[#F4F5F2] dark:bg-[#181818] border-[#E0E4DD] dark:border-[#242424] text-[#737B71]'"
+                                    :class="bannerForm.level === lvl ? 'bg-[#171B17] dark:bg-[#242424] border-[#00D084] text-[#00D084]' : 'bg-[#F4F5F2] dark:bg-[#181818] border-[#E0E4DD] dark:border-[#242424] text-[#737B71]'"
                                 >
                                     {{ lvl }}
                                 </button>
@@ -1781,7 +1901,7 @@ onMounted(async () => {
                                     {{ log.created_at }}
                                 </td>
                                 <td class="px-4 py-3 font-semibold whitespace-nowrap">
-                                    {{ log.user?.name || `User #${log.user_id || 'System'}` }}
+                                    {{ log.user?.nama || log.user?.name || `User #${log.user_id || 'System'}` }}
                                 </td>
                                 <td class="px-4 py-3 whitespace-nowrap">
                                     <span class="px-2 py-0.5 rounded font-mono font-bold text-[10px] bg-slate-500/10 border border-slate-500/20">
@@ -2243,7 +2363,7 @@ onMounted(async () => {
                 </div>
 
                 <p class="text-xs text-[#737B71] dark:text-[#858585] leading-relaxed">
-                    Tindakan ini akan <span class="text-rose-500 font-bold">menimpa seluruh database aktif saat ini</span> dengan snapshot cadangan <span class="font-mono font-bold text-white">{{ restoreTarget?.filename }}</span>.
+                    Tindakan ini akan <span class="text-rose-500 font-bold">menimpa seluruh database aktif saat ini</span> dengan snapshot cadangan <span class="font-mono font-bold text-[#171B17] dark:text-white">{{ restoreTarget?.filename }}</span>.
                 </p>
 
                 <div class="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-400 text-xs space-y-1">

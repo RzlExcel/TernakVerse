@@ -77,7 +77,11 @@ class AdminDataController extends Controller
             'triwulan' => ['nullable', 'integer', 'min:1'],
         ]);
 
-        $query = PopulasiTernak::with(['desa.kecamatan', 'komoditas'])
+        $query = PopulasiTernak::with([
+            'desa:id,kecamatan_id,nama_desa',
+            'desa.kecamatan:id,kode_kecamatan,nama_kecamatan',
+            'komoditas:id,kode,nama',
+        ])
             ->orderByDesc('tahun')
             ->orderByDesc('triwulan');
 
@@ -110,13 +114,21 @@ class AdminDataController extends Controller
         return response()->json([
             'status' => 'success',
             'message' => 'Catatan populasi ternak berhasil disimpan.',
-            'data' => $record->load(['desa.kecamatan', 'komoditas']),
+            'data' => $record->load([
+                'desa:id,kecamatan_id,nama_desa',
+                'desa.kecamatan:id,kode_kecamatan,nama_kecamatan',
+                'komoditas:id,kode,nama',
+            ]),
         ], Response::HTTP_CREATED);
     }
 
     public function showPopulasi(int $id): JsonResponse
     {
-        $record = PopulasiTernak::with(['desa.kecamatan', 'komoditas'])->findOrFail($id);
+        $record = PopulasiTernak::with([
+            'desa:id,kecamatan_id,nama_desa',
+            'desa.kecamatan:id,kode_kecamatan,nama_kecamatan',
+            'komoditas:id,kode,nama',
+        ])->findOrFail($id);
 
         return response()->json(['status' => 'success', 'data' => $record]);
     }
@@ -133,7 +145,11 @@ class AdminDataController extends Controller
         return response()->json([
             'status' => 'success',
             'message' => 'Catatan populasi ternak berhasil diperbarui.',
-            'data' => $record->fresh(['desa.kecamatan', 'komoditas']),
+            'data' => $record->fresh([
+                'desa:id,kecamatan_id,nama_desa',
+                'desa.kecamatan:id,kode_kecamatan,nama_kecamatan',
+                'komoditas:id,kode,nama',
+            ]),
         ]);
     }
 
@@ -167,7 +183,12 @@ class AdminDataController extends Controller
             'search' => ['nullable', 'string', 'max:100'],
         ]);
 
-        $query = ProduksiTernak::with(['desa.kecamatan', 'komoditas', 'kategoriProduksi'])
+        $query = ProduksiTernak::with([
+            'desa:id,kecamatan_id,nama_desa',
+            'desa.kecamatan:id,kode_kecamatan,nama_kecamatan',
+            'komoditas:id,kode,nama',
+            'kategoriProduksi:id,nama,satuan',
+        ])
             ->orderByDesc('tahun')
             ->orderByDesc('triwulan')
             ->orderByDesc('id');
@@ -260,13 +281,23 @@ class AdminDataController extends Controller
         return response()->json([
             'status' => 'success',
             'message' => 'Catatan hasil produksi berhasil disimpan.',
-            'data' => $record->load(['desa.kecamatan', 'komoditas', 'kategoriProduksi']),
+            'data' => $record->load([
+                'desa:id,kecamatan_id,nama_desa',
+                'desa.kecamatan:id,kode_kecamatan,nama_kecamatan',
+                'komoditas:id,kode,nama',
+                'kategoriProduksi:id,nama,satuan',
+            ]),
         ], Response::HTTP_CREATED);
     }
 
     public function showProduksi(int $id): JsonResponse
     {
-        $record = ProduksiTernak::with(['desa.kecamatan', 'komoditas', 'kategoriProduksi'])->findOrFail($id);
+        $record = ProduksiTernak::with([
+            'desa:id,kecamatan_id,nama_desa',
+            'desa.kecamatan:id,kode_kecamatan,nama_kecamatan',
+            'komoditas:id,kode,nama',
+            'kategoriProduksi:id,nama,satuan',
+        ])->findOrFail($id);
 
         return response()->json(['status' => 'success', 'data' => $record]);
     }
@@ -283,7 +314,12 @@ class AdminDataController extends Controller
         return response()->json([
             'status' => 'success',
             'message' => 'Catatan hasil produksi berhasil diperbarui.',
-            'data' => $record->fresh(['desa.kecamatan', 'komoditas', 'kategoriProduksi']),
+            'data' => $record->fresh([
+                'desa:id,kecamatan_id,nama_desa',
+                'desa.kecamatan:id,kode_kecamatan,nama_kecamatan',
+                'komoditas:id,kode,nama',
+                'kategoriProduksi:id,nama,satuan',
+            ]),
         ]);
     }
 
@@ -316,7 +352,12 @@ class AdminDataController extends Controller
             'triwulan' => ['nullable', 'integer', 'min:1'],
         ]);
 
-        $query = KasusPenyakit::with(['desa.kecamatan', 'penyakit', 'komoditas'])
+        $query = KasusPenyakit::with([
+            'desa:id,kecamatan_id,nama_desa',
+            'desa.kecamatan:id,kode_kecamatan,nama_kecamatan',
+            'komoditas:id,kode,nama',
+            'penyakit:id,kode,nama,tingkat_bahaya',
+        ])
             ->orderByDesc('tanggal_laporan');
 
         if (! empty($filters['desa_id'])) {
@@ -354,13 +395,23 @@ class AdminDataController extends Controller
         return response()->json([
             'status' => 'success',
             'message' => 'Laporan kejadian kasus penyakit berhasil dicatat dan zonasi EWS otomatis diperbarui.',
-            'data' => $record->load(['desa.kecamatan', 'penyakit', 'komoditas']),
+            'data' => $record->load([
+                'desa:id,kecamatan_id,nama_desa',
+                'desa.kecamatan:id,kode_kecamatan,nama_kecamatan',
+                'komoditas:id,kode,nama',
+                'penyakit:id,kode,nama,tingkat_bahaya',
+            ]),
         ], Response::HTTP_CREATED);
     }
 
     public function showKasus(int $id): JsonResponse
     {
-        $record = KasusPenyakit::with(['desa.kecamatan', 'penyakit', 'komoditas'])->findOrFail($id);
+        $record = KasusPenyakit::with([
+            'desa:id,kecamatan_id,nama_desa',
+            'desa.kecamatan:id,kode_kecamatan,nama_kecamatan',
+            'komoditas:id,kode,nama',
+            'penyakit:id,kode,nama,tingkat_bahaya',
+        ])->findOrFail($id);
 
         return response()->json(['status' => 'success', 'data' => $record]);
     }
@@ -380,7 +431,12 @@ class AdminDataController extends Controller
         return response()->json([
             'status' => 'success',
             'message' => 'Laporan kejadian kasus penyakit berhasil diperbarui.',
-            'data' => $record->fresh(['desa.kecamatan', 'penyakit', 'komoditas']),
+            'data' => $record->fresh([
+                'desa:id,kecamatan_id,nama_desa',
+                'desa.kecamatan:id,kode_kecamatan,nama_kecamatan',
+                'komoditas:id,kode,nama',
+                'penyakit:id,kode,nama,tingkat_bahaya',
+            ]),
         ]);
     }
 
@@ -410,7 +466,7 @@ class AdminDataController extends Controller
 
     public function indexRph(): JsonResponse
     {
-        $rphs = FasilitasRph::with('kecamatan')->withGeoJson('geom_titik')->get();
+        $rphs = FasilitasRph::with('kecamatan:id,kode_kecamatan,nama_kecamatan')->withGeoJson('geom_titik')->get();
 
         return response()->json(['status' => 'success', 'data' => $rphs]);
     }
@@ -450,7 +506,7 @@ class AdminDataController extends Controller
             return response()->json([
                 'status' => 'success',
                 'message' => 'Fasilitas RPH baru berhasil ditambahkan.',
-                'data' => $rph->load('kecamatan'),
+                'data' => $rph->load('kecamatan:id,kode_kecamatan,nama_kecamatan'),
             ], Response::HTTP_CREATED);
         } catch (ValidationException $e) {
             throw $e;
@@ -468,7 +524,7 @@ class AdminDataController extends Controller
 
     public function showRph(int $id): JsonResponse
     {
-        $rph = FasilitasRph::with('kecamatan')->withGeoJson('geom_titik')->findOrFail($id);
+        $rph = FasilitasRph::with('kecamatan:id,kode_kecamatan,nama_kecamatan')->withGeoJson('geom_titik')->findOrFail($id);
 
         return response()->json(['status' => 'success', 'data' => $rph]);
     }
@@ -509,7 +565,7 @@ class AdminDataController extends Controller
             return response()->json([
                 'status' => 'success',
                 'message' => 'Data fasilitas RPH berhasil diperbarui.',
-                'data' => $rph->fresh('kecamatan'),
+                'data' => $rph->fresh('kecamatan:id,kode_kecamatan,nama_kecamatan'),
             ]);
         } catch (ValidationException|ModelNotFoundException $e) {
             throw $e;
@@ -577,8 +633,21 @@ class AdminDataController extends Controller
                 'ambang_merah_min' => ['nullable', 'integer', $kuningRuleField],
                 'jendela_hari_aktif' => ['nullable', 'integer', 'min:1', 'max:90'],
             ]);
-            $firstParam = ParameterZonasi::first();
-            $paramId = $val['id'] ?? ($val['penyakit_id'] ?? ($firstParam?->id ?? 1));
+            if (! empty($val['id'])) {
+                $paramId = (int) $val['id'];
+            } elseif (! empty($val['penyakit_id'])) {
+                $paramByPenyakit = ParameterZonasi::where('penyakit_id', (int) $val['penyakit_id'])->first();
+                if (! $paramByPenyakit) {
+                    return response()->json([
+                        'status' => 'error',
+                        'message' => 'Parameter zonasi untuk penyakit yang dipilih tidak ditemukan.',
+                    ], Response::HTTP_NOT_FOUND);
+                }
+                $paramId = (int) $paramByPenyakit->id;
+            } else {
+                $firstParam = ParameterZonasi::first();
+                $paramId = (int) ($firstParam?->id ?? 1);
+            }
             $kuning = (int) ($val['ambang_kuning_maks'] ?? ($val['ambang_kuning'] ?? 5));
             $merahMin = isset($val['ambang_merah_min']) ? (int) $val['ambang_merah_min'] : ($kuning + 1);
             $items = [

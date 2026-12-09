@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue';
-import { Download, FileSpreadsheet } from 'lucide-vue-next';
+import { Download, FileSpreadsheet, Lock } from 'lucide-vue-next';
 import { useAppearance } from '@/composables/useAppearance';
+import { usePermissions } from '@/composables/ternakverse/usePermissions';
 import AdminMiniMapWidget from './AdminMiniMapWidget.vue';
 import {
     KECAMATAN_LIST,
@@ -29,6 +30,11 @@ const props = withDefaults(defineProps<Props>(), {
 });
 
 const { resolvedAppearance } = useAppearance();
+const { can, canAny } = usePermissions();
+
+const canExportAnalytics = computed<boolean>(() =>
+    canAny(['population.export', 'production.export', 'disease.export', 'reports.export_excel'])
+);
 
 const emit = defineEmits<{
     (e: 'openWebGis'): void;
@@ -78,9 +84,33 @@ const activeRphList = computed<RphItem[]>(() => {
     return DEFAULT_RPH_LIST;
 });
 
-// Filter pills state for Col 1
-const activePeriod = ref<'7 Hari' | '30 Hari' | '12 Bulan'>('30 Hari');
-const periods: Array<'7 Hari' | '30 Hari' | '12 Bulan'> = ['7 Hari', '30 Hari', '12 Bulan'];
+const canViewActiveDomain = computed<boolean>(() => {
+    switch (normalizedCardId.value) {
+        case 'card-produksi':
+            return can('production.view');
+        case 'card-penyakit':
+            return can('disease.view');
+        case 'card-fasilitas':
+            return can('webgis.view');
+        case 'card-populasi':
+        default:
+            return can('population.view');
+    }
+});
+
+const activeDomainLabel = computed<string>(() => {
+    switch (normalizedCardId.value) {
+        case 'card-produksi':
+            return 'Produksi Komoditas';
+        case 'card-penyakit':
+            return 'Kasus Penyakit Hewan';
+        case 'card-fasilitas':
+            return 'Fasilitas RPH & Puskeswan';
+        case 'card-populasi':
+        default:
+            return 'Populasi Ternak';
+    }
+});
 
 interface TopBarData {
     name: string;
@@ -151,6 +181,9 @@ interface RawBarItem {
 }
 
 const rawBarData = computed<RawBarItem[]>(() => {
+    if (!canViewActiveDomain.value) {
+        return [];
+    }
     if (normalizedCardId.value === 'card-fasilitas') {
         return activeRphList.value
             .slice()
@@ -400,6 +433,9 @@ interface RawDonutSegment {
 }
 
 const rawDonutSegments = computed<RawDonutSegment[]>(() => {
+    if (!canViewActiveDomain.value) {
+        return [];
+    }
     const m = aggregatedMetrics.value;
     switch (normalizedCardId.value) {
         case 'card-produksi': {
@@ -667,12 +703,14 @@ const barChartExportFilename = computed(() => {
 });
 
 function exportBarChartCsv(): void {
+    if (!canExportAnalytics.value || !canViewActiveDomain.value) return;
     const headers = ['Peringkat', barCategoryLabel.value, barUnitLabel.value];
     const rows = barItems.value.map((bar, idx) => [idx + 1, bar.name, bar.value]);
     downloadCsv(`${barChartExportFilename.value}.csv`, headers, rows);
 }
 
 function exportBarChartPng(): void {
+    if (!canExportAnalytics.value || !canViewActiveDomain.value) return;
     const bgColor = resolvedAppearance.value === 'dark' ? '#111111' : '#FFFFFF';
     exportSvgAsPng(barChartSvgRef.value, `${barChartExportFilename.value}.png`, bgColor);
 }
@@ -692,6 +730,7 @@ const donutChartExportFilename = computed(() => {
 });
 
 function exportDonutChartCsv(): void {
+    if (!canExportAnalytics.value || !canViewActiveDomain.value) return;
     const headers = ['Komposisi', 'Persentase', 'Jumlah'];
     const rows = donutSegments.value.map((seg) => [
         seg.label,
@@ -702,6 +741,7 @@ function exportDonutChartCsv(): void {
 }
 
 function exportDonutChartPng(): void {
+    if (!canExportAnalytics.value || !canViewActiveDomain.value) return;
     const bgColor = resolvedAppearance.value === 'dark' ? '#111111' : '#FFFFFF';
     exportSvgAsPng(donutChartSvgRef.value, `${donutChartExportFilename.value}.png`, bgColor);
 }
@@ -723,26 +763,8 @@ function exportDonutChartPng(): void {
                 </div>
 
                 <div class="flex items-center gap-1.5 flex-wrap">
-                    <!-- Filter Pills: 7 Hari, 30 Hari, 12 Bulan -->
-                    <div class="flex items-center gap-1 dark:bg-[#181818] bg-[#F4F5F2] p-1 rounded-lg border dark:border-[#1E1E1E] border-[#E0E4DD] text-[10px] font-mono tabular-nums shrink-0">
-                        <button
-                            v-for="p in periods"
-                            :key="p"
-                            type="button"
-                            @click="activePeriod = p"
-                            class="px-2 py-0.5 rounded transition-colors cursor-pointer"
-                            :class="
-                                activePeriod === p
-                                    ? 'bg-[#171B17] text-white font-bold dark:bg-[#181818] dark:text-[#00D084] shadow-xs'
-                                    : 'bg-white text-[#444C43] border border-[#E0E4DD] hover:bg-[#EDEFEB] dark:bg-[#111111] dark:text-[#B3B3B3] dark:border-[#1E1E1E] hover:dark:bg-[#1E1E1E] hover:dark:text-[#F5F5F5]'
-                            "
-                        >
-                            {{ p }}
-                        </button>
-                    </div>
-
                     <!-- Export Actions -->
-                    <div class="flex items-center gap-1 shrink-0">
+                    <div v-if="canExportAnalytics && canViewActiveDomain" class="flex items-center gap-1 shrink-0">
                         <button
                             type="button"
                             @click="exportBarChartCsv"
@@ -767,7 +789,20 @@ function exportDonutChartPng(): void {
 
             <!-- Vertical Bar Chart (SVG) -->
             <div class="relative w-full flex-1 flex items-center justify-center py-2 min-h-[220px]">
+                <div
+                    v-if="!canViewActiveDomain"
+                    class="w-full py-10 px-4 rounded-xl dark:bg-[#161616] bg-[#F4F5F2] border dark:border-[#242B28] border-[#E0E4DD] flex flex-col items-center justify-center text-center gap-2"
+                >
+                    <Lock class="w-5 h-5 dark:text-[#8A948E] text-[#6E776D]" />
+                    <p class="text-xs font-semibold dark:text-[#F5F5F5] text-[#171B17]">
+                        Data {{ activeDomainLabel }} Dibatasi
+                    </p>
+                    <p class="text-[11px] dark:text-[#8A948E] text-[#6E776D] max-w-xs">
+                        Izin melihat domain ini dinonaktifkan pada peran akun Anda.
+                    </p>
+                </div>
                 <svg
+                    v-else
                     ref="barChartSvgRef"
                     class="w-full h-full"
                     viewBox="0 0 460 210"
@@ -865,7 +900,7 @@ function exportDonutChartPng(): void {
                     </p>
                 </div>
 
-                <div class="flex items-center gap-1 shrink-0">
+                <div v-if="canExportAnalytics && canViewActiveDomain" class="flex items-center gap-1 shrink-0">
                     <button
                         type="button"
                         @click="exportDonutChartCsv"
@@ -889,7 +924,19 @@ function exportDonutChartPng(): void {
 
             <!-- Donut Chart Center -->
             <div class="relative flex-1 flex flex-col items-center justify-center py-2">
-                <div class="relative w-44 h-44 flex items-center justify-center">
+                <div
+                    v-if="!canViewActiveDomain"
+                    class="w-full py-10 px-4 rounded-xl dark:bg-[#161616] bg-[#F4F5F2] border dark:border-[#242B28] border-[#E0E4DD] flex flex-col items-center justify-center text-center gap-2"
+                >
+                    <Lock class="w-5 h-5 dark:text-[#8A948E] text-[#6E776D]" />
+                    <p class="text-xs font-semibold dark:text-[#F5F5F5] text-[#171B17]">
+                        Komposisi {{ activeDomainLabel }} Dibatasi
+                    </p>
+                    <p class="text-[11px] dark:text-[#8A948E] text-[#6E776D] max-w-xs">
+                        Aktifkan izin baca domain terkait untuk melihat rincian grafik.
+                    </p>
+                </div>
+                <div v-else class="relative w-44 h-44 flex items-center justify-center">
                     <svg ref="donutChartSvgRef" class="w-full h-full" viewBox="0 0 200 200">
                         <g transform="rotate(-90 100 100)">
                             <!-- Background track ring -->
@@ -964,7 +1011,7 @@ function exportDonutChartPng(): void {
             </div>
 
             <!-- Bottom Legend -->
-            <div class="grid grid-cols-1 gap-1.5 pt-3 border-t dark:border-[#1E1E1E] border-[#E0E4DD] w-full text-xs max-h-[140px] overflow-y-auto pr-1">
+            <div v-if="canViewActiveDomain" class="grid grid-cols-1 gap-1.5 pt-3 border-t dark:border-[#1E1E1E] border-[#E0E4DD] w-full text-xs max-h-[140px] overflow-y-auto pr-1">
                 <div
                     v-for="seg in donutSegments"
                     :key="seg.label"
@@ -990,10 +1037,25 @@ function exportDonutChartPng(): void {
 
         <!-- COL 3: Mini Map Widget -->
         <AdminMiniMapWidget
+            v-if="canViewActiveDomain && can('webgis.view')"
             :selected-card-id="normalizedCardId"
             :kecamatan-list="activeKecamatanList"
             @open-web-gis="emitOpenWebGis"
             @openWebGis="emitOpenWebGis"
         />
+        <div
+            v-else
+            class="dark:bg-[#111111] bg-white border dark:border-[#1E1E1E] border-[#E0E4DD] rounded-xl p-5 shadow-xs flex flex-col items-center justify-center text-center gap-2 w-full h-full min-h-[380px]"
+        >
+            <div class="w-10 h-10 rounded-lg dark:bg-[#181818] bg-[#F4F5F2] border dark:border-[#242B28] border-[#E0E4DD] flex items-center justify-center">
+                <Lock class="w-5 h-5 dark:text-[#8A948E] text-[#6E776D]" />
+            </div>
+            <p class="text-xs font-semibold dark:text-[#F5F5F5] text-[#171B17]">
+                Pratinjau Peta Spasial Dibatasi
+            </p>
+            <p class="text-[11px] dark:text-[#8A948E] text-[#6E776D] max-w-xs">
+                Izin baca peta atau domain {{ activeDomainLabel }} dinonaktifkan pada akun Anda.
+            </p>
+        </div>
     </div>
 </template>

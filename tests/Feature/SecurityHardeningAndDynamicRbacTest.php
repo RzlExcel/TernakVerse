@@ -293,17 +293,24 @@ final class SecurityHardeningAndDynamicRbacTest extends TestCase
     }
 
     /**
-     * 4. Verify PermissionService default catalog has 39 permissions across 10 modules and role defaults.
+     * 4. Verify PermissionService default catalog has 43 permissions across 11 modules and role defaults.
      */
     public function test_permission_service_catalog_and_system_role_defaults(): void
     {
         $service = new PermissionService;
 
         $catalog = $service->getDefaultCatalog();
-        $this->assertCount(39, $catalog, 'Permission catalog must contain exactly 39 permissions');
+        $this->assertCount(43, $catalog, 'Permission catalog must contain exactly 43 permissions');
 
         $modules = array_unique(array_column($catalog, 'module'));
-        $this->assertCount(10, $modules, 'Permission catalog must span across exactly 10 modules');
+        $this->assertCount(11, $modules, 'Permission catalog must span across exactly 11 modules');
+        $this->assertContains('UAT Management', $modules, 'Permission catalog must include UAT Management module');
+
+        $adminDefaults = $service->getOperationalAdminDefaultSlugs();
+        $this->assertCount(32, $adminDefaults, 'Operational admin defaults must contain exactly 32 permission slugs');
+        foreach (['uat.view', 'uat.export', 'uat.import', 'uat.delete'] as $uatSlug) {
+            $this->assertContains($uatSlug, $adminDefaults, "Operational admin defaults must include '{$uatSlug}'");
+        }
 
         $this->assertTrue(
             $service->hasPermission('superadmin', 'population.create'),

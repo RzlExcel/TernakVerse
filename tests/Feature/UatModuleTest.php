@@ -9,6 +9,8 @@ use App\Models\User;
 use App\Services\SystemGovernanceService;
 use App\Services\UatService;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\URL;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
@@ -276,7 +278,24 @@ final class UatModuleTest extends TestCase
         $submission = UatSubmission::where('respondent_name', 'drh. Budi Santoso, M.Si')->first();
         $this->assertNotNull($submission);
 
-        $response->assertRedirect(route('uat.success', ['id' => $submission->id]));
+        $location = (string) $response->headers->get('Location');
+        $response->assertRedirect();
+        $this->assertStringContainsString('/uat/success/', $location);
+        $this->assertStringContainsString('expires=', $location);
+        $this->assertStringContainsString('signature=', $location);
+        $this->assertStringNotContainsString("/uat/success/{$submission->id}", $location);
+
+        // Mengikuti tautan tanda terima bertanda tangan harus menampilkan ringkasan submission & tautan PDF
+        $receiptResponse = $this->get($location);
+        $receiptResponse->assertOk();
+        $receiptResponse->assertInertia(fn (Assert $page) => $page
+            ->component('Public/UatSuccess', false)
+            ->where('submission.id', $submission->id)
+            ->where('submission.respondent_name', $submission->respondent_name)
+            ->where('pdf_download_url', fn ($url) => is_string($url)
+                && str_contains($url, '/uat/receipt/')
+                && str_contains($url, 'signature='))
+        );
 
         // Verifikasi rekaman tabel utama uat_submissions
         $this->assertSame('Dinas Perikanan dan Peternakan Banyumas', $submission->organization);
@@ -417,19 +436,41 @@ final class UatModuleTest extends TestCase
 
     public function test_public_uat_success_page_renders_with_and_without_submission_id(): void
     {
-        // 1. Sukses dengan ID submission yang valid
         $submission = $this->createTestSubmission();
 
-        $response = $this->get("/uat/success/{$submission->id}");
-        $response->assertOk();
-        $response->assertInertia(fn (Assert $page) => $page
+        // 1. Tamu tanpa tanda tangan yang mengakses ID numerik mentah harus dicegah IDOR (submission === null)
+        $unsignedGuestResponse = $this->get("/uat/success/{$submission->id}");
+        $unsignedGuestResponse->assertOk();
+        $unsignedGuestResponse->assertInertia(fn (Assert $page) => $page
+            ->component('Public/UatSuccess', false)
+            ->where('submission', null)
+            ->where('pdf_download_url', null)
+        );
+
+        // 2. Tautan tanda terima bertanda tangan & terenkripsi yang sah menampilkan detail submission untuk tamu
+        $signedReceiptUrl = URL::temporarySignedRoute('uat.success', now()->addHours(2), [
+            'id' => Crypt::encryptString((string) $submission->id),
+        ]);
+        $signedGuestResponse = $this->get($signedReceiptUrl);
+        $signedGuestResponse->assertOk();
+        $signedGuestResponse->assertInertia(fn (Assert $page) => $page
             ->component('Public/UatSuccess', false)
             ->has('submission')
             ->where('submission.id', $submission->id)
             ->where('submission.respondent_name', $submission->respondent_name)
+            ->where('pdf_download_url', fn ($url) => is_string($url) && str_contains($url, '/uat/receipt/'))
         );
 
-        // 2. Sukses tanpa ID submission
+        // 3. Admin/Superadmin terautentikasi tetap dapat membuka detail tanda terima dengan ID submission
+        $adminResponse = $this->actingAs($this->admin)->get("/uat/success/{$submission->id}");
+        $adminResponse->assertOk();
+        $adminResponse->assertInertia(fn (Assert $page) => $page
+            ->component('Public/UatSuccess', false)
+            ->where('submission.id', $submission->id)
+            ->where('submission.respondent_name', $submission->respondent_name)
+        );
+
+        // 4. Sukses tanpa ID submission
         $responseWithoutId = $this->get('/uat/success');
         $responseWithoutId->assertOk();
         $responseWithoutId->assertInertia(fn (Assert $page) => $page

@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { ref, onMounted, computed } from 'vue';
+import { ref, onMounted, onUnmounted, computed } from 'vue';
 import { AlertCircle, CheckCircle, Terminal, ChevronUp, ChevronDown } from 'lucide-vue-next';
 
+const isDev = import.meta.env.DEV;
+
 const isDebugMode = computed(() => {
-    if (typeof window === 'undefined') return false;
+    if (!isDev || typeof window === 'undefined') return false;
     const params = new URLSearchParams(window.location.search);
     return params.get('debug') === '1' || params.get('debug') === 'true';
 });
@@ -13,20 +15,35 @@ const systemStatus = ref<'ok' | 'error'>('ok');
 const errorMessage = ref<string | null>(null);
 const errorLine = ref<number | null>(null);
 const watchdogPassed = ref(false);
+let watchdogTimer: ReturnType<typeof setTimeout> | null = null;
+
+function handleGlobalError(event: ErrorEvent) {
+    systemStatus.value = 'error';
+    errorMessage.value = event.message;
+    errorLine.value = event.lineno;
+    isExpanded.value = true;
+}
 
 onMounted(() => {
+    if (!isDev || !isDebugMode.value) return;
+
     // Watchdog 3 detik (Bab 13)
-    setTimeout(() => {
+    watchdogTimer = setTimeout(() => {
         watchdogPassed.value = true;
     }, 1500);
 
     // Karantina global error listener
-    window.addEventListener('error', (event) => {
-        systemStatus.value = 'error';
-        errorMessage.value = event.message;
-        errorLine.value = event.lineno;
-        isExpanded.value = true;
-    });
+    window.addEventListener('error', handleGlobalError);
+});
+
+onUnmounted(() => {
+    if (watchdogTimer) {
+        clearTimeout(watchdogTimer);
+        watchdogTimer = null;
+    }
+    if (typeof window !== 'undefined') {
+        window.removeEventListener('error', handleGlobalError);
+    }
 });
 
 function simulateError() {

@@ -5,6 +5,7 @@ namespace App\Actions\Fortify;
 use App\Concerns\PasswordValidationRules;
 use App\Concerns\ProfileValidationRules;
 use App\Models\User;
+use App\Services\SystemGovernanceService;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\Validator;
 use Laravel\Fortify\Contracts\CreatesNewUsers;
@@ -25,8 +26,19 @@ class CreateNewUser implements CreatesNewUsers
             ? app()->environment('testing')
             : filter_var($flag, FILTER_VALIDATE_BOOLEAN);
 
-        if (app()->environment('production') || ! $registrationEnabled) {
+        $governanceEnabled = true;
+        try {
+            $governanceEnabled = app(SystemGovernanceService::class)->isFeatureEnabled('public_registration');
+        } catch (\Throwable) {
+            $governanceEnabled = true;
+        }
+
+        if (app()->environment('production') || ! $registrationEnabled || ! $governanceEnabled) {
             throw new AuthorizationException('Pendaftaran mandiri dinonaktifkan. Akun baru hanya dapat dibuat oleh Super Admin.');
+        }
+
+        if (isset($input['email']) && is_string($input['email'])) {
+            $input['email'] = strtolower(trim($input['email']));
         }
 
         Validator::make($input, [

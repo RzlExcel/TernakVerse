@@ -32,6 +32,10 @@ class DatabaseSeeder extends Seeder
         $this->call(RealDataPeternakanSeeder::class);
         $this->command->info('[OK] Seluruh Data Asli Peternakan Banyumas berhasil di-ingest.');
 
+        // 4. Kontak Resmi Customer Service (CS) Puskeswan Kabupaten Banyumas
+        $this->call(PuskeswanCsContactSeeder::class);
+        $this->command->info('[OK] Direktori Kontak CS Puskeswan Banyumas berhasil disinkronkan.');
+
         $this->command->info('=== Seluruh Database Seeder Berhasil Dijalankan! ===');
     }
 }

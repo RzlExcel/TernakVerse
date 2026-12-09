@@ -1,6 +1,9 @@
 <?php
 
 use App\Http\Controllers\Api\ChatbotApiController;
+use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
+use Illuminate\Cookie\Middleware\EncryptCookies;
+use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -19,8 +22,14 @@ Route::get('/', function () {
     ]);
 });
 
-Route::prefix('v1/chatbot')->group(function () {
-    Route::post('/chat', [ChatbotApiController::class, 'chat'])->middleware('throttle:60,1');
-    Route::post('/feedback', [ChatbotApiController::class, 'feedback'])->middleware('throttle:60,1');
-    Route::get('/history/{conversationId}', [ChatbotApiController::class, 'history'])->middleware('throttle:60,1');
-});
+Route::prefix('v1/chatbot')
+    ->middleware([
+        EncryptCookies::class,
+        AddQueuedCookiesToResponse::class,
+        StartSession::class,
+    ])
+    ->group(function () {
+        Route::post('/chat', [ChatbotApiController::class, 'chat']);
+        Route::post('/feedback', [ChatbotApiController::class, 'feedback']);
+        Route::get('/history/{conversationId}', [ChatbotApiController::class, 'history']);
+    });

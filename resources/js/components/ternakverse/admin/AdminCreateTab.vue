@@ -5,12 +5,23 @@ import type { AdminFormData } from '../../../composables/ternakverse/admin/useAd
 import { KECAMATAN_LIST } from '../../../data/banyumasData';
 import { usePermissions } from '../../../composables/ternakverse/usePermissions';
 
-const { can } = usePermissions();
+const { can, canAny } = usePermissions();
 
 const props = defineProps<{
     isEditing: boolean;
     formData: AdminFormData;
 }>();
+
+const sortedKecamatanOptions = computed(() =>
+    [...KECAMATAN_LIST].sort((a, b) => a.nama.localeCompare(b.nama, 'id'))
+);
+
+function handleKecamatanSelect(event: Event): void {
+    const selectedNama = (event.target as HTMLSelectElement).value;
+    props.formData.nama = selectedNama;
+    const matched = KECAMATAN_LIST.find((k) => k.nama === selectedNama);
+    props.formData.kode_kec = matched ? matched.kode_kec : '';
+}
 
 const canEditPopulation = computed(() =>
     props.isEditing ? can('population.update') : can('population.create')
@@ -18,6 +29,7 @@ const canEditPopulation = computed(() =>
 const canEditDisease = computed(() =>
     props.isEditing ? can('disease.update') : can('disease.create')
 );
+const canCreateNew = computed(() => canAny(['population.create', 'disease.create']));
 
 const emit = defineEmits<{
     (e: 'save', createAnother: boolean): void;
@@ -86,11 +98,31 @@ watch(
                         Nama Wilayah / Kecamatan<span class="text-rose-500 dark:text-rose-400">*</span>
                     </label>
                     <input
-                        v-model="props.formData.nama"
+                        v-if="props.isEditing"
+                        :value="props.formData.nama"
                         type="text"
-                        placeholder="Contoh: Kecamatan Sumbang"
-                        class="w-full h-10 bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-lg px-3.5 text-sm text-[#171B17] dark:text-[#F5F5F5] placeholder:text-[#858585] outline-none focus:border-[#00D084] focus:ring-1 focus:ring-[#00D084]/30 transition-colors"
+                        readonly
+                        disabled
+                        class="w-full h-10 bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-lg px-3.5 text-sm text-[#171B17] dark:text-[#F5F5F5] outline-none opacity-75 cursor-not-allowed"
                     />
+                    <select
+                        v-else
+                        :value="props.formData.nama"
+                        @change="handleKecamatanSelect"
+                        class="w-full h-10 bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-lg px-3.5 text-sm text-[#171B17] dark:text-[#F5F5F5] outline-none focus:border-[#00D084] focus:ring-1 focus:ring-[#00D084]/30 transition-colors cursor-pointer"
+                    >
+                        <option value="" disabled class="bg-white dark:bg-[#181818] text-[#858585]">
+                            Pilih 1 dari 27 Kecamatan Kabupaten Banyumas
+                        </option>
+                        <option
+                            v-for="kec in sortedKecamatanOptions"
+                            :key="kec.kode_kec"
+                            :value="kec.nama"
+                            class="bg-white dark:bg-[#181818] text-[#171B17] dark:text-[#F5F5F5]"
+                        >
+                            {{ kec.nama }} ({{ kec.kode_kec }})
+                        </option>
+                    </select>
                 </div>
 
                 <div class="w-full">
@@ -98,10 +130,12 @@ watch(
                         Kode Kemendagri Wilayah<span class="text-rose-500 dark:text-rose-400">*</span>
                     </label>
                     <input
-                        v-model="props.formData.kode_kec"
+                        :value="props.formData.kode_kec"
                         type="text"
-                        placeholder="Contoh: 33.02.21"
-                        class="w-full h-10 bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-lg px-3.5 text-sm text-[#171B17] dark:text-[#F5F5F5] placeholder:text-[#858585] outline-none focus:border-[#00D084] focus:ring-1 focus:ring-[#00D084]/30 transition-colors font-mono tabular-nums"
+                        readonly
+                        disabled
+                        placeholder="Terisi otomatis dari 27 kecamatan Banyumas"
+                        class="w-full h-10 bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-lg px-3.5 text-sm text-[#171B17] dark:text-[#F5F5F5] placeholder:text-[#858585] outline-none opacity-75 cursor-not-allowed font-mono tabular-nums"
                     />
                 </div>
             </div>
@@ -294,14 +328,18 @@ watch(
 
                 <!-- Right Column: Catatan Verifikasi Lapangan -->
                 <div class="flex flex-col w-full">
-                    <label class="block text-xs font-semibold text-[#171B17] dark:text-[#F5F5F5] mb-2">
-                        Catatan Verifikasi Lapangan<span class="text-rose-500 dark:text-rose-400">*</span>
+                    <label class="block text-xs font-semibold text-[#171B17] dark:text-[#F5F5F5] mb-1">
+                        Catatan Verifikasi Lapangan
+                        <span class="ml-1.5 text-[10px] font-normal text-[#6E776D] dark:text-[#858585]">(Opsional &middot; Catatan lokal sesi)</span>
                     </label>
+                    <p class="text-[11px] text-[#6E776D] dark:text-[#858585] mb-2">
+                        Catatan ini hanya untuk referensi sesi input dan tidak disimpan ke tabel survei triwulanan. Data produksi pangan dikelola terpisah pada tab Produksi Komoditas.
+                    </p>
                     <textarea
                         v-model="props.formData.catatan"
-                        rows="9"
-                        placeholder="Tuliskan catatan verifikasi lapangan, riwayat vaksinasi, atau anjuran biosekuriti dinas"
-                        class="w-full flex-1 min-h-48 bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-lg p-3.5 text-sm text-[#171B17] dark:text-[#F5F5F5] placeholder:text-[#858585] outline-none focus:border-[#00D084] focus:ring-1 focus:ring-[#00D084]/30 resize-y transition-colors"
+                        rows="8"
+                        placeholder="Catatan referensi sementara petugas lapangan (tidak dipersistensikan ke tabel survei)"
+                        class="w-full flex-1 min-h-44 bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-lg p-3.5 text-sm text-[#171B17] dark:text-[#F5F5F5] placeholder:text-[#858585] outline-none focus:border-[#00D084] focus:ring-1 focus:ring-[#00D084]/30 resize-y transition-colors"
                     ></textarea>
                 </div>
             </div>
@@ -318,6 +356,7 @@ watch(
                 </button>
 
                 <button
+                    v-if="canCreateNew"
                     type="button"
                     :disabled="!canEditPopulation && !canEditDisease"
                     @click="(canEditPopulation || canEditDisease) && emit('save', true)"

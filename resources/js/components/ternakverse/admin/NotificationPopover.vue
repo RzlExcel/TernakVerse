@@ -13,6 +13,10 @@ import {
 } from 'lucide-vue-next';
 import type { AdminTab } from '../../../composables/ternakverse/admin/useAdminPortal';
 import type { KecamatanData } from '../../../data/banyumasData';
+import { usePermissions } from '../../../composables/ternakverse/usePermissions';
+
+const { can, canAny } = usePermissions();
+const canFetchEws = computed(() => canAny(['ews.view', 'webgis.view', 'disease.view']));
 
 export type NotificationSeverity = 'critical' | 'warning' | 'notice' | 'success';
 
@@ -85,6 +89,9 @@ function buildNotificationsFromKecamatan(list: KecamatanData[]): NotificationIte
 }
 
 async function fetchLiveEwsNotifications(): Promise<void> {
+    if (!canFetchEws.value) {
+        return;
+    }
     isLoading.value = true;
     try {
         const response = await fetch('/api/v1/internal/peta/kabupaten', {
@@ -190,12 +197,15 @@ function markAllAsRead(): void {
 function handleItemClick(item: NotificationItem): void {
     item.read = true;
     emit('update:unreadCount', unreadCount.value);
-    emit('navigate', { tab: item.tab, kecamatan: item.kecamatan });
-    emit('selectTab', item.tab);
+    if (item.tab !== 'ews' || can('ews.view')) {
+        emit('navigate', { tab: item.tab, kecamatan: item.kecamatan });
+        emit('selectTab', item.tab);
+    }
     emit('close');
 }
 
 function handleViewAllEws(): void {
+    if (!can('ews.view')) return;
     emit('selectTab', 'ews');
     emit('navigate', { tab: 'ews' });
     emit('close');
@@ -214,10 +224,12 @@ function handleKeydown(event: KeyboardEvent): void {
 }
 
 onMounted(() => {
-    if (props.kecamatanList.length > 0) {
-        notifications.value = buildNotificationsFromKecamatan(props.kecamatanList);
+    if (canFetchEws.value) {
+        if (props.kecamatanList.length > 0) {
+            notifications.value = buildNotificationsFromKecamatan(props.kecamatanList);
+        }
+        void fetchLiveEwsNotifications();
     }
-    void fetchLiveEwsNotifications();
     emit('update:unreadCount', unreadCount.value);
     window.addEventListener('keydown', handleKeydown);
     // Timeout to ensure trigger click does not immediately close popover
@@ -381,7 +393,10 @@ onUnmounted(() => {
         </div>
 
         <!-- Footer -->
-        <div class="p-3 border-t border-[#E0E4DD] dark:border-[#1E1E1E] bg-[#FBFBFA] dark:bg-[#111111] shrink-0">
+        <div
+            v-if="can('ews.view')"
+            class="p-3 border-t border-[#E0E4DD] dark:border-[#1E1E1E] bg-[#FBFBFA] dark:bg-[#111111] shrink-0"
+        >
             <button
                 type="button"
                 @click="handleViewAllEws"

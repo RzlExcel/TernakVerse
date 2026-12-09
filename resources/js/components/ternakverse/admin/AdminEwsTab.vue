@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue';
 import { ShieldAlert, RotateCcw, Bell, Lock, Save } from 'lucide-vue-next';
 import type { KecamatanData } from '../../../data/banyumasData';
 import type { EwsParameters } from '../../../composables/ternakverse/admin/useAdminPortal';
@@ -9,7 +10,15 @@ const { can, canAny } = usePermissions();
 const props = defineProps<{
     ewsParams: EwsParameters;
     kecamatanList: KecamatanData[];
+    selectedYear?: number | 'all';
 }>();
+
+const displayYearLabel = computed(() => {
+    if (props.selectedYear === 'all') {
+        return 'Semua Periode';
+    }
+    return `Tahun ${props.selectedYear ?? new Date().getFullYear()}`;
+});
 
 const emit = defineEmits<{
     (e: 'saveThresholds'): void;
@@ -131,7 +140,7 @@ const emit = defineEmits<{
         <!-- Snapshot 27 Kecamatan Zonasi -->
         <div class="w-full bg-white dark:bg-[#111111] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-xl p-6 shadow-sm">
             <h3 class="font-display font-bold text-lg text-[#171B17] dark:text-[#F5F5F5] mb-4">
-                Snapshot Zonasi 27 Kecamatan Banyumas (Tahun 2026)
+                Snapshot Zonasi 27 Kecamatan Banyumas ({{ displayYearLabel }})
             </h3>
             <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2.5 text-xs w-full">
                 <div

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { FileDown, FileText, Compass, Layers, Download, Lock } from 'lucide-vue-next';
-import { KECAMATAN_LIST, type KecamatanData } from '../../../data/banyumasData';
+import type { KecamatanData } from '../../../data/banyumasData';
 import { usePermissions } from '../../../composables/ternakverse/usePermissions';
 
 const { can } = usePermissions();
@@ -11,7 +11,7 @@ const props = withDefaults(defineProps<{
     selectedYear?: number | 'all';
 }>(), {
     kecamatanList: () => [],
-    selectedYear: 2026,
+    selectedYear: () => new Date().getFullYear(),
 });
 
 const emit = defineEmits<{
@@ -19,26 +19,10 @@ const emit = defineEmits<{
 }>();
 
 const resolvedExportYear = computed<number>(() => {
-    return props.selectedYear && props.selectedYear !== 'all' ? props.selectedYear : 2026;
+    return props.selectedYear && props.selectedYear !== 'all'
+        ? props.selectedYear
+        : new Date().getFullYear();
 });
-
-const dataKecamatan = computed<KecamatanData[]>(() => {
-    return props.kecamatanList && props.kecamatanList.length > 0
-        ? props.kecamatanList
-        : KECAMATAN_LIST;
-});
-
-function triggerDownload(content: string, filename: string, mimeType: string): void {
-    const blob = new Blob([content], { type: mimeType });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-}
 
 // --------------------------------------------------------
 // 1. GENERATOR EXCEL MULTI-SHEET (.XLSX LIVE DATABASE)
@@ -65,135 +49,9 @@ function downloadRingkasanEksekutif(): void {
 // --------------------------------------------------------
 function downloadMetadataXml(): void {
     if (!can('reports.export_iso_xml')) return;
-    const filename = `ID-DINPERTAN-BMS-TERNAKVERSE-${resolvedExportYear.value}.xml`;
-    const content = `<?xml version="1.0" encoding="UTF-8"?>
-<gmd:MD_Metadata xmlns:gmd="http://www.isotc211.org/2005/gmd"
-                 xmlns:gco="http://www.isotc211.org/2005/gco"
-                 xmlns:gml="http://www.opengis.net/gml/3.2"
-                 xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-                 xsi:schemaLocation="http://www.isotc211.org/2005/gmd http://schemas.opengis.net/iso/19139/20070417/gmd/gmd.xsd">
-    <gmd:fileIdentifier>
-        <gco:CharacterString>ID-DINPERTAN-BMS-TERNAKVERSE-2026</gco:CharacterString>
-    </gmd:fileIdentifier>
-    <gmd:language>
-        <gco:CharacterString>ind</gco:CharacterString>
-    </gmd:language>
-    <gmd:characterSet>
-        <gmd:MD_CharacterSetCode codeList="http://standards.iso.org/iso/19139/resources/gmxCodelists.xml#MD_CharacterSetCode" codeListValue="utf8">utf8</gmd:MD_CharacterSetCode>
-    </gmd:characterSet>
-    <gmd:hierarchyLevel>
-        <gmd:MD_ScopeCode codeList="http://standards.iso.org/iso/19139/resources/gmxCodelists.xml#MD_ScopeCode" codeListValue="dataset">dataset</gmd:MD_ScopeCode>
-    </gmd:hierarchyLevel>
-    <gmd:contact>
-        <gmd:CI_ResponsibleParty>
-            <gmd:organisationName>
-                <gco:CharacterString>Dinas Pertanian dan Ketahanan Pangan Kabupaten Banyumas</gco:CharacterString>
-            </gmd:organisationName>
-            <gmd:positionName>
-                <gco:CharacterString>Administrator Data Spasial Peternakan</gco:CharacterString>
-            </gmd:positionName>
-            <gmd:contactInfo>
-                <gmd:CI_Contact>
-                    <gmd:address>
-                        <gmd:CI_Address>
-                            <gmd:deliveryPoint>
-                                <gco:CharacterString>Jl. Prof. Dr. Suharso No. 45</gco:CharacterString>
-                            </gmd:deliveryPoint>
-                            <gmd:city>
-                                <gco:CharacterString>Purwokerto</gco:CharacterString>
-                            </gmd:city>
-                            <gmd:administrativeArea>
-                                <gco:CharacterString>Jawa Tengah</gco:CharacterString>
-                            </gmd:administrativeArea>
-                            <gmd:postalCode>
-                                <gco:CharacterString>53114</gco:CharacterString>
-                            </gmd:postalCode>
-                            <gmd:electronicMailAddress>
-                                <gco:CharacterString>dinpertan@banyumaskab.go.id</gco:CharacterString>
-                            </gmd:electronicMailAddress>
-                        </gmd:CI_Address>
-                    </gmd:address>
-                </gmd:CI_Contact>
-            </gmd:contactInfo>
-            <gmd:role>
-                <gmd:CI_RoleCode codeList="http://standards.iso.org/iso/19139/resources/gmxCodelists.xml#CI_RoleCode" codeListValue="custodian">custodian</gmd:CI_RoleCode>
-            </gmd:role>
-        </gmd:CI_ResponsibleParty>
-    </gmd:contact>
-    <gmd:dateStamp>
-        <gco:Date>2026-06-30</gco:Date>
-    </gmd:dateStamp>
-    <gmd:metadataStandardName>
-        <gco:CharacterString>ISO 19115 / KUGI BIG SNI 8489:2018</gco:CharacterString>
-    </gmd:metadataStandardName>
-    <gmd:metadataStandardVersion>
-        <gco:CharacterString>2018</gco:CharacterString>
-    </gmd:metadataStandardVersion>
-    <gmd:identificationInfo>
-        <gmd:MD_DataIdentification>
-            <gmd:citation>
-                <gmd:CI_Citation>
-                    <gmd:title>
-                        <gco:CharacterString>Peta Tematik Sebaran Populasi Peternakan dan Zonasi EWS Kabupaten Banyumas 2026</gco:CharacterString>
-                    </gmd:title>
-                    <gmd:date>
-                        <gmd:CI_Date>
-                            <gmd:date>
-                                <gco:Date>2026-06-01</gco:Date>
-                            </gmd:date>
-                            <gmd:dateType>
-                                <gmd:CI_DateTypeCode codeList="http://standards.iso.org/iso/19139/resources/gmxCodelists.xml#CI_DateTypeCode" codeListValue="publication">publication</gmd:CI_DateTypeCode>
-                            </gmd:dateType>
-                        </gmd:CI_Date>
-                    </gmd:date>
-                </gmd:CI_Citation>
-            </gmd:citation>
-            <gmd:abstract>
-                <gco:CharacterString>Dataset geospasial tematik peternakan dan kesehatan hewan Kabupaten Banyumas memuat 27 kecamatan, mencakup sebaran populasi sapi potong, sapi perah, kambing, domba, unggas, data produksi daging/susu/telur, surveilans wabah PMK dan LSD, serta lokasi fasilitas Puskeswan dan RPH.</gco:CharacterString>
-            </gmd:abstract>
-            <gmd:spatialRepresentationType>
-                <gmd:MD_SpatialRepresentationTypeCode codeList="http://standards.iso.org/iso/19139/resources/gmxCodelists.xml#MD_SpatialRepresentationTypeCode" codeListValue="vector">vector</gmd:MD_SpatialRepresentationTypeCode>
-            </gmd:spatialRepresentationType>
-            <gmd:spatialResolution>
-                <gmd:MD_Resolution>
-                    <gmd:equivalentScale>
-                        <gmd:MD_RepresentativeFraction>
-                            <gmd:denominator>
-                                <gco:Integer>50000</gco:Integer>
-                            </gmd:denominator>
-                        </gmd:MD_RepresentativeFraction>
-                    </gmd:equivalentScale>
-                </gmd:MD_Resolution>
-            </gmd:spatialResolution>
-            <gmd:language>
-                <gco:CharacterString>ind</gco:CharacterString>
-            </gmd:language>
-            <gmd:extent>
-                <gmd:EX_Extent>
-                    <gmd:geographicElement>
-                        <gmd:EX_GeographicBoundingBox>
-                            <gmd:westBoundLongitude>
-                                <gco:Decimal>108.98</gco:Decimal>
-                            </gmd:westBoundLongitude>
-                            <gmd:eastBoundLongitude>
-                                <gco:Decimal>109.38</gco:Decimal>
-                            </gmd:eastBoundLongitude>
-                            <gmd:southBoundLatitude>
-                                <gco:Decimal>-7.65</gco:Decimal>
-                            </gmd:southBoundLatitude>
-                            <gmd:northBoundLatitude>
-                                <gco:Decimal>-7.25</gco:Decimal>
-                            </gmd:northBoundLatitude>
-                        </gmd:EX_GeographicBoundingBox>
-                    </gmd:geographicElement>
-                </gmd:EX_Extent>
-            </gmd:extent>
-        </gmd:MD_DataIdentification>
-    </gmd:identificationInfo>
-</gmd:MD_Metadata>`;
-
-    triggerDownload(content, filename, 'application/xml;charset=utf-8');
-    emit('showToast', `Berhasil mengunduh ${filename}`);
+    const tahun = resolvedExportYear.value;
+    emit('showToast', `Mengunduh Metadata Geospasial ISO 19115 (.xml) Tahun ${tahun}...`);
+    window.location.href = `/api/v1/internal/admin/geospasial/metadata-iso?tahun=${tahun}`;
 }
 
 // --------------------------------------------------------
@@ -201,52 +59,9 @@ function downloadMetadataXml(): void {
 // --------------------------------------------------------
 function downloadGeoJsonKugi(): void {
     if (!can('reports.export_kugi')) return;
-    const data = dataKecamatan.value;
-    const filename = 'BANYUMAS_PETERNAKAN_KUGI_GEOJSON.json';
-
-    const geojson = {
-        type: 'FeatureCollection',
-        name: 'BANYUMAS_PETERNAKAN_KUGI_2026',
-        crs: {
-            type: 'name',
-            properties: {
-                name: 'urn:ogc:def:crs:OGC:1.3:CRS84',
-            },
-        },
-        features: data.map((k) => ({
-            type: 'Feature',
-            properties: {
-                id: k.id,
-                kode_kec: k.kode_kec,
-                nama: k.nama,
-                sapi_potong: k.sapi_potong || 0,
-                sapi_perah: k.sapi_perah || 0,
-                kambing: k.kambing || 0,
-                domba: k.domba || 0,
-                ayam_potong: k.ayam_potong || 0,
-                ayam_broiler: k.ayam_broiler ?? k.ayam_potong ?? 0,
-                ayam_petelur: k.ayam_petelur || 0,
-                daging_sapi: k.daging_sapi || 0,
-                daging_kambing: k.daging_kambing || 0,
-                telur_ayam: k.telur_ayam || 0,
-                susu_sapi: k.susu_sapi || 0,
-                susu_liter: k.susu_liter ?? k.susu_sapi ?? 0,
-                pmk: k.pmk || 0,
-                lsd: k.lsd || 0,
-                poskeswan: k.poskeswan || 0,
-                zona: k.zona,
-                last_updated: k.last_updated,
-            },
-            geometry: {
-                type: 'Point',
-                coordinates: [k.lng, k.lat],
-            },
-        })),
-    };
-
-    const content = JSON.stringify(geojson, null, 2);
-    triggerDownload(content, filename, 'application/geo+json;charset=utf-8');
-    emit('showToast', `Berhasil mengunduh ${filename}`);
+    const tahun = resolvedExportYear.value;
+    emit('showToast', `Mengunduh Paket Geospasial KUGI (GeoJSON) Tahun ${tahun}...`);
+    window.location.href = `/api/v1/internal/admin/geospasial/ekspor-kugi?tahun=${tahun}`;
 }
 </script>
 

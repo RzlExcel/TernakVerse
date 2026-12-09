@@ -24,6 +24,7 @@ use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
 use Inertia\Inertia;
 use Laravel\Fortify\Features;
+use Laravel\Fortify\Http\Controllers\AuthenticatedSessionController;
 
 /*
 |--------------------------------------------------------------------------
@@ -33,31 +34,101 @@ use Laravel\Fortify\Features;
 |--------------------------------------------------------------------------
 */
 
-// 1. PORTAL PUBLIK (Landing Page — WebGIS Peta Banyumas)
-$publicPortalHandler = function (Request $request) {
+// Helper resolusi prefix opaque & proteksi rute legacy (SEC-26)
+$getOpaquePrefix = static function (): string {
+    $prefix = trim((string) config('portal.opaque_prefix', 'p/tv-8f4a2c'), '/');
+
+    return $prefix !== '' ? $prefix : 'p/tv-8f4a2c';
+};
+
+$opaquePrefix = $getOpaquePrefix();
+
+$abortIfLegacyHidden = static function (): void {
+    if ((bool) config('portal.hide_legacy_paths', false)) {
+        abort(404);
+    }
+};
+
+$resolvePortalRedirect = static function (string $role, bool $preferOpaque = false) use ($getOpaquePrefix): string {
+    $useOpaque = $preferOpaque || (bool) config('portal.hide_legacy_paths', false);
+    $prefix = $getOpaquePrefix();
+
+    if (in_array($role, ['superadmin', 'admin', 'admin_dinas'], true)) {
+        return $useOpaque ? '/'.$prefix.'/ruang' : route('internal.admin');
+    }
+
+    return $useOpaque ? '/'.$prefix.'/peta' : route('internal.dinas');
+};
+
+$resolveActivePortalUser = static function (Request $request): ?User {
+    $user = Auth::user() ?? $request->user();
+
+    if (! ($user instanceof User) && $request->hasSession() && $request->session()->has('authenticated_user_id')) {
+        $userId = (int) $request->session()->get('authenticated_user_id');
+        if ($userId > 0) {
+            try {
+                $user = User::whereKey($userId)->where('aktif', true)->first();
+            } catch (Throwable) {
+                $user = null;
+            }
+        }
+    }
+
+    if ($user instanceof User && (bool) $user->aktif) {
+        return $user;
+    }
+
+    if ($request->hasSession() && ($request->session()->has('authenticated_user_id') || $request->session()->has('authenticated_role'))) {
+        $request->session()->forget([
+            'authenticated_user_id',
+            'authenticated_role',
+            'authenticated_name',
+            'authenticated_email',
+        ]);
+    }
+
+    return null;
+};
+
+// 1. PORTAL PUBLIK (Landing Page — WebGIS Peta Banyumas) + Subdomain Root Login
+$publicPortalHandler = function (Request $request) use ($resolvePortalRedirect, $resolveActivePortalUser) {
+    $staffSubdomain = trim((string) config('portal.staff_subdomain', ''));
+    if ($staffSubdomain !== '' && strtolower($request->getHost()) === strtolower($staffSubdomain)) {
+        $user = $resolveActivePortalUser($request);
+        $role = $user?->role;
+
+        if ($user !== null && is_string($role) && $role !== '') {
+            return redirect($resolvePortalRedirect($role, true));
+        }
+
+        return Inertia::render('Internal/Login');
+    }
+
     // Parameter preview eksplisit (e.g. ?preview=1) mengizinkan staf internal melihat tampilan publik
     $isPreview = $request->query('preview') === '1' || $request->boolean('preview');
 
     if (! $isPreview) {
-        $user = Auth::user() ?? $request->user();
-        $role = $user?->role ?? ($request->hasSession() ? $request->session()->get('authenticated_role') : null);
+        $user = $resolveActivePortalUser($request);
+        $role = $user?->role;
 
-        if ($role && in_array($role, ['superadmin', 'admin', 'admin_dinas'], true)) {
-            return redirect()->route('internal.admin');
+        if ($user !== null && is_string($role) && in_array($role, ['superadmin', 'admin', 'admin_dinas'], true)) {
+            return redirect($resolvePortalRedirect($role, false));
         }
 
-        if ($role && in_array($role, ['staff', 'stakeholder', 'dinas'], true)) {
-            return redirect()->route('internal.dinas');
+        if ($user !== null && is_string($role) && in_array($role, ['staff', 'stakeholder', 'dinas'], true)) {
+            return redirect($resolvePortalRedirect($role, false));
         }
     }
 
     return Inertia::render('Public/Portal');
 };
 
-Route::middleware([CheckIpAccessAndMaintenance::class])->group(function () use ($publicPortalHandler) {
+Route::middleware([CheckIpAccessAndMaintenance::class])->group(function () use ($publicPortalHandler, $abortIfLegacyHidden) {
     Route::get('/', $publicPortalHandler)->name('home');
     Route::get('/portal', $publicPortalHandler)->name('public.portal');
-    Route::get('/welcome', function () {
+    Route::get('/welcome', function () use ($abortIfLegacyHidden) {
+        $abortIfLegacyHidden();
+
         return Inertia::render('Welcome');
     })->name('welcome');
     Route::get('/design-rule', function () {
@@ -68,22 +139,13 @@ Route::middleware([CheckIpAccessAndMaintenance::class])->group(function () use (
     Route::get('/uat', [UatController::class, 'index'])->name('uat.index');
     Route::post('/uat', [UatController::class, 'store'])->middleware('throttle:30,1')->name('uat.store');
     Route::get('/uat/success/{id?}', [UatController::class, 'success'])->name('uat.success');
+    Route::get('/uat/receipt/{token}/pdf', [UatController::class, 'exportSignedReceiptPdf'])
+        ->middleware('signed')
+        ->name('uat.receipt.pdf');
 });
 
-// 2. PORTAL INTERNAL PETUGAS (Pintu Masuk Login Sesi)
-Route::get('/internal/login', function () {
-    return Inertia::render('Internal/Login');
-})->name('internal.login');
-
-Route::get('/internal', function () {
-    return redirect()->route('internal.login');
-});
-
-Route::get('/login', function () {
-    return redirect()->route('internal.login');
-})->name('login');
-
-Route::post('/internal/login', function (Request $request) {
+// 2. HANDLER AUTENTIKASI TERPADU (Dipakai bersama oleh rute Opaque & Legacy)
+$unifiedLoginHandler = function (Request $request, bool $preferOpaqueRedirect = false) use ($resolvePortalRedirect) {
     if (is_string($request->input('email'))) {
         $request->merge([
             'email' => strtolower(trim($request->input('email'))),
@@ -135,6 +197,8 @@ Route::post('/internal/login', function (Request $request) {
 
     $authenticatedUser = null;
     $inactiveBlocked = false;
+
+    $request->attributes->set('_ternakverse_login_audited', true);
 
     try {
         DB::connection()->getPdo();
@@ -262,18 +326,10 @@ Route::post('/internal/login', function (Request $request) {
 
     $request->session()->regenerate();
 
-    if (in_array($authenticatedUser->role, ['superadmin', 'admin', 'admin_dinas'], true)) {
-        return redirect()->route('internal.admin');
-    }
+    return redirect($resolvePortalRedirect((string) $authenticatedUser->role, $preferOpaqueRedirect));
+};
 
-    if (in_array($authenticatedUser->role, ['staff', 'stakeholder'], true)) {
-        return redirect()->route('internal.dinas');
-    }
-
-    return redirect()->route('internal.dinas');
-})->middleware('throttle:10,1')->name('internal.login.submit');
-
-Route::post('/internal/logout', function (Request $request) {
+$unifiedLogoutHandler = function (Request $request, bool $preferOpaqueRedirect = false) {
     Auth::logout();
     $request->session()->forget([
         'authenticated_user_id',
@@ -284,8 +340,97 @@ Route::post('/internal/logout', function (Request $request) {
     $request->session()->invalidate();
     $request->session()->regenerateToken();
 
+    if ($preferOpaqueRedirect || (bool) config('portal.hide_legacy_paths', false)) {
+        return redirect()->route('portal.opaque.login');
+    }
+
     return redirect()->route('internal.login');
-})->name('internal.logout');
+};
+
+// 2A. RUTE PORTAL OPAQUE KANONIK (Stealth Internal Entry)
+Route::prefix($opaquePrefix)->group(function () use ($unifiedLoginHandler, $unifiedLogoutHandler, $resolvePortalRedirect, $resolveActivePortalUser) {
+    Route::get('/', function (Request $request) use ($resolvePortalRedirect, $resolveActivePortalUser) {
+        $user = $resolveActivePortalUser($request);
+        $role = $user?->role;
+
+        if ($user !== null && is_string($role) && $role !== '') {
+            return redirect($resolvePortalRedirect($role, true));
+        }
+
+        return Inertia::render('Internal/Login');
+    })->name('portal.opaque.login');
+
+    Route::post('/auth', fn (Request $request) => $unifiedLoginHandler($request, true))
+        ->middleware('throttle:10,1')
+        ->name('portal.opaque.login.store');
+
+    Route::post('/keluar', fn (Request $request) => $unifiedLogoutHandler($request, true))
+        ->name('portal.opaque.logout');
+
+    Route::middleware([CheckIpAccessAndMaintenance::class, EnsureUserRole::class.':superadmin,admin_dinas,admin,staff,stakeholder'])->group(function () {
+        Route::get('/peta', function () {
+            return Inertia::render('Internal/DinasPortal');
+        })->middleware(EnsurePermission::class.':webgis.view')
+            ->name('portal.opaque.dinas');
+
+        Route::get('/eksekutif', [DinasDashboardController::class, 'index'])
+            ->middleware(EnsurePermission::class.':dashboard.view')
+            ->name('portal.opaque.dashboard');
+    });
+
+    Route::middleware([CheckIpAccessAndMaintenance::class, EnsureUserRole::class.':superadmin,admin_dinas,admin'])->group(function () {
+        Route::get('/ruang', function () {
+            return Inertia::render('Internal/AdminPortal');
+        })->name('portal.opaque.admin');
+
+        Route::get('/evaluasi', [UatAdminController::class, 'dashboard'])
+            ->middleware(EnsurePermission::class.':uat.view')
+            ->name('portal.opaque.uat');
+    });
+
+    Route::middleware([CheckIpAccessAndMaintenance::class, EnsureUserRole::class.':superadmin', EnsurePermission::class.':audit.view'])->group(function () {
+        Route::get('/audit', [AdminAuditLogController::class, 'index'])
+            ->name('portal.opaque.audit');
+    });
+});
+
+// 2B. PORTAL INTERNAL PETUGAS — Rute Legacy (Dapat disembunyikan dengan PORTAL_HIDE_LEGACY_PATHS=true)
+Route::get('/internal/login', function () use ($abortIfLegacyHidden) {
+    $abortIfLegacyHidden();
+
+    return Inertia::render('Internal/Login');
+})->name('internal.login');
+
+Route::get('/internal', function () use ($abortIfLegacyHidden) {
+    $abortIfLegacyHidden();
+
+    return redirect()->route('internal.login');
+});
+
+Route::get('/login', function () use ($abortIfLegacyHidden) {
+    $abortIfLegacyHidden();
+
+    return redirect()->route('internal.login');
+})->name('login');
+
+$fortifyLoginLimiter = config('fortify.limiters.login');
+Route::post('/login', function () use ($abortIfLegacyHidden) {
+    $abortIfLegacyHidden();
+
+    return app()->call([app(AuthenticatedSessionController::class), 'store']);
+})->middleware(array_filter([
+    'guest:'.config('fortify.guard', 'web'),
+    $fortifyLoginLimiter ? 'throttle:'.$fortifyLoginLimiter : null,
+]))->name('login.store');
+
+Route::post('/internal/login', function (Request $request) use ($abortIfLegacyHidden, $unifiedLoginHandler) {
+    $abortIfLegacyHidden();
+
+    return $unifiedLoginHandler($request, false);
+})->middleware('throttle:10,1')->name('internal.login.submit');
+
+Route::post('/internal/logout', fn (Request $request) => $unifiedLogoutHandler($request, false))
+    ->name('internal.logout');
 
 Route::get('/csrf-token', function () {
     return response()->json([
@@ -321,11 +466,14 @@ Route::middleware([CheckIpAccessAndMaintenance::class, EnsureUserRole::class.':s
     })->name('internal.admin');
 
     // Dasbor UAT Internal
-    Route::get('/internal/admin/uat', [UatAdminController::class, 'dashboard'])->name('internal.admin.uat');
+    Route::get('/internal/admin/uat', [UatAdminController::class, 'dashboard'])
+        ->middleware(EnsurePermission::class.':uat.view')
+        ->name('internal.admin.uat');
 
     // Panel Admin Operasional & Preferensi Profil Pribadi
     Route::prefix('admin')->name('admin.')->group(function () {
-        Route::get('/panel', [AdminPanelController::class, 'index'])->name('panel');
+        Route::get('/panel', [AdminPanelController::class, 'index'])
+            ->name('panel');
 
         Route::prefix('api')->name('api.')->group(function () {
             Route::match(['patch', 'put'], '/profile/preferences', [UserManagementController::class, 'updateOwnPreferences'])->name('profile.preferences.update');
@@ -351,14 +499,30 @@ Route::middleware([CheckIpAccessAndMaintenance::class, EnsureUserRole::class.':s
 
             // UAT Administration API
             Route::prefix('uat')->name('uat.')->group(function () {
-                Route::get('/dashboard', [UatAdminController::class, 'apiDashboardData'])->name('dashboard');
-                Route::get('/submissions', [UatAdminController::class, 'apiSubmissions'])->name('submissions');
-                Route::get('/submissions/{id}', [UatAdminController::class, 'apiSubmissionDetail'])->name('submissions.detail');
-                Route::delete('/submissions/{id}', [UatAdminController::class, 'destroy'])->name('submissions.destroy');
-                Route::get('/export/pdf', [UatAdminController::class, 'exportPdf'])->name('export.pdf');
-                Route::get('/export/excel', [UatAdminController::class, 'exportExcel'])->name('export.excel');
-                Route::get('/submissions/{id}/export/pdf', [UatAdminController::class, 'exportSinglePdf'])->name('submissions.export.pdf');
-                Route::post('/import', [UatAdminController::class, 'importSpreadsheet'])->name('import');
+                Route::get('/dashboard', [UatAdminController::class, 'apiDashboardData'])
+                    ->middleware(EnsurePermission::class.':uat.view')
+                    ->name('dashboard');
+                Route::get('/submissions', [UatAdminController::class, 'apiSubmissions'])
+                    ->middleware(EnsurePermission::class.':uat.view')
+                    ->name('submissions');
+                Route::get('/submissions/{id}', [UatAdminController::class, 'apiSubmissionDetail'])
+                    ->middleware(EnsurePermission::class.':uat.view')
+                    ->name('submissions.detail');
+                Route::delete('/submissions/{id}', [UatAdminController::class, 'destroy'])
+                    ->middleware(EnsurePermission::class.':uat.delete')
+                    ->name('submissions.destroy');
+                Route::get('/export/pdf', [UatAdminController::class, 'exportPdf'])
+                    ->middleware(EnsurePermission::class.':uat.export')
+                    ->name('export.pdf');
+                Route::get('/export/excel', [UatAdminController::class, 'exportExcel'])
+                    ->middleware(EnsurePermission::class.':uat.export')
+                    ->name('export.excel');
+                Route::get('/submissions/{id}/export/pdf', [UatAdminController::class, 'exportSinglePdf'])
+                    ->middleware(EnsurePermission::class.':uat.export')
+                    ->name('submissions.export.pdf');
+                Route::post('/import', [UatAdminController::class, 'importSpreadsheet'])
+                    ->middleware(EnsurePermission::class.':uat.import')
+                    ->name('import');
             });
         });
     });
@@ -466,7 +630,7 @@ Route::middleware([CheckIpAccessAndMaintenance::class, EnsureUserRole::class.':s
 });
 
 // 5. DISPATCHER DASHBOARD (Redirect cerdas sesuai peran pengguna setelah autentikasi)
-Route::get('/dashboard', function (Request $request) {
+Route::get('/dashboard', function (Request $request) use ($resolvePortalRedirect) {
     $user = $request->user();
     if ($user && $user->aktif === false) {
         try {
@@ -494,16 +658,16 @@ Route::get('/dashboard', function (Request $request) {
             ], 403);
         }
 
-        return redirect()->route('internal.login')->withErrors([
+        $loginRoute = (bool) config('portal.hide_legacy_paths', false)
+            ? route('portal.opaque.login')
+            : route('internal.login');
+
+        return redirect($loginRoute)->withErrors([
             'email' => 'Akun Anda dinonaktifkan. Hubungi Super Admin.',
         ]);
     }
 
-    if ($user && in_array($user->role, ['superadmin', 'admin', 'admin_dinas'], true)) {
-        return redirect()->route('internal.admin');
-    }
-
-    return redirect()->route('internal.dinas');
+    return redirect($resolvePortalRedirect((string) ($user?->role ?? 'staff'), false));
 })->middleware(['auth', CheckIpAccessAndMaintenance::class])->name('dashboard');
 
 // 7. PENGATURAN PENGGUNA (Profile, Security, Appearance)

@@ -1,8 +1,20 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue';
-import { Head, router } from '@inertiajs/vue3';
+import { computed, ref, onMounted } from 'vue';
+import { Head, router, usePage } from '@inertiajs/vue3';
 import ThemeToggle from '@/components/ternakverse/ThemeToggle.vue';
+import type { SharedData } from '@/types';
 import { Lock, User, ArrowRight, AlertCircle, Compass, Eye, EyeOff } from 'lucide-vue-next';
+
+const page = usePage<SharedData>();
+const portalUrls = computed(() => {
+    const urls = (page.props as Record<string, any>)?.portal_urls ?? {};
+    return {
+        login_post:
+            typeof urls.login_post === 'string' && urls.login_post.trim() !== ''
+                ? urls.login_post
+                : '/p/tv-8f4a2c/auth',
+    };
+});
 
 const email = ref('');
 const password = ref('');
@@ -25,7 +37,7 @@ function handleLogin(): void {
     isLoading.value = true;
     errorMessage.value = '';
     clearLegacySessionKeys();
-    router.post('/internal/login', {
+    router.post(portalUrls.value.login_post, {
         email: email.value,
         password: password.value,
     }, {

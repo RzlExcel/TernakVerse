@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { Head, Link } from '@inertiajs/vue3';
+import { Head, Link, usePage } from '@inertiajs/vue3';
 import AppLayout from '@/layouts/AppLayout.vue';
 import ChatbotDrawer from '@/components/ternakverse/ChatbotDrawer.vue';
+import { usePermissions, type AuthUserWithPermissions } from '@/composables/ternakverse/usePermissions';
 import { type BreadcrumbItem } from '@/types';
 import { KECAMATAN_LIST } from '@/data/banyumasData';
 import {
@@ -49,56 +50,97 @@ const totalPoskeswan = computed(() =>
     KECAMATAN_LIST.reduce((sum, kec) => sum + kec.poskeswan, 0),
 );
 
-const modules = [
-    {
-        title: 'Portal WebGIS Publik',
-        description:
-            'Eksplorasi peta interaktif sebaran populasi ternak, produksi komoditas, dan titik balai desa se-Kabupaten Banyumas.',
-        href: '/',
-        badge: 'Akses Publik',
-        icon: Globe,
-    },
-    {
-        title: 'Analitik Eksekutif Dinas',
-        description:
-            'Ringkasan KPI eksekutif, tren produksi susu & daging, serta pemantauan status ketahanan pangan hewani daerah.',
-        href: '/dinas/dashboard',
-        badge: 'Eksekutif',
-        icon: BarChart3,
-    },
-    {
-        title: 'Peta Kuantitatif Dinas',
-        description:
-            'Peta tematik choropleth multi-indikator dengan rincian kuartil komoditas dan sebaran spasial 27 kecamatan.',
-        href: '/internal/dinas',
-        badge: 'Spasial Dinas',
-        icon: Map,
-    },
-    {
-        title: 'Panel Kelola Data & Kamus Biologis',
-        description:
-            'Manajemen direktori populasi kecamatan, validasi parameter biologis ternak, dan pembaruan basis data.',
-        href: '/admin/panel',
-        badge: 'Data Master',
-        icon: Database,
-    },
-    {
-        title: 'Portal Operasional Admin',
-        description:
-            'Ruang kendali operasional terpadu untuk verifikasi laporan petugas lapangan dan sinkronisasi data spasial.',
-        href: '/internal/admin',
-        badge: 'Operasional',
-        icon: ShieldCheck,
-    },
-    {
-        title: 'Audit Trail Forensik',
-        description:
-            'Catatan riwayat perubahan data komoditas dan aktivitas otorisasi pengguna secara transparan dan akuntabel.',
-        href: '/admin/audit-logs',
-        badge: 'Keamanan RBAC',
-        icon: FileSearch,
-    },
-];
+const page = usePage();
+const { can, isSuperAdmin } = usePermissions();
+
+const authUser = computed<AuthUserWithPermissions | null>(() => {
+    const auth = page.props.auth as { user?: AuthUserWithPermissions | null } | undefined;
+    return auth?.user ?? null;
+});
+
+const isAdmin = computed<boolean>(() => {
+    if (isSuperAdmin.value || authUser.value?.is_admin) {
+        return true;
+    }
+    const role = (authUser.value?.role ?? '').toLowerCase();
+    return role === 'superadmin' || role === 'admin' || role === 'admin_dinas';
+});
+
+const portalUrls = computed(() => {
+    const raw = (page.props as { portal_urls?: Record<string, string> } | undefined)?.portal_urls;
+    return {
+        dinas: raw?.dinas || '/internal/dinas',
+        dashboard: raw?.dashboard || '/dinas/dashboard',
+        admin: raw?.admin || '/internal/admin',
+        uat: raw?.uat || '/internal/admin/uat',
+        audit: raw?.audit || '/admin/audit-logs',
+    };
+});
+
+const modules = computed(() =>
+    [
+        {
+            id: 'public-portal',
+            title: 'Portal WebGIS Publik',
+            description:
+                'Eksplorasi peta interaktif sebaran populasi ternak, produksi komoditas, dan titik balai desa se-Kabupaten Banyumas.',
+            href: '/',
+            badge: 'Akses Publik',
+            icon: Globe,
+            visible: true,
+        },
+        {
+            id: 'dinas-dashboard',
+            title: 'Analitik Eksekutif Dinas',
+            description:
+                'Ringkasan KPI eksekutif, tren produksi susu & daging, serta pemantauan status ketahanan pangan hewani daerah.',
+            href: portalUrls.value.dashboard,
+            badge: 'Eksekutif',
+            icon: BarChart3,
+            visible: can('dashboard.view'),
+        },
+        {
+            id: 'dinas-webgis',
+            title: 'Peta Kuantitatif Dinas',
+            description:
+                'Peta tematik choropleth multi-indikator dengan rincian kuartil komoditas dan sebaran spasial 27 kecamatan.',
+            href: portalUrls.value.dinas,
+            badge: 'Spasial Dinas',
+            icon: Map,
+            visible: can('webgis.view'),
+        },
+        {
+            id: 'master-data',
+            title: 'Panel Kelola Data & Kamus Biologis',
+            description:
+                'Manajemen direktori populasi kecamatan, validasi parameter biologis ternak, dan pembaruan basis data.',
+            href: `${portalUrls.value.admin}?tab=master_data`,
+            badge: 'Data Master',
+            icon: Database,
+            visible: isSuperAdmin.value,
+        },
+        {
+            id: 'admin-portal',
+            title: 'Portal Operasional Admin',
+            description:
+                'Ruang kendali operasional terpadu untuk verifikasi laporan petugas lapangan dan sinkronisasi data spasial.',
+            href: portalUrls.value.admin,
+            badge: 'Operasional',
+            icon: ShieldCheck,
+            visible: isAdmin.value || isSuperAdmin.value,
+        },
+        {
+            id: 'audit-logs',
+            title: 'Audit Trail Forensik',
+            description:
+                'Catatan riwayat perubahan data komoditas dan aktivitas otorisasi pengguna secara transparan dan akuntabel.',
+            href: portalUrls.value.audit,
+            badge: 'Keamanan RBAC',
+            icon: FileSearch,
+            visible: can('audit.view') || isSuperAdmin.value,
+        },
+    ].filter((mod) => mod.visible),
+);
 </script>
 
 <template>
@@ -187,7 +229,7 @@ const modules = [
                 <div class="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
                     <Link
                         v-for="mod in modules"
-                        :key="mod.href"
+                        :key="mod.id"
                         :href="mod.href"
                         class="group flex flex-col justify-between rounded-2xl border border-[#E0E4DD] bg-white p-5 shadow-xs transition-colors duration-150 hover:border-emerald-500/60 hover:shadow-md focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:outline-none dark:border-[#1E1E1E] dark:bg-[#111111] dark:hover:border-emerald-500/60"
                     >

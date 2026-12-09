@@ -10,6 +10,7 @@ use App\Models\Role;
 use App\Services\PermissionService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use InvalidArgumentException;
 use Throwable;
 
@@ -49,7 +50,7 @@ class RbacManagementController extends Controller
                     'is_system' => true,
                     'is_active' => true,
                     'users_count' => 1,
-                    'permissions_count' => 39,
+                    'permissions_count' => count($this->permissionService->getAllPermissionSlugs()),
                 ],
                 [
                     'id' => 2,
@@ -59,7 +60,7 @@ class RbacManagementController extends Controller
                     'is_system' => true,
                     'is_active' => true,
                     'users_count' => 1,
-                    'permissions_count' => 28,
+                    'permissions_count' => count($this->permissionService->getOperationalAdminDefaultSlugs()),
                 ],
                 [
                     'id' => 3,
@@ -88,7 +89,14 @@ class RbacManagementController extends Controller
 
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:100'],
-            'slug' => ['required', 'string', 'max:50', 'alpha_dash', 'unique:roles,slug'],
+            'slug' => [
+                'required',
+                'string',
+                'max:50',
+                'alpha_dash',
+                Rule::notIn(['admin_dinas', 'stakeholder']),
+                'unique:roles,slug',
+            ],
             'description' => ['nullable', 'string', 'max:500'],
             'is_active' => ['nullable', 'boolean'],
         ]);
@@ -281,7 +289,7 @@ class RbacManagementController extends Controller
             'role_id' => ['nullable', 'integer'],
             'role_slug' => ['nullable', 'string'],
             'permissions' => ['present', 'array'],
-            'permissions.*' => ['string'],
+            'permissions.*' => ['string', 'exists:permissions,slug'],
         ]);
 
         $role = null;

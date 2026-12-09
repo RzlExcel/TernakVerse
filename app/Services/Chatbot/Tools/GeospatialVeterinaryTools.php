@@ -427,8 +427,9 @@ class GetFasilitasRphTool implements ChatbotToolInterface
         $lng = $hasCoordinates ? (float) $arguments['longitude'] : 0.0;
         $radiusKm = ! empty($arguments['radius_km']) ? (float) $arguments['radius_km'] : 15.0;
         $radiusMeters = $radiusKm * 1000.0;
+        $usePostgis = $hasCoordinates && $isPgSql && $this->supportsPostgisGeometry('fasilitas_rph', 'geom_titik');
 
-        if ($hasCoordinates && $isPgSql) {
+        if ($usePostgis) {
             $query->whereRaw(
                 'ST_DWithin(geom_titik::geography, ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography, ?)',
                 [$lng, $lat, $radiusMeters]
@@ -474,9 +475,9 @@ class GetFasilitasRphTool implements ChatbotToolInterface
             ];
         }
 
-        if ($hasCoordinates && ! $isPgSql) {
+        if ($hasCoordinates && ! $usePostgis) {
             usort($facilities, function ($a, $b) {
-                return ($a['jarak_meter'] ?? 0) <=> ($b['jarak_meter'] ?? 0);
+                return ($a['jarak_meter'] ?? PHP_FLOAT_MAX) <=> ($b['jarak_meter'] ?? PHP_FLOAT_MAX);
             });
         }
 
@@ -485,6 +486,30 @@ class GetFasilitasRphTool implements ChatbotToolInterface
             'total_ditemukan' => count($facilities),
             'fasilitas' => $facilities,
         ];
+    }
+
+    /**
+     * Check whether PostgreSQL has both the PostGIS extension and a native geometry column.
+     */
+    protected function supportsPostgisGeometry(string $table, string $column): bool
+    {
+        if (DB::connection()->getDriverName() !== 'pgsql') {
+            return false;
+        }
+
+        try {
+            $hasPostgisExt = ! empty(DB::select("SELECT 1 FROM pg_extension WHERE extname = 'postgis'"));
+            if (! $hasPostgisExt) {
+                return false;
+            }
+
+            return ! empty(DB::select(
+                "SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = ? AND column_name = ? AND udt_name = 'geometry'",
+                [$table, $column]
+            ));
+        } catch (\Throwable) {
+            return false;
+        }
     }
 
     /**

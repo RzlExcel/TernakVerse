@@ -8,7 +8,7 @@ export { getCsrfToken, refreshCsrfToken };
 
 // 1. Kebijakan & Interval Tematik
 export interface ThematicInterval {
-    id?: number;
+    id?: number | null;
     kategori: 'populasi' | 'produksi' | 'penyakit' | 'fasilitas';
     tier: number;
     label: string;
@@ -57,6 +57,7 @@ export interface SystemState {
     maintenance: MaintenanceConfig;
     emergency_banner: EmergencyBannerConfig;
     features: Record<string, boolean>;
+    conversion_factors?: Partial<ConversionFactors>;
     server_time: string;
     environment: string;
 }
@@ -125,7 +126,8 @@ export interface SecurityPolicies {
 // 5. Observability & Auditing
 export interface AuditLogUser {
     id: number;
-    name: string;
+    nama?: string | null;
+    name?: string | null;
     email: string;
 }
 
@@ -249,7 +251,7 @@ export function useAdminGovernance() {
         conversion_st_sapi: 1.0,
         conversion_st_kambing: 0.14,
         conversion_st_unggas: 0.01,
-        hmt_multiplier: 10.0,
+        hmt_multiplier: 6.0,
     });
     const recalculatePreview = ref<RecalculateResult | null>(null);
 
@@ -492,9 +494,11 @@ export function useAdminGovernance() {
     async function fetchSystemState(): Promise<void> {
         setActionLoading('fetch_state', true);
         try {
-            const res = await apiRequest<{ status: string; data: SystemState }>(
-                '/admin/api/governance/state'
-            );
+            const res = await apiRequest<{
+                status: string;
+                data?: SystemState;
+                conversion_factors?: Partial<ConversionFactors>;
+            }>('/admin/api/governance/state');
             if (res.data) {
                 systemState.value = {
                     ...res.data,
@@ -502,6 +506,23 @@ export function useAdminGovernance() {
                         ...res.data.maintenance,
                         active: Boolean(res.data.maintenance.active ?? res.data.maintenance.enabled),
                     },
+                };
+            }
+            const incomingFactors = res.data?.conversion_factors ?? res.conversion_factors;
+            if (incomingFactors && typeof incomingFactors === 'object') {
+                conversionFactors.value = {
+                    conversion_st_sapi: Number(
+                        incomingFactors.conversion_st_sapi ?? conversionFactors.value.conversion_st_sapi
+                    ),
+                    conversion_st_kambing: Number(
+                        incomingFactors.conversion_st_kambing ?? conversionFactors.value.conversion_st_kambing
+                    ),
+                    conversion_st_unggas: Number(
+                        incomingFactors.conversion_st_unggas ?? conversionFactors.value.conversion_st_unggas
+                    ),
+                    hmt_multiplier: Number(
+                        incomingFactors.hmt_multiplier ?? conversionFactors.value.hmt_multiplier
+                    ),
                 };
             }
         } finally {

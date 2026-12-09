@@ -612,15 +612,27 @@ onUnmounted(() => {
                         </div>
                     </div>
 
-                    <!-- Total Peternak -->
+                    <!-- Total Peternak (Internal) / Status Kluster (Publik) -->
                     <div class="dark:bg-[#181818] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] rounded-xl p-2.5 flex items-center gap-3 min-w-0">
                         <div class="w-9 h-9 rounded-lg dark:bg-[#181818] dark:text-[#00D084] dark:border-[#1E1E1E] bg-[#F4F5F2] text-[#171B17] border border-[#E0E4DD] flex items-center justify-center shrink-0">
-                            <Users class="w-4 h-4" />
+                            <Users v-if="currentRole !== 'publik'" class="w-4 h-4" />
+                            <ShieldCheck v-else class="w-4 h-4" />
                         </div>
                         <div class="min-w-0">
-                            <span class="text-[10px] uppercase font-semibold dark:text-[#B3B3B3] text-[#6E776D] block tracking-wider">Peternak Terdata</span>
-                            <span class="text-sm sm:text-base font-bold font-mono dark:text-white text-[#171B17] tabular-nums truncate block">
+                            <span class="text-[10px] uppercase font-semibold dark:text-[#B3B3B3] text-[#6E776D] block tracking-wider">
+                                {{ currentRole !== 'publik' ? 'Peternak Terdata' : 'Status Kluster' }}
+                            </span>
+                            <span
+                                v-if="currentRole !== 'publik'"
+                                class="text-sm sm:text-base font-bold font-mono dark:text-white text-[#171B17] tabular-nums truncate block"
+                            >
                                 {{ formatAngka(estimatedFarmers) }} Peternak
+                            </span>
+                            <span
+                                v-else
+                                class="text-sm sm:text-base font-bold dark:text-white text-[#171B17] truncate block"
+                            >
+                                {{ qualitativeStatus.label }}
                             </span>
                         </div>
                     </div>
@@ -710,19 +722,32 @@ onUnmounted(() => {
                         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 px-0.5">
                             <div>
                                 <h3 class="font-display font-bold text-sm sm:text-base dark:text-white text-[#171B17]">
-                                    Proporsi &amp; Distribusi Komoditas Peternakan
+                                    {{ currentRole === 'publik' ? 'Profil Potensi Komoditas Peternakan' : 'Proporsi & Distribusi Komoditas Peternakan' }}
                                 </h3>
                                 <p class="text-xs dark:text-[#B3B3B3] text-[#6E776D] mt-0.5">
-                                    Visualisasi terpisah per kelompok komoditas untuk representasi proporsi yang proporsional tanpa distorsi skala populasi unggas.
+                                    {{
+                                        currentRole === 'publik'
+                                            ? 'Gambaran kualitatif kelompok komoditas utama yang berkembang di wilayah ini.'
+                                            : 'Visualisasi terpisah per kelompok komoditas untuk representasi proporsi yang proporsional tanpa distorsi skala populasi unggas.'
+                                    }}
                                 </p>
                             </div>
-                            <span class="text-xs font-mono font-semibold dark:text-[#00D084] text-[#171B17] shrink-0 self-start sm:self-center">
+                            <span
+                                v-if="currentRole !== 'publik'"
+                                class="text-xs font-mono font-semibold dark:text-[#00D084] text-[#171B17] shrink-0 self-start sm:self-center"
+                            >
                                 Total: {{ formatAngka(totalPopulasi) }} ekor
+                            </span>
+                            <span
+                                v-else
+                                class="text-xs font-semibold dark:text-[#00D084] text-[#171B17] shrink-0 self-start sm:self-center"
+                            >
+                                Ringkasan Kualitatif Publik
                             </span>
                         </div>
 
-                        <!-- 3 Cards Grid: Besar, Kecil, Unggas -->
-                        <div v-if="categoryGroups" class="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+                        <!-- 3 Cards Grid (Quantitative for Dinas/Admin Only) -->
+                        <div v-if="currentRole !== 'publik' && categoryGroups" class="grid grid-cols-1 md:grid-cols-3 gap-3.5">
                             <!-- Card A: Ternak Ruminansia Besar -->
                             <div class="dark:bg-[#181818] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] rounded-2xl p-4 flex flex-col justify-between space-y-3 shadow-xs">
                                 <div class="space-y-1">
@@ -885,6 +910,60 @@ onUnmounted(() => {
                                 </div>
                             </div>
                         </div>
+
+                        <!-- Qualitative 3-Category Profile for Public Role (Zero Numeric Leakage) -->
+                        <div v-else-if="categoryGroups" class="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+                            <div class="dark:bg-[#181818] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] rounded-2xl p-4 space-y-2">
+                                <div class="flex items-center justify-between gap-2">
+                                    <div class="flex items-center gap-1.5">
+                                        <span class="w-2 h-2 rounded-full dark:bg-[#00D084] bg-[#171B17]"></span>
+                                        <h4 class="font-display font-bold text-xs uppercase tracking-wider dark:text-white text-[#171B17]">
+                                            {{ categoryGroups.besar.title }}
+                                        </h4>
+                                    </div>
+                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold dark:bg-[#00D084]/15 dark:text-[#00D084] bg-[#171B17]/10 text-[#171B17]">
+                                        {{ categoryGroups.besar.total >= 1500 ? 'Sentra Tinggi' : categoryGroups.besar.total >= 500 ? 'Aktif Sedang' : 'Terdata' }}
+                                    </span>
+                                </div>
+                                <p class="text-[11px] dark:text-[#B3B3B3] text-[#6E776D]">
+                                    Sapi potong dan sapi perah dalam pembinaan kesehatan hewan wilayah.
+                                </p>
+                            </div>
+
+                            <div class="dark:bg-[#181818] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] rounded-2xl p-4 space-y-2">
+                                <div class="flex items-center justify-between gap-2">
+                                    <div class="flex items-center gap-1.5">
+                                        <span class="w-2 h-2 rounded-full dark:bg-[#39D6C0] bg-[#0E7490]"></span>
+                                        <h4 class="font-display font-bold text-xs uppercase tracking-wider dark:text-white text-[#171B17]">
+                                            {{ categoryGroups.kecil.title }}
+                                        </h4>
+                                    </div>
+                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold dark:bg-[#39D6C0]/15 dark:text-[#39D6C0] bg-[#0E7490]/10 text-[#0E7490]">
+                                        {{ categoryGroups.kecil.total >= 4000 ? 'Sentra Tinggi' : categoryGroups.kecil.total >= 1500 ? 'Aktif Sedang' : 'Terdata' }}
+                                    </span>
+                                </div>
+                                <p class="text-[11px] dark:text-[#B3B3B3] text-[#6E776D]">
+                                    Kambing potong, kambing perah, dan domba peternakan rakyat.
+                                </p>
+                            </div>
+
+                            <div class="dark:bg-[#181818] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] rounded-2xl p-4 space-y-2">
+                                <div class="flex items-center justify-between gap-2">
+                                    <div class="flex items-center gap-1.5">
+                                        <span class="w-2 h-2 rounded-full dark:bg-[#FB923C] bg-[#EA580C]"></span>
+                                        <h4 class="font-display font-bold text-xs uppercase tracking-wider dark:text-white text-[#171B17]">
+                                            {{ categoryGroups.unggas.title }}
+                                        </h4>
+                                    </div>
+                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold dark:bg-[#FB923C]/15 dark:text-[#FB923C] bg-[#EA580C]/10 text-[#EA580C]">
+                                        {{ categoryGroups.unggas.total >= 150000 ? 'Sentra Tinggi' : categoryGroups.unggas.total >= 50000 ? 'Aktif Sedang' : 'Terdata' }}
+                                    </span>
+                                </div>
+                                <p class="text-[11px] dark:text-[#B3B3B3] text-[#6E776D]">
+                                    Ayam ras pedaging dan petelur terpantau surveilans dinas.
+                                </p>
+                            </div>
+                        </div>
                     </div>
 
                     <!-- Status Daya Dukung Pakan Hijauan (Carrying Capacity) -->
@@ -898,7 +977,11 @@ onUnmounted(() => {
                                     </h3>
                                 </div>
                                 <p class="text-xs dark:text-[#B3B3B3] text-[#6E776D] mt-0.5">
-                                    Analisis keseimbangan beban populasi ternak berbasis Satuan Ternak (ST) terhadap ketersediaan luas kebun HMT.
+                                    {{
+                                        currentRole === 'publik'
+                                            ? 'Status kualitatif keseimbangan ketersediaan hijauan pakan ternak di tingkat kecamatan.'
+                                            : 'Analisis keseimbangan beban populasi ternak berbasis Satuan Ternak (ST) terhadap ketersediaan luas kebun HMT.'
+                                    }}
                                 </p>
                             </div>
                             <span class="px-3 py-1 rounded-full border text-xs font-semibold flex items-center gap-1.5 shrink-0 self-start sm:self-center" :class="carryingCapacity.badgeClass">
@@ -907,8 +990,8 @@ onUnmounted(() => {
                             </span>
                         </div>
 
-                        <!-- 4 Metric Cards Strip -->
-                        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                        <!-- 4 Metric Cards Strip (Internal Only) -->
+                        <div v-if="currentRole !== 'publik'" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                             <div class="dark:bg-[#111111] bg-white border dark:border-[#1E1E1E] border-[#E0E4DD] rounded-xl p-3 space-y-1">
                                 <span class="text-[10px] uppercase font-bold dark:text-[#B3B3B3] text-[#6E776D] tracking-wider block">Luas Kebun HMT</span>
                                 <div class="text-base sm:text-lg font-bold font-mono dark:text-[#00D084] text-[#171B17] tabular-nums">
@@ -1151,7 +1234,7 @@ onUnmounted(() => {
                                         <th class="p-3 font-semibold text-center">Status EWS</th>
                                         <th v-if="currentRole !== 'publik'" class="p-3 font-semibold text-right">Kasus PMK</th>
                                         <th v-if="currentRole !== 'publik'" class="p-3 font-semibold text-right">Kasus LSD</th>
-                                        <th class="p-3 font-semibold text-right">Sapi Potong</th>
+                                        <th v-if="currentRole !== 'publik'" class="p-3 font-semibold text-right">Sapi Potong</th>
                                         <th class="p-3 font-semibold text-center">Aksi Peta</th>
                                     </tr>
                                 </thead>
@@ -1188,7 +1271,7 @@ onUnmounted(() => {
                                                 {{ desa.lsd }}
                                             </span>
                                         </td>
-                                        <td class="p-3 text-right font-mono tabular-nums dark:text-[#00D084] text-[#171B17] font-bold">
+                                        <td v-if="currentRole !== 'publik'" class="p-3 text-right font-mono tabular-nums dark:text-[#00D084] text-[#171B17] font-bold">
                                             {{ formatAngka(desa.sapi_potong || 0) }} ekor
                                         </td>
                                         <td class="p-3 text-center">
@@ -1205,7 +1288,7 @@ onUnmounted(() => {
                                     </tr>
 
                                     <tr v-if="filteredDesaList.length === 0">
-                                        <td colspan="7" class="p-8 text-center dark:text-[#B3B3B3] text-[#6E776D]">
+                                        <td :colspan="currentRole === 'publik' ? 4 : 7" class="p-8 text-center dark:text-[#B3B3B3] text-[#6E776D]">
                                             Tidak ditemukan desa dengan kriteria pencarian "{{ searchDesaQuery }}".
                                         </td>
                                     </tr>

@@ -40,6 +40,16 @@ class UatSubmission extends Model
     ];
 
     /**
+     * Atribut sensitif yang disembunyikan dari serialisasi JSON/Inertia publik.
+     *
+     * @var array<int, string>
+     */
+    protected $hidden = [
+        'ip_address',
+        'user_agent',
+    ];
+
+    /**
      * Atribut casting tipe data.
      *
      * @return array<string, string>

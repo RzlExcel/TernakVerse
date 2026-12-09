@@ -2,10 +2,13 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\User;
 use App\Services\CarryingCapacityService;
 use App\Services\DinasAnalyticsService;
+use App\Services\PermissionService;
 use App\Services\ZoningEngineService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -28,10 +31,11 @@ class DinasDashboardController extends Controller
     {
         $tahun = (int) $request->query('tahun', 2026);
         $rawTriwulan = $request->query('triwulan');
-        $triwulan = ($rawTriwulan === null || $rawTriwulan === '' || strtoupper((string) $rawTriwulan) === 'SEMUA')
+        $triwulan = ($rawTriwulan === null || $rawTriwulan === '' || in_array(strtoupper(trim((string) $rawTriwulan)), ['SEMUA', 'ALL'], true))
             ? null
             : (int) $rawTriwulan;
-        $komoditasKode = strtoupper((string) $request->query('komoditas', 'SAPI_POTONG'));
+        $rawKomoditas = strtoupper(trim((string) $request->query('komoditas', 'SAPI_POTONG')));
+        $komoditasKode = preg_match('/^[A-Z0-9_]{1,50}$/', $rawKomoditas) === 1 ? $rawKomoditas : 'ALL';
 
         try {
             // Ambil snapshot populasi terbaru untuk mendeteksi data sekaligus menentukan fallback periode dalam 1 kueri
@@ -45,7 +49,10 @@ class DinasDashboardController extends Controller
             $hasKecamatanRecords = $hasPopulasiRecords || DB::table('kecamatan')->exists();
 
             if (! $hasPopulasiRecords && ! $hasKecamatanRecords) {
-                return Inertia::render('Dinas/Dashboard', $this->getFallbackPayload($tahun, $triwulan, $komoditasKode));
+                return Inertia::render('Dinas/Dashboard', $this->redactPayloadForUser(
+                    $this->getFallbackPayload($tahun, $triwulan, $komoditasKode),
+                    $request
+                ));
             }
 
             // Jika tahun default (2026) tidak diminta secara eksplisit dan tidak ada di data, beralih ke periode terbaru
@@ -407,7 +414,7 @@ class DinasDashboardController extends Controller
                 });
             });
 
-            return Inertia::render('Dinas/Dashboard', [
+            $payload = $this->redactPayloadForUser([
                 'filterState' => [
                     'tahun' => $tahun,
                     'triwulan' => $triwulan,
@@ -417,11 +424,16 @@ class DinasDashboardController extends Controller
                 'chartData' => $dashboardData['chartData'],
                 'geoChoropleth' => $dashboardData['geoChoropleth'],
                 'balaiDesaPoints' => $balaiDesaDeferred,
-            ]);
+            ], $request);
+
+            return Inertia::render('Dinas/Dashboard', $payload);
         } catch (\Throwable $e) {
             Log::warning('DinasDashboardController offline fallback engaged: '.$e->getMessage());
 
-            return Inertia::render('Dinas/Dashboard', $this->getFallbackPayload($tahun, $triwulan, $komoditasKode));
+            return Inertia::render('Dinas/Dashboard', $this->redactPayloadForUser(
+                $this->getFallbackPayload($tahun, $triwulan, $komoditasKode),
+                $request
+            ));
         }
     }
 
@@ -888,5 +900,117 @@ class DinasDashboardController extends Controller
         }
 
         return "{$target} as {$alias}";
+    }
+
+    /**
+     * Memecahkan identitas pengguna / peran aktif untuk pemeriksaan RBAC dinamis.
+     */
+    protected function resolvePermissionPrincipal(Request $request): ?User
+    {
+        $user = $request->user() ?? Auth::user();
+        if (! $user && $request->hasSession() && $request->session()->has('authenticated_user_id')) {
+            try {
+                $sessionUserId = (int) $request->session()->get('authenticated_user_id');
+                if ($sessionUserId > 0) {
+                    $user = User::where('id', $sessionUserId)->where('aktif', true)->first();
+                }
+            } catch (\Throwable) {
+                $user = null;
+            }
+        }
+
+        if ($user instanceof User && (bool) $user->aktif === true) {
+            return $user;
+        }
+
+        return null;
+    }
+
+    /**
+     * Meredaksi metrik domain pada props Inertia apabila izin RBAC terkait telah dicabut.
+     *
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed>
+     */
+    protected function redactPayloadForUser(array $payload, Request $request): array
+    {
+        $principal = $this->resolvePermissionPrincipal($request);
+        $permissionService = app(PermissionService::class);
+
+        $canPop = $principal !== null && $permissionService->hasPermission($principal, 'population.view');
+        $canProd = $principal !== null && $permissionService->hasPermission($principal, 'production.view');
+        $canDisease = $principal !== null && $permissionService->hasPermission($principal, 'disease.view');
+        $canEws = $principal !== null && $permissionService->hasPermission($principal, 'ews.view');
+        $canAnalytics = $principal !== null && $permissionService->hasPermission($principal, 'dashboard.analytics');
+
+        if ($canPop && $canProd && $canDisease && $canEws && $canAnalytics) {
+            return $payload;
+        }
+
+        if (isset($payload['kpiCards']) && is_array($payload['kpiCards'])) {
+            if (! $canPop) {
+                $payload['kpiCards']['total_populasi_ternak'] = null;
+                $payload['kpiCards']['carrying_capacity'] = null;
+                $payload['kpiCards']['daya_dukung_pakan'] = null;
+            }
+            if (! $canProd) {
+                $payload['kpiCards']['total_produksi_daging_kg'] = null;
+                $payload['kpiCards']['total_produksi_susu_liter'] = null;
+                $payload['kpiCards']['total_produksi_telur_butir'] = null;
+            }
+            if (! $canDisease) {
+                $payload['kpiCards']['total_kasus_aktif'] = null;
+            }
+        }
+
+        if (isset($payload['chartData']) && is_array($payload['chartData'])) {
+            if (! $canAnalytics) {
+                $payload['chartData'] = [
+                    'ranking_kecamatan' => ['categories' => [], 'series' => []],
+                    'proporsi_komoditas' => [],
+                    'tren_penyakit' => ['categories' => [], 'series' => []],
+                    'komparasi_produksi' => ['susu' => [], 'daging' => []],
+                ];
+            } else {
+                if (! $canPop) {
+                    $payload['chartData']['ranking_kecamatan'] = ['categories' => [], 'series' => []];
+                    $payload['chartData']['proporsi_komoditas'] = [];
+                }
+                if (! $canDisease) {
+                    $payload['chartData']['tren_penyakit'] = ['categories' => [], 'series' => []];
+                }
+                if (! $canProd) {
+                    $payload['chartData']['komparasi_produksi'] = ['susu' => [], 'daging' => []];
+                }
+            }
+        }
+
+        if (isset($payload['geoChoropleth']) && is_array($payload['geoChoropleth'])) {
+            $payload['geoChoropleth'] = array_map(
+                static function (array $row) use ($canPop, $canProd, $canEws): array {
+                    if (! $canPop) {
+                        $row['total_populasi'] = null;
+                        $row['color_hex'] = null;
+                        $row['class_tier'] = null;
+                        $row['carrying_capacity'] = null;
+                        $row['indeks_daya_dukung'] = null;
+                        $row['status_daya_dukung'] = null;
+                    }
+                    if (! $canProd) {
+                        $row['produksi_daging_kg'] = null;
+                        $row['produksi_susu_liter'] = null;
+                        $row['produksi_telur_butir'] = null;
+                    }
+                    if (! $canEws) {
+                        $row['status_zonasi_ews'] = null;
+                    }
+
+                    return $row;
+                },
+                $payload['geoChoropleth']
+            );
+        }
+
+        return $payload;
     }
 }

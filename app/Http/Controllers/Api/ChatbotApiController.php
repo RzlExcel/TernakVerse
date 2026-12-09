@@ -14,6 +14,7 @@ use App\Services\SystemGovernanceService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -31,12 +32,18 @@ class ChatbotApiController extends Controller
             ], 403);
         }
 
+        $user = $this->resolveAuthenticatedUser($request);
+        if ($throttled = $this->enforceRateLimit($request, 'chat', $user)) {
+            return $throttled;
+        }
+
         $validated = $request->validated();
         $message = (string) $validated['message'];
         $conversationId = ! empty($validated['conversation_id']) ? (string) $validated['conversation_id'] : null;
         $rawHeaderToken = $request->header('X-Session-Token');
-        $sessionTokenInput = (string) ($validated['session_token'] ?? (is_string($rawHeaderToken) ? $rawHeaderToken : ''));
-        $user = $request->user();
+        $headerToken = is_string($rawHeaderToken) && trim($rawHeaderToken) !== '' ? trim($rawHeaderToken) : '';
+        $bodyToken = isset($validated['session_token']) && is_string($validated['session_token']) ? trim($validated['session_token']) : '';
+        $sessionTokenInput = $headerToken !== '' ? $headerToken : $bodyToken;
 
         if ($conversationId !== null) {
             $existing = ChatbotConversation::find($conversationId);
@@ -55,9 +62,9 @@ class ChatbotApiController extends Controller
                 ], 403);
             }
 
-            $sessionToken = (string) $existing->session_token;
+            $sessionToken = $existing->user_id === null ? (string) $existing->session_token : '';
         } else {
-            $sessionToken = Str::random(40);
+            $sessionToken = $user === null ? Str::random(40) : '';
         }
 
         $canOverrideProvider = ($user instanceof User && $user->isAdmin()) || app()->environment(['local', 'testing']);
@@ -128,6 +135,11 @@ class ChatbotApiController extends Controller
             ], 403);
         }
 
+        $user = $this->resolveAuthenticatedUser($request);
+        if ($throttled = $this->enforceRateLimit($request, 'feedback', $user)) {
+            return $throttled;
+        }
+
         $validated = $request->validate([
             'message_id' => ['required', 'integer'],
             'rating' => ['required', 'integer', 'in:-1,0,1'],
@@ -147,9 +159,10 @@ class ChatbotApiController extends Controller
             ], 404);
         }
 
-        $user = $request->user();
         $rawHeaderToken = $request->header('X-Session-Token');
-        $sessionToken = (string) ($validated['session_token'] ?? (is_string($rawHeaderToken) ? $rawHeaderToken : ''));
+        $headerToken = is_string($rawHeaderToken) && trim($rawHeaderToken) !== '' ? trim($rawHeaderToken) : '';
+        $bodyToken = isset($validated['session_token']) && is_string($validated['session_token']) ? trim($validated['session_token']) : '';
+        $sessionToken = $headerToken !== '' ? $headerToken : $bodyToken;
         $conversation = $message->conversation;
 
         if (! $this->isConversationOwnedBy($conversation, $user, $sessionToken)) {
@@ -180,6 +193,11 @@ class ChatbotApiController extends Controller
             ], 403);
         }
 
+        $user = $this->resolveAuthenticatedUser($request);
+        if ($throttled = $this->enforceRateLimit($request, 'history', $user)) {
+            return $throttled;
+        }
+
         if (! Str::isUuid($conversationId)) {
             return response()->json([
                 'status' => 'error',
@@ -196,12 +214,18 @@ class ChatbotApiController extends Controller
             ], 404);
         }
 
-        $user = $request->user();
-        $rawInputToken = $request->input('session_token');
         $rawHeaderToken = $request->header('X-Session-Token');
-        $sessionToken = is_string($rawInputToken)
-            ? $rawInputToken
-            : (is_string($rawHeaderToken) ? $rawHeaderToken : '');
+        $sessionToken = is_string($rawHeaderToken) && trim($rawHeaderToken) !== ''
+            ? trim($rawHeaderToken)
+            : '';
+
+        // Query-string session_token is deprecated in production to prevent token leakage in logs/Referer headers
+        if ($sessionToken === '' && ! app()->environment('production')) {
+            $rawQueryToken = $request->query('session_token');
+            if (is_string($rawQueryToken) && trim($rawQueryToken) !== '') {
+                $sessionToken = trim($rawQueryToken);
+            }
+        }
 
         if (! $this->isConversationOwnedBy($conversation, $user, $sessionToken)) {
             return response()->json([
@@ -217,6 +241,70 @@ class ChatbotApiController extends Controller
     }
 
     /**
+     * Resolve authenticated user from Laravel guard or active web session fallback.
+     */
+    private function resolveAuthenticatedUser(Request $request): ?User
+    {
+        $user = $request->user();
+        if ($user instanceof User) {
+            return (bool) $user->aktif !== false ? $user : null;
+        }
+
+        if ($request->hasSession() && $request->session()->has('authenticated_user_id')) {
+            try {
+                $sessionUser = User::query()
+                    ->whereKey($request->session()->get('authenticated_user_id'))
+                    ->where('aktif', true)
+                    ->first();
+
+                if ($sessionUser instanceof User) {
+                    return $sessionUser;
+                }
+            } catch (\Throwable) {
+                return null;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Enforce dynamic rate limiting configured via config('chatbot.rate_limits').
+     */
+    private function enforceRateLimit(Request $request, string $bucket, ?User $user): ?JsonResponse
+    {
+        $limits = (array) config('chatbot.rate_limits', []);
+        $isAuth = $user !== null;
+        $maxAttempts = max(1, (int) ($isAuth ? ($limits['auth'] ?? 60) : ($limits['public'] ?? 20)));
+        $decayMinutes = max(1, (int) ($limits['decay_minutes'] ?? 10));
+        $decaySeconds = $decayMinutes * 60;
+
+        $actorKey = $isAuth
+            ? 'user:'.$user->getAuthIdentifier()
+            : 'ip:'.($request->ip() ?? 'unknown');
+        $limiterKey = "chatbot:{$bucket}:{$actorKey}";
+
+        if (RateLimiter::tooManyAttempts($limiterKey, $maxAttempts)) {
+            $retryAfter = max(1, RateLimiter::availableIn($limiterKey));
+
+            return response()->json([
+                'status' => 'error',
+                'error_code' => 'RATE_LIMIT_EXCEEDED',
+                'message' => 'Terlalu banyak permintaan ke layanan asisten VETA. Silakan coba kembali beberapa saat lagi.',
+                'retry_after' => $retryAfter,
+            ], 429, [
+                'Retry-After' => (string) $retryAfter,
+                'X-RateLimit-Limit' => (string) $maxAttempts,
+                'X-RateLimit-Remaining' => '0',
+            ]);
+        }
+
+        RateLimiter::hit($limiterKey, $decaySeconds);
+
+        return null;
+    }
+
+    /**
      * Verify whether the current caller owns the target conversation by session token or user ID.
      */
     private function isConversationOwnedBy(
@@ -224,15 +312,15 @@ class ChatbotApiController extends Controller
         mixed $user,
         string $sessionToken,
     ): bool {
-        $storedToken = (string) ($conversation->session_token ?? '');
-
-        if ($sessionToken !== '' && $storedToken !== '' && hash_equals($storedToken, $sessionToken)) {
-            return true;
+        if ($conversation->user_id !== null) {
+            return $user instanceof User
+                && (bool) $user->aktif !== false
+                && $user->id !== null
+                && (int) $conversation->user_id === (int) $user->id;
         }
 
-        return $user instanceof User
-            && $user->id !== null
-            && $conversation->user_id !== null
-            && (int) $conversation->user_id === (int) $user->id;
+        $storedToken = (string) ($conversation->session_token ?? '');
+
+        return $sessionToken !== '' && $storedToken !== '' && hash_equals($storedToken, $sessionToken);
     }
 }

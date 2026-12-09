@@ -48,9 +48,11 @@ interface PublicPuskeswanCsContact {
 const props = withDefaults(defineProps<{
     kecamatanList?: KecamatanData[];
     isOpen?: boolean;
+    currentRole?: 'publik' | 'dinas' | 'admin';
 }>(), {
     kecamatanList: () => [],
     isOpen: false,
+    currentRole: undefined,
 });
 
 const emit = defineEmits<{
@@ -59,6 +61,24 @@ const emit = defineEmits<{
 }>();
 
 const page = usePage();
+const resolvedRole = computed<'publik' | 'dinas' | 'admin'>(() => {
+    if (props.currentRole) {
+        return props.currentRole;
+    }
+    const authUser = (page?.props as Record<string, any>)?.auth?.user;
+    if (!authUser) {
+        return 'publik';
+    }
+    const rawRole = String(authUser.role || '').toLowerCase();
+    if (rawRole === 'superadmin' || rawRole === 'admin' || rawRole === 'admin_dinas' || authUser.is_superadmin || authUser.is_admin) {
+        return 'admin';
+    }
+    if (rawRole === 'staff' || rawRole === 'stakeholder' || rawRole === 'dinas' || authUser.is_staff || authUser.is_stakeholder) {
+        return 'dinas';
+    }
+    return 'publik';
+});
+const isPublicMode = computed<boolean>(() => resolvedRole.value === 'publik');
 const liveChatbotEnabled = ref<boolean | null>(null);
 
 function handleGovernanceFeaturesUpdated(e: Event) {
@@ -388,27 +408,57 @@ function abortStream() {
     }
 }
 
+function getCitationTitle(cit: Citation): string {
+    const raw = cit as Citation & { document?: string; title?: string };
+    return raw.document_title || raw.document || raw.title || 'Rujukan Dokumen';
+}
+
+function getCitationCategory(cit: Citation): string {
+    const raw = cit as Citation & { document?: string };
+    return raw.category || raw.source || '';
+}
+
 // Feedback submission
 async function submitFeedback(message: ChatMessage, rating: number) {
     if (message.feedback_rating === rating) return;
+    const numericId = typeof message.id === 'number' ? message.id : Number(message.id);
+    if (!Number.isInteger(numericId) || numericId <= 0) {
+        return;
+    }
+
+    const previousRating = message.feedback_rating;
     message.feedback_rating = rating;
     saveMessagesToStorage();
 
     try {
-        await fetch('/api/v1/chatbot/feedback', {
+        const headers: Record<string, string> = {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+            'X-Requested-With': 'XMLHttpRequest',
+        };
+        if (sessionToken.value) {
+            headers['X-Session-Token'] = sessionToken.value;
+        }
+
+        const res = await fetch('/api/v1/chatbot/feedback', {
             method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'Accept': 'application/json',
-                'X-Requested-With': 'XMLHttpRequest',
-            },
+            credentials: 'include',
+            headers,
             body: JSON.stringify({
-                message_id: message.id,
+                message_id: numericId,
                 rating: rating,
                 conversation_id: conversationId.value,
+                session_token: sessionToken.value,
             }),
         });
+
+        if (!res.ok) {
+            message.feedback_rating = previousRating;
+            saveMessagesToStorage();
+        }
     } catch (e) {
+        message.feedback_rating = previousRating;
+        saveMessagesToStorage();
         console.warn('Feedback submission error:', e);
     }
 }
@@ -419,6 +469,33 @@ async function readSseStream(response: Response, onPayload: (payload: SsePayload
     const reader = response.body.getReader();
     const decoder = new TextDecoder('utf-8');
     let buffer = '';
+    let currentEvent: SsePayload['event'] = 'chunk';
+
+    const processLine = (rawLine: string) => {
+        const line = rawLine.trim();
+        if (!line) {
+            currentEvent = 'chunk';
+            return;
+        }
+        if (line.startsWith('event:')) {
+            currentEvent = line.slice(6).trim() as SsePayload['event'];
+        } else if (line.startsWith('data:')) {
+            const dataStr = line.slice(5).trim();
+            try {
+                const parsedData = JSON.parse(dataStr);
+                onPayload({
+                    event: currentEvent,
+                    data: parsedData,
+                });
+            } catch {
+                onPayload({
+                    event: currentEvent,
+                    data: dataStr,
+                });
+            }
+            currentEvent = 'chunk';
+        }
+    };
 
     try {
         while (true) {
@@ -429,28 +506,13 @@ async function readSseStream(response: Response, onPayload: (payload: SsePayload
             const lines = buffer.split('\n');
             buffer = lines.pop() ?? '';
 
-            let currentEvent: SsePayload['event'] = 'chunk';
             for (const rawLine of lines) {
-                const line = rawLine.trim();
-                if (!line) continue;
-                if (line.startsWith('event:')) {
-                    currentEvent = line.slice(6).trim() as SsePayload['event'];
-                } else if (line.startsWith('data:')) {
-                    const dataStr = line.slice(5).trim();
-                    try {
-                        const parsedData = JSON.parse(dataStr);
-                        onPayload({
-                            event: currentEvent,
-                            data: parsedData,
-                        });
-                    } catch {
-                        onPayload({
-                            event: currentEvent,
-                            data: dataStr,
-                        });
-                    }
-                }
+                processLine(rawLine);
             }
+        }
+
+        if (buffer.trim()) {
+            processLine(buffer);
         }
     } finally {
         reader.releaseLock();
@@ -563,37 +625,50 @@ async function runLocalSimulation(question: string, assistantMsg: ChatMessage) {
     let citations: Citation[] = [];
 
     if (lowerQ.includes('terbanyak') || lowerQ.includes('paling banyak')) {
-        const top = activeList.length ? [...activeList].sort((a, b) => b.sapi_potong - a.sapi_potong)[0] : null;
-        if (!top) {
-            answer = 'Data kecamatan belum tersedia saat ini.';
+        if (isPublicMode.value) {
+            answer = 'Layanan analisis data langsung VETA sedang tidak tersedia sementara. Pada portal publik, rincian angka populasi ternak per kecamatan dibatasi sesuai kebijakan privasi data.\n\n' +
+                'Anda tetap dapat mengamati kategori persebaran sentra peternakan secara visual melalui peta WebGIS publik atau menghubungi petugas Puskeswan terdekat untuk layanan informasi.';
         } else {
-            answer = `Kecamatan dengan populasi sapi potong terbanyak di Banyumas adalah **${top.nama}** dengan total **${formatAngka(top.sapi_potong)} ekor**.\n\nBerikut ringkasan wilayah sentra populasi:\n- **${top.nama}**: ${formatAngka(top.sapi_potong)} ekor\n- **Cilongok**: 2.890 ekor\n- **Ajibarang**: 2.450 ekor`;
-            citations = [{
-                chunk_id: 101,
-                document_title: 'Sensus Data Populasi Ternak Banyumas 2026',
-                source: 'Dinas Pertanian Kabupaten Banyumas',
-                category: 'Statistik',
-                published_year: 2026,
-                excerpt: 'Rekapitulasi populasi sapi potong dan perah per kecamatan se-Kabupaten Banyumas.',
-            }];
+            const top = activeList.length ? [...activeList].sort((a, b) => b.sapi_potong - a.sapi_potong)[0] : null;
+            if (!top) {
+                answer = 'Data kecamatan belum tersedia saat ini.';
+            } else {
+                answer = `Kecamatan dengan populasi sapi potong terbanyak di Banyumas adalah **${top.nama}** dengan total **${formatAngka(top.sapi_potong)} ekor**.\n\nBerikut ringkasan wilayah sentra populasi:\n- **${top.nama}**: ${formatAngka(top.sapi_potong)} ekor\n- **Cilongok**: 2.890 ekor\n- **Ajibarang**: 2.450 ekor`;
+                citations = [{
+                    chunk_id: 101,
+                    document_title: 'Sensus Data Populasi Ternak Banyumas 2026',
+                    source: 'Dinas Pertanian Kabupaten Banyumas',
+                    category: 'Statistik',
+                    published_year: 2026,
+                    excerpt: 'Rekapitulasi populasi sapi potong dan perah per kecamatan se-Kabupaten Banyumas.',
+                }];
+            }
         }
     } else if (lowerQ.includes('total') || lowerQ.includes('populasi')) {
-        const total = activeList.reduce((acc, k) => acc + k.sapi_potong, 0);
-        answer = `Total populasi sapi potong di seluruh **27 kecamatan** Kabupaten Banyumas mencapai **${formatAngka(total || 38450)} ekor**.\n\n| Komoditas Ternak | Populasi (Ekor) | Status |\n|---|---|---|\n| Sapi Potong | ${formatAngka(total || 38450)} | Stabil |\n| Sapi Perah | 3.740 | Sentra Baturraden |\n| Kambing / Domba | 59.870 | Tersebar |\n\nSentra pemeliharaan terbesar berada di lereng Gunung Slamet hingga dataran Banyumas.`;
-        citations = [{
-            chunk_id: 102,
-            document_title: 'Laporan Agregat Populasi Peternakan 2026',
-            source: 'Bidang Peternakan Dinas Pertanian Kabupaten Banyumas',
-            category: 'Laporan',
-            published_year: 2026,
-        }];
+        if (isPublicMode.value) {
+            answer = 'Layanan sinkronisasi statistik VETA sedang tidak tersedia sementara. Pada mode publik, angka agregat dan rincian populasi ternak tidak ditampilkan secara langsung.\n\n' +
+                'Sentra pemeliharaan ternak Kabupaten Banyumas tersebar dari kawasan lereng Gunung Slamet hingga dataran Banyumas. Silakan jelajahi indikator kategori wilayah di peta WebGIS atau coba kembali beberapa saat lagi.';
+        } else {
+            const total = activeList.reduce((acc, k) => acc + k.sapi_potong, 0);
+            answer = `Total populasi sapi potong di seluruh **27 kecamatan** Kabupaten Banyumas mencapai **${formatAngka(total || 38450)} ekor**.\n\n| Komoditas Ternak | Populasi (Ekor) | Status |\n|---|---|---|\n| Sapi Potong | ${formatAngka(total || 38450)} | Stabil |\n| Sapi Perah | 3.740 | Sentra Baturraden |\n| Kambing / Domba | 59.870 | Tersebar |\n\nSentra pemeliharaan terbesar berada di lereng Gunung Slamet hingga dataran Banyumas.`;
+            citations = [{
+                chunk_id: 102,
+                document_title: 'Laporan Agregat Populasi Peternakan 2026',
+                source: 'Bidang Peternakan Dinas Pertanian Kabupaten Banyumas',
+                category: 'Laporan',
+                published_year: 2026,
+            }];
+        }
     } else if (lowerQ.includes('pmk') || lowerQ.includes('zona') || lowerQ.includes('merah') || lowerQ.includes('gejala') || lowerQ.includes('demam')) {
         const bahayaKec = activeList.filter((k) => k.zona === 'bahaya');
         const names = bahayaKec.map((k) => k.nama).join(', ');
-        answer = 'Berdasarkan snapshot zonasi epidemiologi PostGIS terkini:\n\n' +
-            (bahayaKec.length > 0
-                ? `Terdapat **${bahayaKec.length} kecamatan** dalam **Zona Merah (Wabah Aktif PMK)**: **${names}**.\n\n`
-                : 'Saat ini tidak ada kecamatan dalam status zona merah aktif PMK.\n\n') +
+        const zonaSummary = isPublicMode.value
+            ? 'Layanan pembaruan status zonasi langsung sedang tidak tersedia sementara. Silakan pantau indikator warna zonasi terkini langsung pada peta WebGIS publik.\n\n'
+            : 'Berdasarkan snapshot zonasi epidemiologi PostGIS terkini:\n\n' +
+              (bahayaKec.length > 0
+                  ? `Terdapat **${bahayaKec.length} kecamatan** dalam **Zona Merah (Wabah Aktif PMK)**: **${names}**.\n\n`
+                  : 'Saat ini tidak ada kecamatan dalam status zona merah aktif PMK.\n\n');
+        answer = zonaSummary +
             '> **Protokol Tanggap Darurat & Triage Klinis:**\n' +
             'Jika ternak menunjukkan gejala **demam tinggi (>40°C), hipersalivasi (air liur berbusa/menggantung), dan luka erosi pada kuku atau mulut**:\n' +
             '1. **Isolasi Ternak Segera:** Pisahkan dari kawanan ternak sehat.\n' +
@@ -619,11 +694,17 @@ async function runLocalSimulation(question: string, assistantMsg: ChatMessage) {
             },
         ];
     } else if (lowerQ.includes('rph') || lowerQ.includes('potong') || lowerQ.includes('jagal')) {
-        answer = 'Rumah Potong Hewan (RPH) resmi berizin dan tersertifikasi halal/NKVD di Banyumas antara lain:\n\n' +
-            '- **RPH Purwokerto Barat**: Kapasitas potong 30 ekor/hari, fasilitas rantai dingin terstandar.\n' +
-            '- **RPH Sokaraja**: Layanan pemotongan sapi dan kambing bersertifikat ASUH.\n' +
-            '- **RPH Wangon**: Melayani wilayah Banyumas bagian barat.\n\n' +
-            'Seluruh RPH resmi diawasi oleh dokter hewan berwenang melalui inspeksi *ante-mortem* dan *post-mortem*.';
+        answer = isPublicMode.value
+            ? 'Rumah Potong Hewan (RPH) resmi berizin dan tersertifikasi halal/NKV di Banyumas antara lain:\n\n' +
+              '- **RPH Purwokerto Barat**: Dilengkapi fasilitas rantai dingin terstandar.\n' +
+              '- **RPH Sokaraja**: Layanan pemotongan sapi dan kambing bersertifikat ASUH.\n' +
+              '- **RPH Wangon**: Melayani wilayah Banyumas bagian barat.\n\n' +
+              'Seluruh RPH resmi diawasi oleh dokter hewan berwenang melalui inspeksi *ante-mortem* dan *post-mortem*.'
+            : 'Rumah Potong Hewan (RPH) resmi berizin dan tersertifikasi halal/NKVD di Banyumas antara lain:\n\n' +
+              '- **RPH Purwokerto Barat**: Kapasitas potong 30 ekor/hari, fasilitas rantai dingin terstandar.\n' +
+              '- **RPH Sokaraja**: Layanan pemotongan sapi dan kambing bersertifikat ASUH.\n' +
+              '- **RPH Wangon**: Melayani wilayah Banyumas bagian barat.\n\n' +
+              'Seluruh RPH resmi diawasi oleh dokter hewan berwenang melalui inspeksi *ante-mortem* dan *post-mortem*.';
         citations = [{
             chunk_id: 301,
             document_title: 'Direktori Fasilitas Rumah Potong Hewan Kabupaten Banyumas',
@@ -632,10 +713,13 @@ async function runLocalSimulation(question: string, assistantMsg: ChatMessage) {
             published_year: 2025,
         }];
     } else if (lowerQ.includes('perah') || lowerQ.includes('susu')) {
-        answer = 'Sentra utama produksi sapi perah dan susu segar Kabupaten Banyumas terkonsentrasi di lereng Gunung Slamet yang bersuhu sejuk:\n\n' +
-            '- **Kecamatan Baturraden**: ~2.850 ekor sapi perah produktif.\n' +
-            '- **Kecamatan Cilongok**: ~890 ekor sapi perah rakyat.\n\n' +
-            'Produktivitas rata-rata mencapai 12 - 15 liter/ekor/hari dengan pembinaan mutu pakan dan sanitasi pemerahan.';
+        answer = isPublicMode.value
+            ? 'Sentra utama produksi sapi perah dan susu segar Kabupaten Banyumas terkonsentrasi di kawasan lereng Gunung Slamet yang bersuhu sejuk, khususnya wilayah Baturraden dan Cilongok.\n\n' +
+              'Layanan analisis statistik langsung VETA sedang tidak tersedia sementara. Untuk pendampingan mutu pakan, sanitasi pemerahan, atau layanan teknis peternak, silakan hubungi Puskeswan terdekat.'
+            : 'Sentra utama produksi sapi perah dan susu segar Kabupaten Banyumas terkonsentrasi di lereng Gunung Slamet yang bersuhu sejuk:\n\n' +
+              '- **Kecamatan Baturraden**: ~2.850 ekor sapi perah produktif.\n' +
+              '- **Kecamatan Cilongok**: ~890 ekor sapi perah rakyat.\n\n' +
+              'Produktivitas rata-rata mencapai 12 - 15 liter/ekor/hari dengan pembinaan mutu pakan dan sanitasi pemerahan.';
         citations = [{
             chunk_id: 401,
             document_title: 'Profil Komoditas Sapi Perah Lereng Slamet',
@@ -644,20 +728,28 @@ async function runLocalSimulation(question: string, assistantMsg: ChatMessage) {
             published_year: 2026,
         }];
     } else {
-        answer = 'Berdasarkan integrasi basis data WebGIS TernakVerse dan SIG Dinas Pertanian Kabupaten Banyumas:\n\n' +
-            'Data populasi 27 kecamatan, komoditas ternak, dan fasilitas peternakan aktif dapat dipantau langsung melalui peta GIS.\n\n' +
-            'Anda dapat menanyakan hal-hal berikut:\n' +
-            '- *"Cek status zonasi PMK Cilongok"*\n' +
-            '- *"Kecamatan apa dengan populasi sapi potong terbanyak?"*\n' +
-            '- *"SOP penanganan sapi demam dan liur berbusa"*\n' +
-            '- *"Lokasi RPH resmi terdekat"*';
-        citations = [{
-            chunk_id: 501,
-            document_title: 'Buku Saku Statistik & Geospasial Peternakan Banyumas',
-            source: 'Dinas Pertanian Kabupaten Banyumas',
-            category: 'Publikasi',
-            published_year: 2026,
-        }];
+        if (isPublicMode.value) {
+            answer = 'Layanan asisten AI VETA sedang mengalami gangguan koneksi sementara. Anda tetap dapat memantau indikator wilayah, lokasi fasilitas layanan, dan panduan kesehatan ternak melalui peta WebGIS publik.\n\n' +
+                'Setelah layanan kembali normal, Anda dapat menanyakan hal-hal berikut:\n' +
+                '- *"SOP penanganan sapi demam dan liur berbusa"*\n' +
+                '- *"Lokasi RPH resmi dan Puskeswan terdekat"*\n' +
+                '- *"Panduan biosekuriti kandang ternak"*';
+        } else {
+            answer = 'Berdasarkan integrasi basis data WebGIS TernakVerse dan SIG Dinas Pertanian Kabupaten Banyumas:\n\n' +
+                'Data populasi 27 kecamatan, komoditas ternak, dan fasilitas peternakan aktif dapat dipantau langsung melalui peta GIS.\n\n' +
+                'Anda dapat menanyakan hal-hal berikut:\n' +
+                '- *"Cek status zonasi PMK Cilongok"*\n' +
+                '- *"Kecamatan apa dengan populasi sapi potong terbanyak?"*\n' +
+                '- *"SOP penanganan sapi demam dan liur berbusa"*\n' +
+                '- *"Lokasi RPH resmi terdekat"*';
+            citations = [{
+                chunk_id: 501,
+                document_title: 'Buku Saku Statistik & Geospasial Peternakan Banyumas',
+                source: 'Dinas Pertanian Kabupaten Banyumas',
+                category: 'Publikasi',
+                published_year: 2026,
+            }];
+        }
     }
 
     assistantMsg.citations = citations;
@@ -704,13 +796,19 @@ async function handleSend(questionText?: string) {
     currentAbortController.value = new AbortController();
 
     try {
+        const chatHeaders: Record<string, string> = {
+            'Content-Type': 'application/json',
+            'Accept': 'text/event-stream',
+            'X-Requested-With': 'XMLHttpRequest',
+        };
+        if (sessionToken.value) {
+            chatHeaders['X-Session-Token'] = sessionToken.value;
+        }
+
         const response = await fetch('/api/v1/chatbot/chat', {
             method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'Accept': 'text/event-stream',
-                'X-Requested-With': 'XMLHttpRequest',
-            },
+            credentials: 'include',
+            headers: chatHeaders,
             body: JSON.stringify({
                 message: q,
                 conversation_id: conversationId.value,
@@ -1106,13 +1204,13 @@ onUnmounted(() => {
                                         class="p-2 rounded-lg bg-slate-50 border border-slate-200 text-[10px] dark:bg-[#0E1310] dark:border-[#1E2620]"
                                     >
                                         <div class="flex items-start justify-between gap-1.5">
-                                            <span class="font-medium text-slate-800 dark:text-[#DCE2DB] leading-snug">{{ cit.document_title }}</span>
-                                            <span v-if="cit.category" class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400 text-[9px] font-medium shrink-0">
-                                                {{ cit.category }}
+                                            <span class="font-medium text-slate-800 dark:text-[#DCE2DB] leading-snug">{{ getCitationTitle(cit) }}</span>
+                                            <span v-if="getCitationCategory(cit)" class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400 text-[9px] font-medium shrink-0">
+                                                {{ getCitationCategory(cit) }}
                                             </span>
                                         </div>
-                                        <div class="text-[9px] text-slate-500 dark:text-[#8E968D] mt-0.5 flex items-center gap-2">
-                                            <span>{{ cit.source }}</span>
+                                        <div v-if="cit.source || cit.published_year" class="text-[9px] text-slate-500 dark:text-[#8E968D] mt-0.5 flex items-center gap-2">
+                                            <span v-if="cit.source">{{ cit.source }}</span>
                                             <span v-if="cit.published_year">({{ cit.published_year }})</span>
                                         </div>
                                         <p v-if="cit.excerpt" class="mt-1 text-[9px] text-slate-600 dark:text-[#A2ABA0] italic border-l border-emerald-500/50 pl-1.5 leading-normal">

@@ -34,6 +34,55 @@ class DinasDashboardController extends Controller
     }
 
     /**
+     * Normalisasi parameter query triwulan agar nilai kosong/'all'/'semua' menjadi null (tidak pernah 0).
+     */
+    protected function normalizeTriwulan(mixed $raw): ?int
+    {
+        if ($raw === null) {
+            return null;
+        }
+
+        if (is_string($raw)) {
+            $trimmed = strtolower(trim($raw));
+            if ($trimmed === '' || in_array($trimmed, ['all', 'semua', 'null'], true)) {
+                return null;
+            }
+        }
+
+        if (! is_numeric($raw)) {
+            return null;
+        }
+
+        $value = (int) $raw;
+
+        return ($value >= 1 && $value <= 4) ? $value : null;
+    }
+
+    /**
+     * Memecahkan identitas pengguna / peran aktif untuk pemeriksaan RBAC dinamis.
+     */
+    protected function resolvePermissionPrincipal(Request $request): ?User
+    {
+        $user = $request->user() ?? Auth::user();
+        if (! $user && $request->hasSession() && $request->session()->has('authenticated_user_id')) {
+            try {
+                $sessionUserId = (int) $request->session()->get('authenticated_user_id');
+                if ($sessionUserId > 0) {
+                    $user = User::where('id', $sessionUserId)->where('aktif', true)->first();
+                }
+            } catch (\Throwable) {
+                $user = null;
+            }
+        }
+
+        if ($user instanceof User && (bool) $user->aktif === true) {
+            return $user;
+        }
+
+        return null;
+    }
+
+    /**
      * Mengembalikan FeatureCollection GeoJSON 27 Kecamatan dengan agregasi kuantitatif
      * populasi, produksi (Daging, Susu, Telur), dan status zonasi EWS terkini.
      */
@@ -45,11 +94,15 @@ class DinasDashboardController extends Controller
             $tahun = $isAllYears ? 'all' : (int) $rawTahun;
             $tahunInt = $isAllYears ? null : (int) $rawTahun;
 
-            $rawTriwulan = $request->query('triwulan');
-            $triwulan = ($rawTriwulan !== null && $rawTriwulan !== '' && ! in_array(strtolower((string) $rawTriwulan), ['all', 'semua'], true))
-                ? (int) $rawTriwulan
-                : null;
+            $triwulan = $this->normalizeTriwulan($request->query('triwulan'));
             $komoditasKode = $request->query('komoditas'); // Null = Semua komoditas
+
+            $principal = $this->resolvePermissionPrincipal($request);
+            $permissionService = app(PermissionService::class);
+            $canPop = $principal !== null && $permissionService->hasPermission($principal, 'population.view');
+            $canProd = $principal !== null && $permissionService->hasPermission($principal, 'production.view');
+            $canDisease = $principal !== null && $permissionService->hasPermission($principal, 'disease.view');
+            $canEws = $principal !== null && $permissionService->hasPermission($principal, 'ews.view');
 
             // 1. Agregat Populasi Ternak per Kecamatan (difilter tahun/triwulan atau akumulasi semua tahun)
             $populasiMap = DB::table('populasi_ternak as pt')
@@ -163,7 +216,7 @@ class DinasDashboardController extends Controller
             $ambangMerahMin = $ewsThresholds['ambang_merah_min'];
             $ambangKuningMin = $ewsThresholds['ambang_kuning_min'];
 
-            $features = $rows->map(function ($row) use ($komoditasKode, $choroLookup, $populasiMap, $kasusMap, $produksiMap, $zonaMap, $ambangMerahMin, $ambangKuningMin) {
+            $features = $rows->map(function ($row) use ($komoditasKode, $choroLookup, $populasiMap, $kasusMap, $produksiMap, $zonaMap, $ambangMerahMin, $ambangKuningMin, $canPop, $canProd, $canDisease, $canEws) {
                 $kecId = (int) $row->objectid;
                 $popInfo = $populasiMap->get($kecId);
                 $kasusInfo = $kasusMap->get($kecId);
@@ -229,16 +282,16 @@ class DinasDashboardController extends Controller
                         'kode_kecamatan' => (string) $row->kdcpum,
                         'wadmkc' => $row->wadmkc,
                         'nama_kecamatan' => $row->wadmkc,
-                        'total_populasi' => $populasiNilai,
-                        'populasi_terpilih' => $populasiNilai,
-                        'produksi_daging_kg' => round($dagingKg, 2),
-                        'produksi_susu_liter' => round($susuLiter, 2),
-                        'produksi_telur_butir' => round($telurButir, 2),
-                        'status_zonasi_ews' => $statusEws,
-                        'status_zonasi' => $statusEws,
-                        'color_hex' => $colorHex,
-                        'kasus_tahun' => $kasusTahun,
-                        'populasi' => [
+                        'total_populasi' => $canPop ? $populasiNilai : null,
+                        'populasi_terpilih' => $canPop ? $populasiNilai : null,
+                        'produksi_daging_kg' => $canProd ? round($dagingKg, 2) : null,
+                        'produksi_susu_liter' => $canProd ? round($susuLiter, 2) : null,
+                        'produksi_telur_butir' => $canProd ? round($telurButir, 2) : null,
+                        'status_zonasi_ews' => $canEws ? $statusEws : null,
+                        'status_zonasi' => $canEws ? $statusEws : null,
+                        'color_hex' => $canEws ? $colorHex : null,
+                        'kasus_tahun' => $canDisease ? $kasusTahun : null,
+                        'populasi' => $canPop ? [
                             'sapi_potong' => $popSapiPotong,
                             'sapi_perah' => $popSapiPerah,
                             'kambing' => $popKambing,
@@ -246,24 +299,24 @@ class DinasDashboardController extends Controller
                             'ayam_potong' => $popAyamPotong,
                             'ayam_telur' => $popAyamTelur,
                             'total' => $popTotal,
-                        ],
-                        'produksi' => [
+                        ] : null,
+                        'produksi' => $canProd ? [
                             'daging_kg' => round($dagingKg, 2),
                             'susu_liter' => round($susuLiter, 2),
                             'telur_butir' => round($telurButir, 2),
-                        ],
-                        'kesehatan_hewan' => [
+                        ] : null,
+                        'kesehatan_hewan' => $canDisease ? [
                             'kasus_pmk' => $kasusPmk,
                             'kasus_lsd' => $kasusLsd,
                             'total_kasus' => $kasusTotal,
                             'kasus_aktif' => $kasusAktif,
                             'kasus_tahun' => $kasusTahun,
-                        ],
-                        'choropleth' => [
+                        ] : null,
+                        'choropleth' => $canPop ? [
                             'class_tier' => $choroInfo['class_tier'] ?? 1,
                             'color_hex' => $choroInfo['color_hex'] ?? '#14535E',
                             'label' => $choroInfo['label'] ?? 'Sangat Rendah',
-                        ],
+                        ] : null,
                     ],
                 ];
             });
@@ -371,8 +424,14 @@ class DinasDashboardController extends Controller
     public function getDrilldownKecamatan(int $kecamatanId, Request $request): JsonResponse
     {
         try {
-            $tahun = (int) $request->query('tahun', date('Y'));
-            $triwulan = $request->has('triwulan') ? (int) $request->query('triwulan') : null;
+            $rawTahun = $request->query('tahun');
+            $tahun = (is_numeric($rawTahun) && (int) $rawTahun > 0) ? (int) $rawTahun : (int) date('Y');
+            $triwulan = $this->normalizeTriwulan($request->query('triwulan'));
+
+            $principal = $this->resolvePermissionPrincipal($request);
+            $permissionService = app(PermissionService::class);
+            $canPop = $principal !== null && $permissionService->hasPermission($principal, 'population.view');
+            $canDisease = $principal !== null && $permissionService->hasPermission($principal, 'disease.view');
 
             $kecamatan = Kecamatan::withGeoJson('geom')->findOrFail($kecamatanId);
 
@@ -383,23 +442,27 @@ class DinasDashboardController extends Controller
 
             $desaIds = $desaList->pluck('id');
 
-            $popTotals = DB::table('populasi_ternak')
-                ->whereIn('desa_id', $desaIds)
-                ->where('tahun', $tahun)
-                ->when($triwulan !== null, fn ($q) => $q->where('triwulan', $triwulan))
-                ->groupBy('desa_id')
-                ->select('desa_id', DB::raw('SUM(jumlah_total) as total'))
-                ->pluck('total', 'desa_id');
+            $popTotals = $canPop
+                ? DB::table('populasi_ternak')
+                    ->whereIn('desa_id', $desaIds)
+                    ->where('tahun', $tahun)
+                    ->when($triwulan !== null, fn ($q) => $q->where('triwulan', $triwulan))
+                    ->groupBy('desa_id')
+                    ->select('desa_id', DB::raw('SUM(jumlah_total) as total'))
+                    ->pluck('total', 'desa_id')
+                : collect();
 
-            $kasusTotals = DB::table('kasus_penyakit')
-                ->whereIn('desa_id', $desaIds)
-                ->where('tahun', $tahun)
-                ->when($triwulan !== null, fn ($q) => $q->where('triwulan', $triwulan))
-                ->groupBy('desa_id')
-                ->select('desa_id', DB::raw('SUM(kasus_aktif) as total'))
-                ->pluck('total', 'desa_id');
+            $kasusTotals = $canDisease
+                ? DB::table('kasus_penyakit')
+                    ->whereIn('desa_id', $desaIds)
+                    ->where('tahun', $tahun)
+                    ->when($triwulan !== null, fn ($q) => $q->where('triwulan', $triwulan))
+                    ->groupBy('desa_id')
+                    ->select('desa_id', DB::raw('SUM(kasus_aktif) as total'))
+                    ->pluck('total', 'desa_id')
+                : collect();
 
-            $desaFeatures = $desaList->map(function ($desa) use ($popTotals, $kasusTotals) {
+            $desaFeatures = $desaList->map(function ($desa) use ($popTotals, $kasusTotals, $canPop, $canDisease) {
                 $totalPopulasi = (int) ($popTotals->get($desa->id) ?? 0);
                 $totalKasusAktif = (int) ($kasusTotals->get($desa->id) ?? 0);
 
@@ -413,8 +476,8 @@ class DinasDashboardController extends Controller
                         'nama_desa' => $desa->nama_desa,
                         'kode_desa' => $desa->kode_desa,
                         'jenis' => $desa->jenis,
-                        'total_populasi' => $totalPopulasi,
-                        'total_kasus_aktif' => $totalKasusAktif,
+                        'total_populasi' => $canPop ? $totalPopulasi : null,
+                        'total_kasus_aktif' => $canDisease ? $totalKasusAktif : null,
                     ],
                 ];
             });
@@ -482,19 +545,69 @@ class DinasDashboardController extends Controller
     public function getAnalitikData(Request $request): JsonResponse
     {
         try {
-            $tahun = (int) $request->query('tahun', date('Y'));
-            $triwulan = $request->has('triwulan') ? (int) $request->query('triwulan') : null;
+            $rawTahun = $request->query('tahun');
+            $tahun = (is_numeric($rawTahun) && (int) $rawTahun > 0) ? (int) $rawTahun : (int) date('Y');
+            $triwulan = $this->normalizeTriwulan($request->query('triwulan'));
             $komoditas = $request->query('komoditas', 'SAPI_POTONG');
 
+            $principal = $this->resolvePermissionPrincipal($request);
+            $permissionService = app(PermissionService::class);
+            $canPop = $principal !== null && $permissionService->hasPermission($principal, 'population.view');
+            $canProd = $principal !== null && $permissionService->hasPermission($principal, 'production.view');
+            $canDisease = $principal !== null && $permissionService->hasPermission($principal, 'disease.view');
+            $canEws = $principal !== null && $permissionService->hasPermission($principal, 'ews.view');
+
             $kpi = $this->analyticsService->getSummaryMetrics($tahun, $triwulan);
-            $ranking = $this->analyticsService->getCommodityRankings($tahun, $triwulan, $komoditas, 5);
-            $produksi = $this->analyticsService->getProductionBreakdown($tahun, $triwulan);
-            $trenPenyakit = $this->analyticsService->getDiseaseTrends($tahun);
+            $kpiSummary = $kpi['kpi'];
+
+            if (! $canPop) {
+                $kpiSummary['populasi'] = null;
+            }
+            if (! $canProd) {
+                $kpiSummary['produksi'] = null;
+            }
+            if (! $canDisease) {
+                $kpiSummary['kesehatan_hewan'] = null;
+            } elseif (! $canEws && isset($kpiSummary['kesehatan_hewan']) && is_array($kpiSummary['kesehatan_hewan'])) {
+                $kpiSummary['kesehatan_hewan']['total_kasus_aktif'] = null;
+                if (isset($kpiSummary['kesehatan_hewan']['pmk']) && is_array($kpiSummary['kesehatan_hewan']['pmk'])) {
+                    $kpiSummary['kesehatan_hewan']['pmk']['aktif'] = null;
+                }
+                if (isset($kpiSummary['kesehatan_hewan']['lsd']) && is_array($kpiSummary['kesehatan_hewan']['lsd'])) {
+                    $kpiSummary['kesehatan_hewan']['lsd']['aktif'] = null;
+                }
+            }
+
+            $ranking = $canPop
+                ? $this->analyticsService->getCommodityRankings($tahun, $triwulan, $komoditas, 5)
+                : [
+                    'komoditas' => $komoditas,
+                    'tahun' => $tahun,
+                    'triwulan' => $triwulan,
+                    'top' => [],
+                    'bottom' => [],
+                ];
+
+            $produksi = $canProd
+                ? $this->analyticsService->getProductionBreakdown($tahun, $triwulan)
+                : [
+                    'Daging' => ['satuan' => 'kg', 'total' => null, 'items' => []],
+                    'Susu' => ['satuan' => 'liter', 'total' => null, 'items' => []],
+                    'Telur' => ['satuan' => 'butir/kg', 'total' => null, 'items' => []],
+                ];
+
+            $trenPenyakit = ($canDisease && $canEws)
+                ? $this->analyticsService->getDiseaseTrends($tahun)
+                : [
+                    'tahun' => $tahun,
+                    'categories' => [],
+                    'series' => [],
+                ];
 
             return response()->json([
                 'status' => 'success',
                 'periode' => ['tahun' => $tahun, 'triwulan' => $triwulan],
-                'kpi_summary' => $kpi['kpi'],
+                'kpi_summary' => $kpiSummary,
                 'ranking_komoditas' => $ranking,
                 'breakdown_produksi' => $produksi,
                 'tren_penyakit_historis' => $trenPenyakit,
@@ -516,18 +629,7 @@ class DinasDashboardController extends Controller
      */
     public function downloadLaporan(Request $request): BinaryFileResponse|JsonResponse
     {
-        $user = $request->user() ?? Auth::user();
-
-        if (! $user && $request->hasSession() && $request->session()->has('authenticated_user_id')) {
-            try {
-                $sessionUserId = (int) $request->session()->get('authenticated_user_id');
-                if ($sessionUserId > 0) {
-                    $user = User::where('id', $sessionUserId)->where('aktif', true)->first();
-                }
-            } catch (\Throwable) {
-                $user = null;
-            }
-        }
+        $user = $this->resolvePermissionPrincipal($request);
 
         $format = strtolower((string) $request->input('format', $request->query('format', 'pdf')));
         $requiredPermission = in_array($format, ['excel', 'xlsx'], true) ? 'reports.export_excel' : 'reports.export_pdf';
@@ -546,8 +648,9 @@ class DinasDashboardController extends Controller
         }
 
         try {
-            $tahun = (int) $request->query('tahun', date('Y'));
-            $triwulan = $request->has('triwulan') ? (int) $request->query('triwulan') : null;
+            $rawTahun = $request->input('tahun', $request->query('tahun'));
+            $tahun = (is_numeric($rawTahun) && (int) $rawTahun > 0) ? (int) $rawTahun : (int) date('Y');
+            $triwulan = $this->normalizeTriwulan($request->input('triwulan', $request->query('triwulan')));
 
             if ($format === 'excel' || $format === 'xlsx') {
                 $filePath = $this->reportBuilder->exportExcel($tahun, $triwulan);

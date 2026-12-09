@@ -280,10 +280,10 @@ function resetImportState(): void {
 
 function submitImport(): void {
     if (parsedRows.value.length === 0) {
-        emit('importSuccess');
-    } else {
-        emit('importSuccess', parsedRows.value);
+        importErrorMessage.value = 'Silakan pilih berkas .csv, .tsv, atau .txt yang valid terlebih dahulu.';
+        return;
     }
+    emit('importSuccess', parsedRows.value);
     emit('update:isImportModalOpen', false);
     resetImportState();
 }
@@ -315,7 +315,7 @@ watch(
                     </div>
                     <div>
                         <h3 class="font-display font-extrabold text-base text-[#171B17] dark:text-[#F5F5F5] leading-none">
-                            Impor Data CSV / Excel
+                            Impor Data CSV / TSV / TXT
                         </h3>
                         <span class="text-[11px] text-[#6E776D] dark:text-[#B3B3B3] mt-0.5 block">
                             Smart Variable Alias Mapping &bull; Sinkronisasi Otomatis
@@ -353,7 +353,7 @@ watch(
             <!-- STATE 1: NO FILE LOADED YET -->
             <div v-if="!selectedFileName" class="space-y-3">
                 <p class="text-xs text-[#6E776D] dark:text-[#B3B3B3] leading-relaxed">
-                    Unggah berkas lembar kerja rekapitulasi data peternakan (.csv atau .tsv). Sistem secara cerdas memetakan nama kolom/variabel yang berbeda ke skema basis data.
+                    Unggah berkas teks berpemisah rekapitulasi data peternakan (<span class="font-mono">.csv</span>, <span class="font-mono">.tsv</span>, atau <span class="font-mono">.txt</span>). Sistem secara cerdas memetakan nama kolom/variabel yang berbeda ke skema basis data.
                 </p>
 
                 <div
@@ -481,11 +481,12 @@ watch(
                 </button>
                 <button
                     type="button"
+                    :disabled="parsedRows.length === 0"
                     @click="submitImport"
-                    class="h-10 px-5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-2 transition-colors cursor-pointer shadow-sm"
+                    class="h-10 px-5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-2 transition-colors cursor-pointer shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                     <Upload class="w-4 h-4" />
-                    <span>{{ selectedFileName ? 'Unggah & Sinkronkan (' + detectedRowsCount + ' Baris)' : 'Unggah & Sinkronkan' }}</span>
+                    <span>{{ parsedRows.length > 0 ? 'Unggah & Sinkronkan (' + detectedRowsCount + ' Baris)' : 'Unggah & Sinkronkan' }}</span>
                 </button>
             </div>
         </div>

@@ -34,7 +34,6 @@ class UserRoleSeeder extends Seeder
 
         if (DB::getDriverName() === 'pgsql') {
             DB::statement('ALTER TABLE users DROP CONSTRAINT IF EXISTS chk_users_role;');
-            DB::statement("ALTER TABLE users ADD CONSTRAINT chk_users_role CHECK (role IN ('superadmin', 'admin', 'admin_dinas', 'staff', 'stakeholder'));");
         }
 
         // 2. Hapus seluruh akun dummy/legacy beserta relasi FK sebelum sinkronisasi akun kanonik
@@ -87,11 +86,16 @@ class UserRoleSeeder extends Seeder
         }
 
         // 3. Seed tepat 4 akun kanonik final
+        $superAdminPassword = $this->resolveSeedPassword('SEED_SUPERADMIN_PASSWORD', 'superadmin@banyumaskab.go.id');
+        $adminPassword = $this->resolveSeedPassword('SEED_ADMIN_PASSWORD', 'faiz.admin@banyumaskab.go.id');
+        $staffKusbionoPassword = $this->resolveSeedPassword('SEED_STAFF_KUSBIONO_PASSWORD', 'kusbiono.staff@banyumaskab.go.id');
+        $staffUtamiPassword = $this->resolveSeedPassword('SEED_STAFF_UTAMI_PASSWORD', 'utami.staff@banyumaskab.go.id');
+
         $userSuperAdmin = User::updateOrCreate(
             ['email' => 'superadmin@banyumaskab.go.id'],
             [
                 'nama' => 'Super Admin',
-                'password' => Hash::make('password'),
+                'password' => Hash::make($superAdminPassword),
                 'nip_pegawai' => '198901012015021001',
                 'nomor_telepon' => '081234567890',
                 'aktif' => true,
@@ -104,7 +108,7 @@ class UserRoleSeeder extends Seeder
             ['email' => 'faiz.admin@banyumaskab.go.id'],
             [
                 'nama' => 'Faiz Pratama',
-                'password' => Hash::make('password'),
+                'password' => Hash::make($adminPassword),
                 'nip_pegawai' => '199205142019031004',
                 'nomor_telepon' => '081234567891',
                 'aktif' => true,
@@ -117,7 +121,7 @@ class UserRoleSeeder extends Seeder
             ['email' => 'kusbiono.staff@banyumaskab.go.id'],
             [
                 'nama' => 'Kusbiono Jumadi Rahman',
-                'password' => Hash::make('password'),
+                'password' => Hash::make($staffKusbionoPassword),
                 'nip_pegawai' => '197805052010011021',
                 'nomor_telepon' => '081122334455',
                 'aktif' => true,
@@ -130,7 +134,7 @@ class UserRoleSeeder extends Seeder
             ['email' => 'utami.staff@banyumaskab.go.id'],
             [
                 'nama' => 'Utami Idha Pangesti',
-                'password' => Hash::make('password'),
+                'password' => Hash::make($staffUtamiPassword),
                 'nip_pegawai' => '198408172011012012',
                 'nomor_telepon' => '081122334456',
                 'aktif' => true,
@@ -212,5 +216,24 @@ class UserRoleSeeder extends Seeder
             $syncPivot($userStaffKusbiono, 'staff');
             $syncPivot($userStaffUtami, 'staff');
         }
+    }
+
+    /**
+     * Resolve seed password from environment variables, falling back to 'password' only in local/testing.
+     */
+    private function resolveSeedPassword(string $envKey, string $email): string
+    {
+        $value = env($envKey);
+        if (is_string($value) && trim($value) !== '') {
+            return $value;
+        }
+
+        if (app()->environment('local', 'testing')) {
+            return 'password';
+        }
+
+        throw new \RuntimeException(
+            "Environment variable {$envKey} wajib diatur untuk akun kanonik {$email} pada environment ".app()->environment().'.'
+        );
     }
 }

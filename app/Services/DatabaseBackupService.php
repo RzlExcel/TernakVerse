@@ -23,6 +23,9 @@ class DatabaseBackupService
     protected const PROTECTED_RESTORE_TABLES = [
         'system_backups',
         'sessions',
+        'cache',
+        'cache_locks',
+        'password_reset_tokens',
     ];
 
     /**
@@ -382,8 +385,17 @@ class DatabaseBackupService
                 '-F', 'p',
                 '--no-owner',
                 '--no-acl',
-                '-f', $filepath,
+                '--inserts',
+                '--clean',
+                '--if-exists',
             ];
+
+            foreach (self::PROTECTED_RESTORE_TABLES as $protectedTable) {
+                $cmd[] = '--exclude-table='.$protectedTable;
+            }
+
+            $cmd[] = '-f';
+            $cmd[] = $filepath;
 
             $process = new Process($cmd);
             $process->setEnv(['PGPASSWORD' => $password]);
@@ -414,10 +426,12 @@ class DatabaseBackupService
         fwrite($handle, "-- Generated: {$timestamp}\n\n");
 
         if ($driver === 'pgsql') {
-            fwrite($handle, "SET client_encoding = 'UTF8';\nSET standard_conforming_strings = on;\nSET session_replication_role = 'replica';\n\n");
+            fwrite($handle, "SET client_encoding = 'UTF8';\nSET standard_conforming_strings = on;\n");
+            fwrite($handle, "DO \$\$\nBEGIN\n    IF current_setting('is_superuser', true) = 'on' THEN\n        SET session_replication_role = 'replica';\n    END IF;\nEXCEPTION WHEN insufficient_privilege THEN\n    NULL;\nEND \$\$;\n\n");
         }
 
         $tables = $this->getAllTableNames($driver);
+        $restorableTables = [];
 
         foreach ($tables as $table) {
             if (in_array($table, self::PROTECTED_RESTORE_TABLES, true)) {
@@ -426,6 +440,35 @@ class DatabaseBackupService
                 continue;
             }
 
+            $restorableTables[] = $table;
+        }
+
+        $insertOrder = $this->sortTablesByForeignKeyDependencies($restorableTables, $driver);
+        $deleteOrder = array_reverse($insertOrder);
+
+        // Phase 1: Safe topological DELETE FROM for every non-protected table (including currently empty tables)
+        fwrite($handle, "\n-- -----------------------------------------------------\n");
+        fwrite($handle, "-- Phase 1: Clear restorable tables (child-first order)\n");
+        fwrite($handle, "-- -----------------------------------------------------\n");
+
+        if ($driver === 'pgsql'
+            && in_array('users', $restorableTables, true)
+            && Schema::hasTable('system_backups')
+            && Schema::hasColumn('system_backups', 'created_by')
+        ) {
+            fwrite($handle, "UPDATE \"system_backups\" SET \"created_by\" = NULL WHERE \"created_by\" IS NOT NULL;\n");
+        }
+
+        foreach ($deleteOrder as $table) {
+            if ($driver === 'pgsql') {
+                fwrite($handle, sprintf("DELETE FROM \"%s\";\n", $table));
+            } else {
+                fwrite($handle, sprintf("DELETE FROM `%s`;\n", $table));
+            }
+        }
+
+        // Phase 2: Topological INSERT INTO (parent-first order) and sequence sync
+        foreach ($insertOrder as $table) {
             fwrite($handle, "\n-- -----------------------------------------------------\n");
             fwrite($handle, "-- Table: {$table}\n");
             fwrite($handle, "-- -----------------------------------------------------\n");
@@ -436,19 +479,32 @@ class DatabaseBackupService
                     continue;
                 }
 
+                $hasIdColumn = false;
+                $generatedColumns = [];
+
                 if ($driver === 'pgsql') {
-                    fwrite($handle, sprintf("TRUNCATE TABLE \"%s\" CASCADE;\n", $table));
-                } elseif ($driver === 'sqlite') {
-                    fwrite($handle, sprintf("DELETE FROM `%s`;\n", $table));
-                } else {
-                    fwrite($handle, sprintf("TRUNCATE TABLE `%s`;\n", $table));
+                    try {
+                        $genRows = DB::select(
+                            "SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = ? AND is_generated = 'ALWAYS'",
+                            [$table]
+                        );
+                        $generatedColumns = array_map(static fn ($r): string => (string) $r->column_name, $genRows);
+                    } catch (Throwable) {
+                        $generatedColumns = [];
+                    }
                 }
 
-                $hasIdColumn = false;
-
-                DB::table($table)->orderBy(DB::raw('1'))->chunk(200, function ($rows) use ($handle, $table, $driver, &$hasIdColumn) {
+                DB::table($table)->orderBy(DB::raw('1'))->chunk(200, function ($rows) use ($handle, $table, $driver, &$hasIdColumn, $generatedColumns) {
                     foreach ($rows as $row) {
                         $rowArray = (array) $row;
+                        if ($generatedColumns !== []) {
+                            foreach ($generatedColumns as $genCol) {
+                                unset($rowArray[$genCol]);
+                            }
+                        }
+                        if ($rowArray === []) {
+                            continue;
+                        }
                         $columns = array_keys($rowArray);
                         if (! $hasIdColumn && in_array('id', $columns, true)) {
                             $hasIdColumn = true;
@@ -498,10 +554,109 @@ class DatabaseBackupService
         }
 
         if ($driver === 'pgsql') {
-            fwrite($handle, "\nSET session_replication_role = 'origin';\n");
+            fwrite($handle, "\nDO \$\$\nBEGIN\n    IF current_setting('is_superuser', true) = 'on' THEN\n        SET session_replication_role = 'origin';\n    END IF;\nEXCEPTION WHEN insufficient_privilege THEN\n    NULL;\nEND \$\$;\n");
         }
 
         fclose($handle);
+    }
+
+    /**
+     * Order tables topologically (parents before children) using foreign key metadata.
+     *
+     * @param  list<string>  $tables
+     * @return list<string>
+     */
+    protected function sortTablesByForeignKeyDependencies(array $tables, string $driver): array
+    {
+        if (count($tables) <= 1) {
+            return $tables;
+        }
+
+        $tableSet = array_fill_keys($tables, true);
+        $dependents = [];
+        $inDegree = [];
+
+        foreach ($tables as $table) {
+            $dependents[$table] = [];
+            $inDegree[$table] = 0;
+        }
+
+        $edges = [];
+
+        try {
+            if ($driver === 'pgsql') {
+                $rows = DB::select(
+                    "SELECT child.relname AS child_table, parent.relname AS parent_table
+                     FROM pg_constraint AS con
+                     JOIN pg_class AS child ON child.oid = con.conrelid
+                     JOIN pg_namespace AS child_ns ON child_ns.oid = child.relnamespace
+                     JOIN pg_class AS parent ON parent.oid = con.confrelid
+                     JOIN pg_namespace AS parent_ns ON parent_ns.oid = parent.relnamespace
+                     WHERE con.contype = 'f'
+                       AND child_ns.nspname = current_schema()
+                       AND parent_ns.nspname = current_schema()"
+                );
+
+                foreach ($rows as $row) {
+                    $child = (string) ($row->child_table ?? '');
+                    $parent = (string) ($row->parent_table ?? '');
+                    if ($child !== '' && $parent !== '' && $child !== $parent && isset($tableSet[$child], $tableSet[$parent])) {
+                        $edges[$parent.'->'.$child] = [$parent, $child];
+                    }
+                }
+            } elseif ($driver === 'sqlite') {
+                foreach ($tables as $child) {
+                    $quoted = str_replace('"', '""', $child);
+                    $rows = DB::select("PRAGMA foreign_key_list(\"{$quoted}\")");
+                    foreach ($rows as $row) {
+                        $parent = (string) ($row->table ?? '');
+                        if ($parent !== '' && $parent !== $child && isset($tableSet[$parent])) {
+                            $edges[$parent.'->'.$child] = [$parent, $child];
+                        }
+                    }
+                }
+            }
+        } catch (Throwable $e) {
+            Log::warning('DatabaseBackupService::sortTablesByForeignKeyDependencies fallback to raw order: '.$e->getMessage());
+
+            return $tables;
+        }
+
+        foreach ($edges as [$parent, $child]) {
+            $dependents[$parent][] = $child;
+            $inDegree[$child]++;
+        }
+
+        $queue = [];
+        foreach ($tables as $table) {
+            if ($inDegree[$table] === 0) {
+                $queue[] = $table;
+            }
+        }
+
+        $ordered = [];
+        while ($queue !== []) {
+            $current = array_shift($queue);
+            $ordered[] = $current;
+
+            foreach ($dependents[$current] as $child) {
+                $inDegree[$child]--;
+                if ($inDegree[$child] === 0) {
+                    $queue[] = $child;
+                }
+            }
+        }
+
+        if (count($ordered) < count($tables)) {
+            $seen = array_fill_keys($ordered, true);
+            foreach ($tables as $table) {
+                if (! isset($seen[$table])) {
+                    $ordered[] = $table;
+                }
+            }
+        }
+
+        return $ordered;
     }
 
     /**
@@ -544,16 +699,43 @@ class DatabaseBackupService
     {
         $dbPath = config('database.connections.sqlite.database');
         if (is_string($dbPath) && $dbPath !== ':memory:') {
+            $preservedTables = [];
+            foreach (['system_backups', 'sessions'] as $table) {
+                try {
+                    if (Schema::hasTable($table)) {
+                        $preservedTables[$table] = DB::table($table)
+                            ->get()
+                            ->map(static fn ($row): array => (array) $row)
+                            ->all();
+                    }
+                } catch (Throwable $e) {
+                    Log::warning("DatabaseBackupService::restoreSqlite snapshot failed for [{$table}]: ".$e->getMessage());
+                }
+            }
+
             DB::disconnect();
             if (! copy($filepath, $dbPath)) {
+                DB::reconnect();
                 throw new \RuntimeException("Failed to overwrite SQLite file from {$filepath}");
             }
             DB::reconnect();
-        } else {
-            $sql = file_get_contents($filepath);
-            if ($sql !== false && trim($sql) !== '') {
-                DB::unprepared($sql);
+
+            foreach ($preservedTables as $table => $rows) {
+                try {
+                    if (Schema::hasTable($table)) {
+                        DB::table($table)->delete();
+                        if ($rows !== []) {
+                            foreach (array_chunk($rows, 100) as $chunk) {
+                                DB::table($table)->insert($chunk);
+                            }
+                        }
+                    }
+                } catch (Throwable $e) {
+                    Log::warning("DatabaseBackupService::restoreSqlite re-insert failed for [{$table}]: ".$e->getMessage());
+                }
             }
+        } else {
+            $this->restorePostgresOrGeneric($filepath);
         }
     }
 
@@ -567,30 +749,102 @@ class DatabaseBackupService
             throw new \RuntimeException("Backup file is unreadable or empty: {$filepath}");
         }
 
-        // Exclude protected runtime tables (system_backups, sessions) from destructive restore statements
+        // Exclude protected runtime tables (system_backups, sessions, cache, cache_locks, password_reset_tokens)
         $protectedPattern = implode('|', array_map(static fn (string $t): string => preg_quote($t, '/'), self::PROTECTED_RESTORE_TABLES));
+        $tableRefPattern = '(?:["`]?[a-zA-Z0-9_]+["`]?\.)?["`]?('.$protectedPattern.')["`]?';
         $filteredLines = [];
+        $skippingCopyBlock = false;
+        $skippingCreateTableBlock = false;
         foreach (preg_split("/\r\n|\n|\r/", $sql) ?: [] as $line) {
-            if (preg_match('/^\s*(?:TRUNCATE\s+TABLE|DELETE\s+FROM|INSERT\s+INTO)\s+["`]?('.$protectedPattern.')["`]?\b/i', $line)) {
+            if ($skippingCopyBlock) {
+                if (trim($line) === '\.') {
+                    $skippingCopyBlock = false;
+                }
+
                 continue;
             }
+
+            if ($skippingCreateTableBlock) {
+                if (preg_match('/\)\s*[^;]*;\s*$/', $line)) {
+                    $skippingCreateTableBlock = false;
+                }
+
+                continue;
+            }
+
+            if (preg_match('/^\s*COPY\s+'.$tableRefPattern.'\b/i', $line)) {
+                if (preg_match('/\bFROM\s+stdin\b/i', $line)) {
+                    $skippingCopyBlock = true;
+                }
+
+                continue;
+            }
+
+            if (preg_match('/^\s*CREATE\s+TABLE(?:\s+IF\s+NOT\s+EXISTS)?\s+'.$tableRefPattern.'\b/i', $line)) {
+                if (! preg_match('/;\s*$/', trim($line))) {
+                    $skippingCreateTableBlock = true;
+                }
+
+                continue;
+            }
+
+            if (preg_match('/^\s*(?:TRUNCATE(?:\s+TABLE)?(?:\s+ONLY)?|DELETE\s+FROM(?:\s+ONLY)?|INSERT\s+INTO|DROP\s+TABLE(?:\s+IF\s+EXISTS)?)\s+'.$tableRefPattern.'\b/i', $line)) {
+                continue;
+            }
+
             $filteredLines[] = $line;
         }
         $safeSql = implode("\n", $filteredLines);
 
         $isPgsql = DB::getDriverName() === 'pgsql';
-        if ($isPgsql) {
-            DB::unprepared("SET session_replication_role = 'replica';");
-        }
+        $executeRestore = static function () use ($safeSql, $isPgsql): void {
+            $replicationRoleChanged = false;
+            if ($isPgsql) {
+                try {
+                    $superRow = DB::selectOne("SELECT current_setting('is_superuser', true) AS is_super");
+                    if (($superRow->is_super ?? null) === 'on') {
+                        DB::unprepared("SET session_replication_role = 'replica';");
+                        $replicationRoleChanged = true;
+                    }
+                } catch (Throwable $e) {
+                    Log::warning('DatabaseBackupService: skipping session_replication_role=replica: '.$e->getMessage());
+                }
+            }
 
+            try {
+                DB::unprepared($safeSql);
+            } finally {
+                if ($isPgsql && $replicationRoleChanged) {
+                    try {
+                        DB::unprepared("SET session_replication_role = 'origin';");
+                    } catch (Throwable $e) {
+                        Log::warning('DatabaseBackupService: failed to restore session_replication_role to origin: '.$e->getMessage());
+                    }
+                }
+
+                if ($isPgsql) {
+                    try {
+                        DB::unprepared('SET search_path TO public;');
+                    } catch (Throwable $e) {
+                        Log::warning('DatabaseBackupService: failed to restore search_path to public: '.$e->getMessage());
+                    }
+                }
+            }
+        };
+
+        $hasExplicitTx = preg_match('/^\s*(?:BEGIN|START\s+TRANSACTION)\b/im', $safeSql) === 1;
         try {
-            DB::unprepared($safeSql);
+            if (! $hasExplicitTx && DB::transactionLevel() === 0) {
+                DB::transaction($executeRestore);
+            } else {
+                $executeRestore();
+            }
         } finally {
             if ($isPgsql) {
                 try {
-                    DB::unprepared("SET session_replication_role = 'origin';");
+                    DB::unprepared('SET search_path TO public;');
                 } catch (Throwable $e) {
-                    Log::warning('DatabaseBackupService: failed to restore session_replication_role to origin: '.$e->getMessage());
+                    Log::warning('DatabaseBackupService: failed to restore search_path to public after restore: '.$e->getMessage());
                 }
             }
         }

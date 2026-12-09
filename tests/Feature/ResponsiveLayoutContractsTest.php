@@ -273,6 +273,8 @@ final class ResponsiveLayoutContractsTest extends TestCase
 
         $required = [
             'md:hidden',
+            'portalUrls.dinas',
+            'portalUrls.admin',
             '/internal/dinas',
             '/internal/admin',
             'flex flex-wrap',
@@ -289,9 +291,15 @@ final class ResponsiveLayoutContractsTest extends TestCase
         }
 
         $this->assertMatchesRegularExpression(
-            '/<nav[^>]*md:hidden[^>]*>.*?href="\/internal\/dinas".*?href="\/internal\/admin".*?<\/nav>/s',
+            '/<nav[^>]*md:hidden[^>]*>.*?:href="portalUrls\.dinas".*?:href="portalUrls\.admin".*?<\/nav>/s',
             $content,
-            'Dinas/Dashboard.vue md:hidden mobile nav must link to /internal/dinas and /internal/admin (R-08).'
+            'Dinas/Dashboard.vue md:hidden mobile nav must bind :href to portalUrls.dinas and portalUrls.admin (R-08).'
+        );
+
+        $this->assertMatchesRegularExpression(
+            '/const portalUrls = computed\(\(\) => \{.*?\/internal\/dinas.*?\/internal\/admin.*?\}\)/s',
+            $content,
+            'Dinas/Dashboard.vue portalUrls computed must define fallback defaults to /internal/dinas and /internal/admin.'
         );
 
         $this->assertMatchesRegularExpression(

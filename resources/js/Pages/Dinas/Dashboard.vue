@@ -26,13 +26,17 @@
       <!-- Navigation Links & User Profile -->
       <div class="flex items-center gap-2 sm:gap-3 shrink-0">
         <nav class="hidden md:flex items-center gap-1.5 bg-slate-100 dark:bg-[#181818] p-1 rounded-lg border border-[#E0E4DD] dark:border-[#1E1E1E] text-xs">
-          <Link href="/internal/dinas" class="px-3 py-1 rounded-md font-semibold text-slate-700 dark:text-[#B8C0BC] hover:text-emerald-600 dark:hover:text-[#F5F5F5] hover:bg-white dark:hover:bg-[#111111] transition-colors flex items-center gap-1.5">
+          <Link
+            v-if="can('webgis.view')"
+            :href="portalUrls.dinas"
+            class="px-3 py-1 rounded-md font-semibold text-slate-700 dark:text-[#B8C0BC] hover:text-emerald-600 dark:hover:text-[#F5F5F5] hover:bg-white dark:hover:bg-[#111111] transition-colors flex items-center gap-1.5"
+          >
             <Map class="w-3.5 h-3.5 text-emerald-600 dark:text-[#00D084]" />
             <span>Peta Interaktif</span>
           </Link>
           <Link
             v-if="isAdmin"
-            href="/internal/admin"
+            :href="portalUrls.admin"
             class="px-3 py-1 rounded-md font-semibold text-emerald-700 dark:text-[#00D084] bg-emerald-500/10 border border-emerald-500/30 hover:bg-emerald-500/20 transition-colors flex items-center gap-1.5 cursor-pointer"
             title="Kembali ke Dashboard Super Admin"
           >
@@ -59,11 +63,13 @@
 
     <!-- MOBILE NAVIGATION SUB-BAR -->
     <nav
+      v-if="can('webgis.view') || isAdmin"
       aria-label="Navigasi Cepat Dinas"
       class="md:hidden border-b border-[#E0E4DD] dark:border-[#1E1E1E] bg-slate-50 dark:bg-[#0E1210] px-3 py-2 flex items-center gap-2 overflow-x-auto"
     >
       <Link
-        href="/internal/dinas"
+        v-if="can('webgis.view')"
+        :href="portalUrls.dinas"
         class="min-h-[44px] px-3 rounded-lg shrink-0 font-semibold text-xs text-slate-700 dark:text-[#B8C0BC] bg-white dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] hover:text-emerald-600 dark:hover:text-[#F5F5F5] transition-colors inline-flex items-center gap-1.5"
       >
         <Map class="w-3.5 h-3.5 text-emerald-600 dark:text-[#00D084] shrink-0" />
@@ -71,7 +77,7 @@
       </Link>
       <Link
         v-if="isAdmin"
-        href="/internal/admin"
+        :href="portalUrls.admin"
         class="min-h-[44px] px-3 rounded-lg shrink-0 font-semibold text-xs text-emerald-700 dark:text-[#00D084] bg-emerald-500/10 border border-emerald-500/30 hover:bg-emerald-500/20 transition-colors inline-flex items-center gap-1.5"
         title="Kembali ke Dashboard Super Admin"
       >
@@ -184,7 +190,7 @@
 
       <!-- ZERO STATE NOTICE -->
       <div
-        v-if="(kpiCards?.total_populasi_ternak ?? 0) === 0"
+        v-if="can('population.view') && (kpiCards?.total_populasi_ternak ?? 0) === 0"
         class="flex items-center gap-2.5 p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-400 text-xs font-medium"
       >
         <Info class="w-4 h-4 shrink-0 text-amber-500" />
@@ -193,93 +199,146 @@
         </span>
       </div>
 
-      <!-- ROW 2: 6 KPI BENTO CARDS -->
+      <!-- ROW 2: 6 KPI BENTO CARDS (RBAC DOMAIN LOCK MASKS) -->
       <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3.5">
         <!-- 1. Total Populasi Ternak -->
-        <div class="bg-white dark:bg-[#111111] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-xl p-4 shadow-tv-sm flex flex-col justify-between">
+        <div
+          class="rounded-xl p-4 shadow-tv-sm flex flex-col justify-between border"
+          :class="can('population.view') ? 'bg-white dark:bg-[#111111] border-[#E0E4DD] dark:border-[#1E1E1E]' : 'bg-[#F9FAF8] dark:bg-[#111111]/80 border-[#E0E4DD] dark:border-[#1E1E1E] opacity-80'"
+        >
           <div class="flex items-center justify-between gap-2 mb-2">
             <span class="text-xs font-semibold tracking-normal text-slate-600 dark:text-[#B8C0BC]">Total Populasi Ternak</span>
-            <span class="w-8 h-8 rounded-lg bg-slate-100 dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#242B28] flex items-center justify-center text-slate-700 dark:text-[#00D084]">
+            <span v-if="can('population.view')" class="w-8 h-8 rounded-lg bg-slate-100 dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#242B28] flex items-center justify-center text-slate-700 dark:text-[#00D084]">
               <Layers class="w-4 h-4" />
             </span>
+            <span v-else class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full dark:bg-[#181818] bg-[#EDEFEB] border dark:border-[#242B28] border-[#DCE1DA] text-[10px] font-medium dark:text-[#8A948E] text-[#6E776D]" title="Akses modul terkunci">
+              <Lock class="w-3 h-3" />
+              <span>Terkunci</span>
+            </span>
           </div>
-          <div>
+          <div v-if="can('population.view')">
             <div class="text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-[#F5F5F5]">
               {{ (kpiCards?.total_populasi_ternak ?? 0).toLocaleString('id-ID') }}
               <span class="text-xs font-normal font-ui text-slate-500 dark:text-[#8A948E]">ekor</span>
             </div>
             <p class="text-xs text-slate-500 dark:text-[#8A948E] mt-1">Agregat 27 Kecamatan Banyumas</p>
           </div>
+          <div v-else>
+            <div class="text-lg font-bold font-mono dark:text-[#8A948E] text-[#6E776D]">Terkunci</div>
+            <p class="text-xs text-slate-500 dark:text-[#8A948E] mt-1">Izin modul populasi dinonaktifkan</p>
+          </div>
         </div>
 
         <!-- 2. Produksi Daging -->
-        <div class="bg-white dark:bg-[#111111] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-xl p-4 shadow-tv-sm flex flex-col justify-between">
+        <div
+          class="rounded-xl p-4 shadow-tv-sm flex flex-col justify-between border"
+          :class="can('production.view') ? 'bg-white dark:bg-[#111111] border-[#E0E4DD] dark:border-[#1E1E1E]' : 'bg-[#F9FAF8] dark:bg-[#111111]/80 border-[#E0E4DD] dark:border-[#1E1E1E] opacity-80'"
+        >
           <div class="flex items-center justify-between gap-2 mb-2">
             <span class="text-xs font-semibold tracking-normal text-slate-600 dark:text-[#B8C0BC]">Produksi Daging</span>
-            <span class="w-8 h-8 rounded-lg bg-slate-100 dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#242B28] flex items-center justify-center text-slate-700 dark:text-[#39D6C0]">
+            <span v-if="can('production.view')" class="w-8 h-8 rounded-lg bg-slate-100 dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#242B28] flex items-center justify-center text-slate-700 dark:text-[#39D6C0]">
               <TrendingUp class="w-4 h-4" />
             </span>
+            <span v-else class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full dark:bg-[#181818] bg-[#EDEFEB] border dark:border-[#242B28] border-[#DCE1DA] text-[10px] font-medium dark:text-[#8A948E] text-[#6E776D]" title="Akses modul terkunci">
+              <Lock class="w-3 h-3" />
+              <span>Terkunci</span>
+            </span>
           </div>
-          <div>
+          <div v-if="can('production.view')">
             <div class="text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-[#F5F5F5]">
               {{ (kpiCards?.total_produksi_daging_kg ?? 0).toLocaleString('id-ID') }}
               <span class="text-xs font-normal font-ui text-slate-500 dark:text-[#8A948E]">kg</span>
             </div>
             <p class="text-xs text-slate-500 dark:text-[#8A948E] mt-1">Akumulasi 6 Komoditas Pangan</p>
           </div>
+          <div v-else>
+            <div class="text-lg font-bold font-mono dark:text-[#8A948E] text-[#6E776D]">Terkunci</div>
+            <p class="text-xs text-slate-500 dark:text-[#8A948E] mt-1">Izin modul produksi dinonaktifkan</p>
+          </div>
         </div>
 
         <!-- 3. Produksi Susu -->
-        <div class="bg-white dark:bg-[#111111] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-xl p-4 shadow-tv-sm flex flex-col justify-between">
+        <div
+          class="rounded-xl p-4 shadow-tv-sm flex flex-col justify-between border"
+          :class="can('production.view') ? 'bg-white dark:bg-[#111111] border-[#E0E4DD] dark:border-[#1E1E1E]' : 'bg-[#F9FAF8] dark:bg-[#111111]/80 border-[#E0E4DD] dark:border-[#1E1E1E] opacity-80'"
+        >
           <div class="flex items-center justify-between gap-2 mb-2">
             <span class="text-xs font-semibold tracking-normal text-slate-600 dark:text-[#B8C0BC]">Produksi Susu Segar</span>
-            <span class="w-8 h-8 rounded-lg bg-slate-100 dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#242B28] flex items-center justify-center text-slate-700 dark:text-[#39D6C0]">
+            <span v-if="can('production.view')" class="w-8 h-8 rounded-lg bg-slate-100 dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#242B28] flex items-center justify-center text-slate-700 dark:text-[#39D6C0]">
               <Droplets class="w-4 h-4" />
             </span>
+            <span v-else class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full dark:bg-[#181818] bg-[#EDEFEB] border dark:border-[#242B28] border-[#DCE1DA] text-[10px] font-medium dark:text-[#8A948E] text-[#6E776D]" title="Akses modul terkunci">
+              <Lock class="w-3 h-3" />
+              <span>Terkunci</span>
+            </span>
           </div>
-          <div>
+          <div v-if="can('production.view')">
             <div class="text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-[#F5F5F5]">
               {{ (kpiCards?.total_produksi_susu_liter ?? 0).toLocaleString('id-ID') }}
               <span class="text-xs font-normal font-ui text-slate-500 dark:text-[#8A948E]">liter</span>
             </div>
             <p class="text-xs text-slate-500 dark:text-[#8A948E] mt-1">Sapi Perah, Kambing &amp; Domba</p>
           </div>
+          <div v-else>
+            <div class="text-lg font-bold font-mono dark:text-[#8A948E] text-[#6E776D]">Terkunci</div>
+            <p class="text-xs text-slate-500 dark:text-[#8A948E] mt-1">Izin modul produksi dinonaktifkan</p>
+          </div>
         </div>
 
         <!-- 4. Produksi Telur -->
-        <div class="bg-white dark:bg-[#111111] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-xl p-4 shadow-tv-sm flex flex-col justify-between">
+        <div
+          class="rounded-xl p-4 shadow-tv-sm flex flex-col justify-between border"
+          :class="can('production.view') ? 'bg-white dark:bg-[#111111] border-[#E0E4DD] dark:border-[#1E1E1E]' : 'bg-[#F9FAF8] dark:bg-[#111111]/80 border-[#E0E4DD] dark:border-[#1E1E1E] opacity-80'"
+        >
           <div class="flex items-center justify-between gap-2 mb-2">
             <span class="text-xs font-semibold tracking-normal text-slate-600 dark:text-[#B8C0BC]">Produksi Telur</span>
-            <span class="w-8 h-8 rounded-lg bg-slate-100 dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#242B28] flex items-center justify-center text-slate-700 dark:text-[#F0A52B]">
+            <span v-if="can('production.view')" class="w-8 h-8 rounded-lg bg-slate-100 dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#242B28] flex items-center justify-center text-slate-700 dark:text-[#F0A52B]">
               <BarChart3 class="w-4 h-4" />
             </span>
+            <span v-else class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full dark:bg-[#181818] bg-[#EDEFEB] border dark:border-[#242B28] border-[#DCE1DA] text-[10px] font-medium dark:text-[#8A948E] text-[#6E776D]" title="Akses modul terkunci">
+              <Lock class="w-3 h-3" />
+              <span>Terkunci</span>
+            </span>
           </div>
-          <div>
+          <div v-if="can('production.view')">
             <div class="text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-[#F5F5F5]">
               {{ (kpiCards?.total_produksi_telur_butir ?? 0).toLocaleString('id-ID') }}
               <span class="text-xs font-normal font-ui text-slate-500 dark:text-[#8A948E]">butir</span>
             </div>
             <p class="text-xs text-slate-500 dark:text-[#8A948E] mt-1">Ayam Ras Petelur (Layer)</p>
           </div>
+          <div v-else>
+            <div class="text-lg font-bold font-mono dark:text-[#8A948E] text-[#6E776D]">Terkunci</div>
+            <p class="text-xs text-slate-500 dark:text-[#8A948E] mt-1">Izin modul produksi dinonaktifkan</p>
+          </div>
         </div>
 
         <!-- 5. Kasus Aktif Wabah (Semantic Rose #E11D48 when > 0, Neutral when 0) -->
         <div
           class="rounded-xl p-4 shadow-tv-sm flex flex-col justify-between border transition-colors"
-          :class="(kpiCards?.total_kasus_aktif ?? 0) > 0 ? 'bg-rose-500/5 dark:bg-rose-950/25 border-rose-500/40' : 'bg-white dark:bg-[#111111] border-[#E0E4DD] dark:border-[#1E1E1E]'"
+          :class="!can('disease.view')
+            ? 'bg-[#F9FAF8] dark:bg-[#111111]/80 border-[#E0E4DD] dark:border-[#1E1E1E] opacity-80'
+            : (kpiCards?.total_kasus_aktif ?? 0) > 0
+              ? 'bg-rose-500/5 dark:bg-rose-950/25 border-rose-500/40'
+              : 'bg-white dark:bg-[#111111] border-[#E0E4DD] dark:border-[#1E1E1E]'"
         >
           <div class="flex items-center justify-between gap-2 mb-2">
-            <span class="text-xs font-semibold tracking-normal" :class="(kpiCards?.total_kasus_aktif ?? 0) > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-slate-600 dark:text-[#B8C0BC]'">
+            <span class="text-xs font-semibold tracking-normal" :class="can('disease.view') && (kpiCards?.total_kasus_aktif ?? 0) > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-slate-600 dark:text-[#B8C0BC]'">
               Kasus Aktif Wabah
             </span>
             <span
+              v-if="can('disease.view')"
               class="w-8 h-8 rounded-lg border flex items-center justify-center"
               :class="(kpiCards?.total_kasus_aktif ?? 0) > 0 ? 'bg-rose-500/15 border-rose-500/30 text-rose-600 dark:text-rose-400' : 'bg-slate-100 dark:bg-[#181818] border-[#E0E4DD] dark:border-[#242B28] text-slate-700 dark:text-[#F5F5F5]'"
             >
               <ShieldAlert class="w-4 h-4" />
             </span>
+            <span v-else class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full dark:bg-[#181818] bg-[#EDEFEB] border dark:border-[#242B28] border-[#DCE1DA] text-[10px] font-medium dark:text-[#8A948E] text-[#6E776D]" title="Akses modul terkunci">
+              <Lock class="w-3 h-3" />
+              <span>Terkunci</span>
+            </span>
           </div>
-          <div>
+          <div v-if="can('disease.view')">
             <div
               class="text-2xl font-bold font-mono tabular-nums"
               :class="(kpiCards?.total_kasus_aktif ?? 0) > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-slate-900 dark:text-[#F5F5F5]'"
@@ -289,22 +348,37 @@
             </div>
             <p class="text-xs text-slate-500 dark:text-[#8A948E] mt-1">Surveilans Aktif PMK &amp; LSD</p>
           </div>
+          <div v-else>
+            <div class="text-lg font-bold font-mono dark:text-[#8A948E] text-[#6E776D]">Terkunci</div>
+            <p class="text-xs text-slate-500 dark:text-[#8A948E] mt-1">Izin modul penyakit dinonaktifkan</p>
+          </div>
         </div>
 
         <!-- 6. Fasilitas RPH Aktif -->
-        <div class="bg-white dark:bg-[#111111] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-xl p-4 shadow-tv-sm flex flex-col justify-between">
+        <div
+          class="rounded-xl p-4 shadow-tv-sm flex flex-col justify-between border"
+          :class="can('webgis.view') ? 'bg-white dark:bg-[#111111] border-[#E0E4DD] dark:border-[#1E1E1E]' : 'bg-[#F9FAF8] dark:bg-[#111111]/80 border-[#E0E4DD] dark:border-[#1E1E1E] opacity-80'"
+        >
           <div class="flex items-center justify-between gap-2 mb-2">
             <span class="text-xs font-semibold tracking-normal text-slate-600 dark:text-[#B8C0BC]">Fasilitas RPH Aktif</span>
-            <span class="w-8 h-8 rounded-lg bg-slate-100 dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#242B28] flex items-center justify-center text-slate-700 dark:text-[#00D084]">
+            <span v-if="can('webgis.view')" class="w-8 h-8 rounded-lg bg-slate-100 dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#242B28] flex items-center justify-center text-slate-700 dark:text-[#00D084]">
               <Building2 class="w-4 h-4" />
             </span>
+            <span v-else class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full dark:bg-[#181818] bg-[#EDEFEB] border dark:border-[#242B28] border-[#DCE1DA] text-[10px] font-medium dark:text-[#8A948E] text-[#6E776D]" title="Akses modul terkunci">
+              <Lock class="w-3 h-3" />
+              <span>Terkunci</span>
+            </span>
           </div>
-          <div>
+          <div v-if="can('webgis.view')">
             <div class="text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-[#F5F5F5]">
               {{ (kpiCards?.total_rph_aktif ?? 0).toLocaleString('id-ID') }}
               <span class="text-xs font-normal font-ui text-slate-500 dark:text-[#8A948E]">unit</span>
             </div>
             <p class="text-xs text-slate-500 dark:text-[#8A948E] mt-1">Kapasitas Potong Bersertifikat</p>
+          </div>
+          <div v-else>
+            <div class="text-lg font-bold font-mono dark:text-[#8A948E] text-[#6E776D]">Terkunci</div>
+            <p class="text-xs text-slate-500 dark:text-[#8A948E] mt-1">Izin modul WebGIS dinonaktifkan</p>
           </div>
         </div>
       </section>
@@ -340,7 +414,11 @@
                   <span>Ekspor Matriks CSV</span>
                 </button>
 
-                <Link href="/internal/dinas" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition-colors shadow-xs">
+                <Link
+                  v-if="can('webgis.view')"
+                  :href="portalUrls.dinas"
+                  class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition-colors shadow-xs"
+                >
                   <Map class="w-4 h-4" />
                   <span>Buka WebGIS Interaktif</span>
                   <ArrowUpRight class="w-3.5 h-3.5" />
@@ -642,7 +720,7 @@
 
 <script setup lang="ts">
 import { ref, computed } from 'vue'
-import { Head, Link, router } from '@inertiajs/vue3'
+import { Head, Link, router, usePage } from '@inertiajs/vue3'
 import ThemeToggle from '@/components/ternakverse/ThemeToggle.vue'
 import ChatbotDrawer from '@/components/ternakverse/ChatbotDrawer.vue'
 import EmergencyBanner from '../../components/ternakverse/EmergencyBanner.vue'
@@ -654,6 +732,16 @@ import {
 } from 'lucide-vue-next'
 
 const { can, canAny } = usePermissions()
+const page = usePage()
+
+const portalUrls = computed(() => {
+  const urls = (page.props as Record<string, any>)?.portal_urls ?? {}
+  return {
+    dinas: typeof urls.dinas === 'string' && urls.dinas.trim() !== '' ? urls.dinas : '/internal/dinas',
+    admin: typeof urls.admin === 'string' && urls.admin.trim() !== '' ? urls.admin : '/internal/admin',
+    dashboard: typeof urls.dashboard === 'string' && urls.dashboard.trim() !== '' ? urls.dashboard : '/dinas/dashboard',
+  }
+})
 
 // ---------------------------------------------------------------------------
 // KONTRAK DATA PROPS (DEFINISI TIPE LENGKAP UNTUK FRONTEND TEAM)
@@ -805,7 +893,7 @@ function updateFilter(key: keyof FilterState, value: number | string | null) {
     komoditas: props.filterState?.komoditas ?? 'SAPI_POTONG',
     [key]: value === null ? '' : value,
   }
-  router.get('/dinas/dashboard', nextQuery, {
+  router.get(portalUrls.value.dashboard, nextQuery, {
     preserveState: true,
     preserveScroll: true,
     only: ['filterState', 'kpiCards', 'chartData', 'geoChoropleth'],

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
+import { router, usePage } from '@inertiajs/vue3';
 import {
     Search,
     Compass,
@@ -104,6 +105,17 @@ const emit = defineEmits<{
 }>();
 
 const { can, canAny } = usePermissions();
+const page = usePage();
+
+const portalUrls = computed(() => {
+    const raw = (page.props as { portal_urls?: Record<string, string> } | undefined)?.portal_urls;
+    return {
+        dinas: raw?.dinas || '/internal/dinas',
+        dashboard: raw?.dashboard || '/dinas/dashboard',
+        uat: raw?.uat || '/internal/admin/uat',
+        audit: raw?.audit || '/admin/audit-logs',
+    };
+});
 
 const topSearch = ref('');
 const searchInputRef = ref<HTMLInputElement | null>(null);
@@ -120,7 +132,7 @@ interface CommandPaletteMenuItem {
     keywords: string;
     icon: typeof LayoutDashboard;
     tab?: ExtendedAdminTab;
-    externalAction?: 'dinas_map' | 'public_portal';
+    externalAction?: 'dinas_map' | 'public_portal' | 'dinas_dashboard' | 'audit_logs' | 'uat_standalone';
     badge?: string;
     superAdminOnly?: boolean;
     allowed?: () => boolean;
@@ -218,6 +230,7 @@ const MENU_PALETTE_ITEMS: CommandPaletteMenuItem[] = [
         keywords: 'sus kuesioner usability pengujian evaluasi',
         icon: ClipboardCheck,
         tab: 'uat',
+        allowed: () => can('uat.view'),
     },
     {
         id: 'menu-laporan',
@@ -303,6 +316,39 @@ const MENU_PALETTE_ITEMS: CommandPaletteMenuItem[] = [
         externalAction: 'dinas_map',
         badge: 'Peta',
         allowed: () => can('webgis.view'),
+    },
+    {
+        id: 'menu-dinas-dashboard',
+        kind: 'menu',
+        label: 'Dashboard Dinas',
+        sublabel: 'Ringkasan analitik eksekutif Dinas Pertanian',
+        keywords: 'eksekutif dinas dashboard analitik',
+        icon: LayoutDashboard,
+        externalAction: 'dinas_dashboard',
+        badge: 'Dinas',
+        allowed: () => can('dashboard.view'),
+    },
+    {
+        id: 'menu-audit-logs',
+        kind: 'menu',
+        label: 'Audit Trail Forensik',
+        sublabel: 'Rekam jejak mutasi data & log aktivitas sistem',
+        keywords: 'audit trail log forensik mutasi aktivitas',
+        icon: ShieldCheck,
+        externalAction: 'audit_logs',
+        badge: 'Audit',
+        allowed: () => can('audit.view'),
+    },
+    {
+        id: 'menu-uat-standalone',
+        kind: 'menu',
+        label: 'Halaman Evaluasi UAT',
+        sublabel: 'Buka halaman penuh evaluasi pengujian UAT & SUS',
+        keywords: 'uat sus halaman penuh evaluasi',
+        icon: ClipboardCheck,
+        externalAction: 'uat_standalone',
+        badge: 'UAT',
+        allowed: () => can('uat.view'),
     },
     {
         id: 'menu-public-portal',
@@ -412,17 +458,24 @@ const paletteKecamatanResults = computed<CommandPaletteKecamatanItem[]>(() => {
                   k.kode_kec.toLowerCase().includes(q)
           );
 
+    const canViewPop = can('population.view');
+
     return matched.slice(0, 6).map((k) => ({
         id: `kec-${k.id || k.kode_kec}`,
         kind: 'kecamatan' as const,
         label: k.nama,
-        sublabel: `Kode ${k.kode_kec} · ${(k.sapi_potong || 0).toLocaleString('id-ID')} sapi potong`,
+        sublabel: canViewPop
+            ? `Kode ${k.kode_kec} · ${(k.sapi_potong || 0).toLocaleString('id-ID')} sapi potong`
+            : `Kode ${k.kode_kec}`,
         zona: k.zona,
         nama: k.nama,
     }));
 });
 
 const paletteCommodityResults = computed<CommandPaletteCommodityItem[]>(() => {
+    if (!can('population.view')) {
+        return [];
+    }
     const q = normalizedPaletteQuery.value;
     if (!q) {
         return COMMODITY_PALETTE_ITEMS;
@@ -480,6 +533,12 @@ function selectPaletteItem(item: CommandPaletteItem): void {
     if (item.kind === 'menu') {
         if (item.externalAction === 'dinas_map') {
             emit('goToDinasMap');
+        } else if (item.externalAction === 'dinas_dashboard') {
+            router.visit(portalUrls.value.dashboard);
+        } else if (item.externalAction === 'audit_logs') {
+            router.visit(portalUrls.value.audit);
+        } else if (item.externalAction === 'uat_standalone') {
+            router.visit(portalUrls.value.uat);
         } else if (item.externalAction === 'public_portal') {
             emit('goToPublicPortal');
         } else if (item.tab) {

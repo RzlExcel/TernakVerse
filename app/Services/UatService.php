@@ -767,11 +767,14 @@ class UatService
     /**
      * Mengekspor laporan resmi UAT ke dalam format PDF Berorientasi Resmi.
      */
-    public function exportPdf(?int $submissionId = null): string
+    public function exportPdf(?int $submissionId = null, bool $redactPii = false): string
     {
         if ($submissionId !== null) {
             $submission = UatSubmission::with(['devices', 'testResults', 'susResponses'])->findOrFail($submissionId);
-            $html = $this->renderSingleSubmissionPdfHtml($submission);
+            if ($redactPii) {
+                $submission->makeHidden(['ip_address', 'user_agent']);
+            }
+            $html = $this->renderSingleSubmissionPdfHtml($submission, $redactPii);
         } else {
             $metrics = $this->getDashboardMetrics();
             $submissions = UatSubmission::with(['devices', 'testResults'])->orderByDesc('submitted_at')->get();
@@ -800,6 +803,14 @@ class UatService
         file_put_contents($filePath, $dompdf->output());
 
         return $filePath;
+    }
+
+    /**
+     * Mengekspor berkas tanda terima / lembar hasil UAT tunggal dalam format PDF.
+     */
+    public function exportSingleSubmissionPdf(int $id, bool $redactPii = false): string
+    {
+        return $this->exportPdf($id, $redactPii);
     }
 
     /**
@@ -1343,8 +1354,13 @@ HTML;
     /**
      * Merender HTML Laporan UAT Individual Responden.
      */
-    protected function renderSingleSubmissionPdfHtml(UatSubmission $submission): string
+    protected function renderSingleSubmissionPdfHtml(UatSubmission $submission, bool $redactPii = false): string
     {
+        if ($redactPii) {
+            $submission->setAttribute('ip_address', null);
+            $submission->setAttribute('user_agent', null);
+        }
+
         $escapedTanggal = e($submission->submitted_at ? $submission->submitted_at->format('d F Y H:i') : date('d F Y'));
         $name = e($submission->respondent_name);
         $org = e($submission->organization);
@@ -1536,7 +1552,7 @@ HTML;
             return $value;
         }
 
-        if ($value !== '' && in_array($value[0], ['=', '+', '-', '@', "\t", "\r"], true)) {
+        if ($value !== '' && (in_array($value[0], ["\t", "\r", "\n"], true) || preg_match('/^[\s]*[=+\-@]/u', $value) === 1)) {
             return "'".$value;
         }
 

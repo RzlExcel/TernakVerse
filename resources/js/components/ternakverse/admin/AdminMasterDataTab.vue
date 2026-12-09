@@ -88,7 +88,8 @@ export interface DiseaseItem {
     nama_latin?: string | null;
     tingkat_bahaya: 'Rendah' | 'Sedang' | 'Tinggi' | 'Sangat Tinggi' | string;
     fcode?: string | null;
-    hewan_rentan?: string;
+    hewan_rentan?: string | null;
+    deskripsi?: string | null;
     parameter_zonasi?: DiseaseParameterZonasi | null;
     parameterZonasi?: DiseaseParameterZonasi | null;
 }
@@ -429,7 +430,8 @@ async function fetchDiseases(): Promise<void> {
                         nama_latin: d.nama_latin || fallback?.nama_latin,
                         tingkat_bahaya: d.tingkat_bahaya || fallback?.tingkat_bahaya || 'Tinggi',
                         fcode: d.fcode,
-                        hewan_rentan: fallback?.hewan_rentan || 'Sapi, Kerbau, Kambing',
+                        hewan_rentan: d.hewan_rentan || d.target_hewan || '',
+                        deskripsi: d.deskripsi || '',
                         parameter_zonasi: d.parameter_zonasi || d.parameterZonasi || fallback?.parameter_zonasi,
                     };
                 });
@@ -461,7 +463,7 @@ async function fetchProductionCategories(): Promise<void> {
                         kode: p.kode || fallback?.kode || `PROD-00${p.id}`,
                         nama: p.nama,
                         satuan: p.satuan,
-                        deskripsi: fallback?.deskripsi || 'Kategori komoditas produksi peternakan',
+                        deskripsi: p.deskripsi || '',
                     };
                 });
             }
@@ -1005,7 +1007,7 @@ function openEditDiseaseModal(item: DiseaseItem): void {
         masa_inkubasi_hari: pz?.jendela_hari_aktif ?? 14,
         ambang_kuning: ambangKuningMaks,
         ambang_merah: ambangMerahMin,
-        deskripsi: '',
+        deskripsi: item.deskripsi || '',
     };
     isModalDiseaseOpen.value = true;
 }
@@ -1046,6 +1048,8 @@ async function saveDisease(): Promise<void> {
         const payload: Record<string, unknown> = {
             nama: diseaseForm.value.nama.trim(),
             nama_latin: diseaseForm.value.nama_latin.trim() || null,
+            hewan_rentan: diseaseForm.value.hewan_rentan.trim() || null,
+            deskripsi: diseaseForm.value.deskripsi.trim() || null,
             tingkat_bahaya: diseaseForm.value.tingkat_bahaya,
             ambang_kuning_maks: ambangKuningMaks,
             ambang_merah_min: validatedAmbangMerahMin,
@@ -1159,6 +1163,7 @@ async function saveProductionCategory(): Promise<void> {
         const payload: Record<string, unknown> = {
             nama: productionForm.value.nama.trim(),
             satuan: productionForm.value.satuan.trim(),
+            deskripsi: productionForm.value.deskripsi.trim() || null,
         };
 
         const response = await csrfFetch(url, {
@@ -1990,7 +1995,7 @@ onMounted(() => {
                                     </div>
                                 </td>
                                 <td class="px-4 py-3 text-[#444C43] dark:text-[#B3B3B3] max-w-xs">
-                                    {{ d.hewan_rentan || 'Sapi, Kerbau, Kambing' }}
+                                    {{ d.hewan_rentan || '-' }}
                                 </td>
                                 <td class="px-4 py-3 text-center whitespace-nowrap">
                                     <span class="font-mono font-semibold">
@@ -2005,7 +2010,7 @@ onMounted(() => {
                                         </span>
                                         <span class="text-[#858585]">/</span>
                                         <span class="px-1.5 py-0.5 rounded bg-rose-500/10 text-rose-600 dark:text-rose-400 font-mono font-semibold border border-rose-500/20" title="Batas Merah (Bahaya)">
-                                            &gt; {{ (d.parameter_zonasi || d.parameterZonasi)?.ambang_kuning_maks ?? 5 }}
+                                            &ge; {{ (d.parameter_zonasi || d.parameterZonasi)?.ambang_merah_min ?? (((d.parameter_zonasi || d.parameterZonasi)?.ambang_kuning_maks ?? 5) + 1) }}
                                         </span>
                                     </div>
                                 </td>

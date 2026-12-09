@@ -174,12 +174,43 @@ class ToolExecutionService
             return $data;
         }
 
+        if ($user === null || $user->aktif === false) {
+            $data = $this->redactPublicGranularFields($data);
+        }
+
         $whitelistedDigits = $this->loadWhitelistedOfficialPhoneDigits();
 
         /** @var array<string, mixed> $masked */
         $masked = $this->maskPii($data, $whitelistedDigits);
 
         return $masked;
+    }
+
+    /**
+     * Strip granular mortality counts and desa-level breakdowns for unauthenticated public users.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    protected function redactPublicGranularFields(array $data): array
+    {
+        $restrictedKeys = [
+            'total_mati',
+            'total_potong_bersyarat',
+            'rincian_desa',
+            'desa_terbanyak',
+        ];
+
+        $filtered = [];
+        foreach ($data as $key => $value) {
+            if (is_string($key) && in_array(strtolower($key), $restrictedKeys, true)) {
+                continue;
+            }
+
+            $filtered[$key] = is_array($value) ? $this->redactPublicGranularFields($value) : $value;
+        }
+
+        return $filtered;
     }
 
     /**
@@ -292,7 +323,7 @@ class ToolExecutionService
             if (is_string($data)) {
                 // Mask private telephone numbers embedded in text while preserving official (0281) & active CS Puskeswan numbers
                 return (string) preg_replace_callback(
-                    '/(\+?62|08)\d{2}[-.\s]?\d{3,4}[-.\s]?\d{3,5}/',
+                    '/(?:\+62|62|0)8[1-9][0-9.\- ]{7,13}\b/',
                     function (array $matches) use ($whitelistedDigits): string {
                         $matched = $matches[0];
                         if ($this->isWhitelistedOfficialPhone($matched, $whitelistedDigits)) {

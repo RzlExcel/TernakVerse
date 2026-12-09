@@ -17,7 +17,7 @@ use Throwable;
 class PermissionService
 {
     /**
-     * In-memory default catalog of 39 permissions across 10 modules.
+     * In-memory default catalog of 43 permissions across 11 modules.
      *
      * @var list<array{slug: string, name: string, module: string, description: string}>
      */
@@ -275,6 +275,32 @@ class PermissionService
             'module' => 'RBAC Management',
             'description' => 'Menyesuaikan matriks hak akses untuk setiap peran',
         ],
+
+        // 11. UAT Management (4)
+        [
+            'slug' => 'uat.view',
+            'name' => 'Lihat Dashboard & Data UAT',
+            'module' => 'UAT Management',
+            'description' => 'Melihat metrik analitik dan daftar hasil pengujian UAT responden',
+        ],
+        [
+            'slug' => 'uat.export',
+            'name' => 'Ekspor Laporan UAT',
+            'module' => 'UAT Management',
+            'description' => 'Mengunduh laporan hasil UAT eksekutif maupun individu (PDF/Excel)',
+        ],
+        [
+            'slug' => 'uat.import',
+            'name' => 'Impor Data UAT Spreadsheet',
+            'module' => 'UAT Management',
+            'description' => 'Mengimpor rekaman hasil pengujian UAT dari berkas CSV/XLSX',
+        ],
+        [
+            'slug' => 'uat.delete',
+            'name' => 'Hapus Data UAT',
+            'module' => 'UAT Management',
+            'description' => 'Menghapus rekaman hasil pengujian UAT dari sistem',
+        ],
     ];
 
     /**
@@ -338,6 +364,10 @@ class PermissionService
         'reports.export_excel',
         'reports.export_kugi',
         'reports.export_iso_xml',
+        'uat.view',
+        'uat.export',
+        'uat.import',
+        'uat.delete',
     ];
 
     /**
@@ -554,8 +584,33 @@ class PermissionService
             }
         }
 
-        // Resolve permission IDs from DB
-        $permissionIds = Permission::whereIn('slug', $requestedSlugs)->pluck('id')->all();
+        // Validate unknown permission slugs/IDs before touching DB sync
+        $numericIds = [];
+        foreach ($permissionSlugsOrIds as $item) {
+            if (is_numeric($item)) {
+                $numericIds[] = (int) $item;
+            }
+        }
+        if (! empty($numericIds)) {
+            $foundIds = Permission::whereIn('id', $numericIds)->pluck('id')->map(fn ($id) => (int) $id)->all();
+            $unknownIds = array_values(array_diff(array_unique($numericIds), $foundIds));
+            if (! empty($unknownIds)) {
+                throw new InvalidArgumentException(
+                    'Izin tidak dikenal: '.implode(', ', array_map('strval', $unknownIds))
+                );
+            }
+        }
+
+        // Resolve permission IDs from DB and reject any unknown slugs
+        $matchedPermissions = Permission::whereIn('slug', $requestedSlugs)->pluck('id', 'slug')->all();
+        $unknownSlugs = array_values(array_diff($requestedSlugs, array_keys($matchedPermissions)));
+        if (! empty($unknownSlugs)) {
+            throw new InvalidArgumentException(
+                'Izin tidak dikenal: '.implode(', ', $unknownSlugs)
+            );
+        }
+
+        $permissionIds = array_values($matchedPermissions);
 
         $oldSlugs = $roleModel->permissions()->pluck('slug')->all();
 
@@ -603,6 +658,7 @@ class PermissionService
             'ews.recalculate',
             'webgis.manage_layers',
             'webgis.manage_points',
+            'uat.import',
         ], true)) {
             return true;
         }

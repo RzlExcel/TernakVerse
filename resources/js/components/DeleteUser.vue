@@ -75,8 +75,8 @@ const closeModal = () => {
                                 <Button variant="secondary" @click="closeModal"> Cancel </Button>
                             </DialogClose>
 
-                            <Button variant="destructive" :disabled="form.processing">
-                                <button type="submit">Delete account</button>
+                            <Button variant="destructive" type="submit" :disabled="form.processing">
+                                Delete account
                             </Button>
                         </DialogFooter>
                     </form>

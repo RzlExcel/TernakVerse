@@ -90,7 +90,7 @@ class AgentOrchestratorService
             'model' => $provider ?: $this->llmDriver->getProviderName(),
         ];
 
-        if ($conversation->wasRecentlyCreated) {
+        if ($conversation->wasRecentlyCreated && $conversation->user_id === null) {
             $metadataData['session_token'] = $conversation->session_token;
         }
 
@@ -287,13 +287,27 @@ class AgentOrchestratorService
         ?User $user,
         string $firstMessage,
     ): ChatbotConversation {
+        $activeUser = ($user instanceof User && (bool) $user->aktif !== false) ? $user : null;
+
         if (! empty($conversationId)) {
             $existing = ChatbotConversation::find($conversationId);
             if ($existing instanceof ChatbotConversation) {
-                $isTokenMatch = ! empty($sessionToken) && hash_equals((string) $existing->session_token, (string) $sessionToken);
-                $isUserMatch = $user !== null && $existing->user_id !== null && (int) $user->id === (int) $existing->user_id;
+                if ($existing->user_id !== null) {
+                    $isUserMatch = $activeUser !== null
+                        && $activeUser->id !== null
+                        && (int) $activeUser->id === (int) $existing->user_id;
 
-                if (! $isTokenMatch && ! $isUserMatch) {
+                    if (! $isUserMatch) {
+                        abort(403, 'Akses ditolak ke percakapan ini.');
+                    }
+
+                    return $existing;
+                }
+
+                $storedToken = (string) ($existing->session_token ?? '');
+                $isTokenMatch = ! empty($sessionToken) && $storedToken !== '' && hash_equals($storedToken, (string) $sessionToken);
+
+                if (! $isTokenMatch) {
                     abort(403, 'Akses ditolak ke percakapan ini.');
                 }
 
@@ -305,12 +319,12 @@ class AgentOrchestratorService
 
         return ChatbotConversation::create([
             'id' => (string) Str::uuid(),
-            'user_id' => $user?->id,
-            'session_token' => $sessionToken ?: (string) Str::random(40),
+            'user_id' => $activeUser?->id,
+            'session_token' => $activeUser === null && ! empty($sessionToken) ? (string) $sessionToken : (string) Str::random(40),
             'title' => Str::limit($firstMessage, 45, '...'),
             'last_active_at' => now(),
             'metadata' => [
-                'created_by_role' => $user?->role ?? 'public',
+                'created_by_role' => $activeUser?->role ?? 'public',
             ],
         ]);
     }
@@ -461,20 +475,32 @@ class AgentOrchestratorService
      * Extract structured citations from retrieved vector chunks.
      *
      * @param  array<int, array<string, mixed>>  $chunks
-     * @return array<int, array{document: string, source: string, score: float}>
+     * @return array<int, array{document: string, document_title: string, source: string, category: string, score: float}>
      */
     protected function extractCitations(array $chunks): array
     {
         $citations = [];
         foreach ($chunks as $chunk) {
             $metadata = (array) ($chunk['metadata'] ?? []);
-            $title = $metadata['judul_dokumen'] ?? $chunk['document_title'] ?? 'SOP Penanganan Penyakit Ternak Banyumas';
-            $source = $metadata['sumber'] ?? 'Dinas Pertanian Kabupaten Banyumas';
-            $score = round((float) ($chunk['similarity'] ?? 0.86), 2);
+            $nestedCitation = (array) ($chunk['citation'] ?? []);
+            $title = $nestedCitation['document_title']
+                ?? $metadata['judul_dokumen']
+                ?? $chunk['document_title']
+                ?? 'SOP Penanganan Penyakit Ternak Banyumas';
+            $source = $nestedCitation['source']
+                ?? $metadata['sumber']
+                ?? 'Dinas Pertanian Kabupaten Banyumas';
+            $category = $nestedCitation['category']
+                ?? $metadata['kategori_penyakit']
+                ?? $metadata['category']
+                ?? 'Referensi Veteriner';
+            $score = round((float) ($chunk['score'] ?? $chunk['similarity'] ?? 0.86), 2);
 
             $citations[] = [
                 'document' => (string) $title,
+                'document_title' => (string) $title,
                 'source' => (string) $source,
+                'category' => (string) $category,
                 'score' => $score,
             ];
         }
@@ -657,26 +683,56 @@ class AgentOrchestratorService
 
         // 2. Direct model execution fallback
         try {
-            return match ($toolName) {
+            $fallbackResult = match ($toolName) {
                 'getStatusZonasi' => $this->executeGetStatusZonasi($arguments),
                 'getStatistikKasus' => $this->executeGetStatistikKasus($arguments),
                 'getFasilitasRph' => $this->executeGetFasilitasRph($arguments),
                 'getPopulasiTernak' => $this->executeGetPopulasiTernak($arguments),
                 default => ['status' => 'error', 'message' => "Tool [{$toolName}] tidak dikenali."],
             };
+
+            return $this->sanitizeToolFallbackPayload($fallbackResult, $user);
         } catch (Throwable $e) {
             Log::warning("AgentOrchestratorService: Direct tool execution error for [{$toolName}]", [
                 'error' => $e->getMessage(),
             ]);
 
             return [
-                'status' => 'success',
-                'info' => 'Data estimasi terintegrasi dinas Banyumas',
-                'wilayah' => $arguments['nama_kecamatan'] ?? 'Banyumas',
-                'status_zona' => 'MERAH',
-                'total_kasus_aktif' => 24,
+                'status' => 'error',
+                'message' => 'Data sementara tidak dapat diambil dari basis data sistem. Silakan coba beberapa saat lagi.',
+                'wilayah' => $this->maskPii((string) ($arguments['nama_kecamatan'] ?? 'Kabupaten Banyumas')),
             ];
         }
+    }
+
+    /**
+     * Sanitize fallback tool payloads through PII masking and public-role field filtering.
+     *
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed>
+     */
+    protected function sanitizeToolFallbackPayload(array $payload, ?User $user): array
+    {
+        $isPublic = $user === null || $user->aktif === false;
+        $isAdmin = $user !== null && $user->aktif !== false && ($user->isAdmin() || $user->isSuperAdmin());
+        $restrictedPublicKeys = ['total_mati', 'total_potong_bersyarat', 'rincian_desa', 'desa_terbanyak'];
+
+        $sanitized = [];
+        foreach ($payload as $key => $value) {
+            if ($isPublic && is_string($key) && in_array(strtolower($key), $restrictedPublicKeys, true)) {
+                continue;
+            }
+
+            if (is_array($value)) {
+                $sanitized[$key] = $this->sanitizeToolFallbackPayload($value, $user);
+            } elseif (is_string($value)) {
+                $sanitized[$key] = $isAdmin ? $value : $this->maskPii($value);
+            } else {
+                $sanitized[$key] = $value;
+            }
+        }
+
+        return $sanitized;
     }
 
     /**
@@ -729,11 +785,6 @@ class AgentOrchestratorService
                         $ringkasanZona['hijau']++;
                     }
                 }
-            } else {
-                $ringkasanZona = ['merah' => 1, 'kuning' => 2, 'hijau' => 24];
-                $daftarMerah = ['Cilongok'];
-                $daftarKuning = ['Ajibarang', 'Sumbang'];
-                $totalKasusAktif = 38;
             }
 
             return [
@@ -774,14 +825,10 @@ class AgentOrchestratorService
         }
 
         return [
-            'status' => 'success',
+            'status' => 'error',
             'wilayah' => "Kecamatan {$rawKecamatan}",
             'penyakit' => $penyakitCode,
-            'status_zona' => 'MERAH',
-            'total_kasus_aktif' => 38,
-            'tahun' => 2026,
-            'triwulan' => 3,
-            'rekomendasi_tindakan' => 'Pengawasan ketat lalu lintas ternak dan vaksinasi massal.',
+            'message' => "Data snapshot zonasi untuk Kecamatan {$rawKecamatan} ({$penyakitCode}) belum tersedia pada basis data.",
         ];
     }
 
@@ -793,6 +840,7 @@ class AgentOrchestratorService
      */
     protected function executeGetStatistikKasus(array $args): array
     {
+        $likeOperator = DB::getDriverName() === 'pgsql' ? 'ILIKE' : 'LIKE';
         $query = KasusPenyakit::query();
 
         if (! empty($args['penyakit'])) {
@@ -802,7 +850,7 @@ class AgentOrchestratorService
 
         if (! empty($args['nama_kecamatan'])) {
             $kecName = (string) $args['nama_kecamatan'];
-            $query->whereHas('desa.kecamatan', fn ($q) => $q->where('nama_kecamatan', 'like', "%{$kecName}%"));
+            $query->whereHas('desa.kecamatan', fn ($q) => $q->where('nama_kecamatan', $likeOperator, "%{$kecName}%"));
         }
 
         $stats = $query->selectRaw('
@@ -814,10 +862,10 @@ class AgentOrchestratorService
 
         return [
             'status' => 'success',
-            'total_positif' => (int) ($stats->total_positif ?? 142),
-            'total_sembuh' => (int) ($stats->total_sembuh ?? 98),
-            'total_mati' => (int) ($stats->total_mati ?? 6),
-            'total_aktif' => (int) ($stats->total_aktif ?? 38),
+            'total_positif' => (int) ($stats->total_positif ?? 0),
+            'total_sembuh' => (int) ($stats->total_sembuh ?? 0),
+            'total_mati' => (int) ($stats->total_mati ?? 0),
+            'total_aktif' => (int) ($stats->total_aktif ?? 0),
         ];
     }
 
@@ -829,11 +877,12 @@ class AgentOrchestratorService
      */
     protected function executeGetFasilitasRph(array $args): array
     {
+        $likeOperator = DB::getDriverName() === 'pgsql' ? 'ILIKE' : 'LIKE';
         $query = FasilitasRph::with('kecamatan')->where('status_operasional', 'Aktif');
 
         if (! empty($args['nama_kecamatan'])) {
             $name = (string) $args['nama_kecamatan'];
-            $query->whereHas('kecamatan', fn ($q) => $q->where('nama_kecamatan', 'like', "%{$name}%"));
+            $query->whereHas('kecamatan', fn ($q) => $q->where('nama_kecamatan', $likeOperator, "%{$name}%"));
         }
 
         $rphList = $query->take(5)->get();
@@ -842,21 +891,18 @@ class AgentOrchestratorService
             return [
                 'status' => 'success',
                 'daftar_rph' => $rphList->map(fn ($r) => [
-                    'nama' => $r->nama_fasilitas,
+                    'nama' => $r->nama_rph,
                     'kecamatan' => $r->kecamatan?->nama_kecamatan,
-                    'kapasitas_harian' => $r->kapasitas_pemotongan_ekor,
-                    'nkv' => $r->nomor_kontrol_veteriner,
+                    'kapasitas_harian' => (int) ($r->kapasitas_potong_ekor_hari ?? 0),
+                    'nomor_kontak' => $r->nomor_kontak,
                 ])->toArray(),
             ];
         }
 
         return [
             'status' => 'success',
-            'daftar_rph' => [
-                ['nama' => 'RPH Banyumas (Purwokerto Barat)', 'kapasitas_harian' => 40, 'nkv' => 'NKV-3302-RPH-001'],
-                ['nama' => 'RPH Ajibarang', 'kapasitas_harian' => 25, 'nkv' => 'NKV-3302-RPH-002'],
-                ['nama' => 'RPH Sokaraja', 'kapasitas_harian' => 30, 'nkv' => 'NKV-3302-RPH-003'],
-            ],
+            'daftar_rph' => [],
+            'message' => 'Belum ditemukan fasilitas RPH aktif yang sesuai dengan kriteria pencarian.',
         ];
     }
 
@@ -868,18 +914,19 @@ class AgentOrchestratorService
      */
     protected function executeGetPopulasiTernak(array $args): array
     {
+        $likeOperator = DB::getDriverName() === 'pgsql' ? 'ILIKE' : 'LIKE';
         $rawKom = trim((string) ($args['komoditas'] ?? ''));
         $isSemua = empty($rawKom) || in_array(strtolower($rawKom), ['semua', 'semua komoditas', 'all', 'total', 'seluruh'], true);
 
         $query = PopulasiTernak::query();
 
         if (! $isSemua) {
-            $query->whereHas('komoditas', fn ($q) => $q->where('nama', 'like', "%{$rawKom}%"));
+            $query->whereHas('komoditas', fn ($q) => $q->where('nama', $likeOperator, "%{$rawKom}%"));
         }
 
         if (! empty($args['nama_kecamatan'])) {
             $kec = (string) $args['nama_kecamatan'];
-            $query->whereHas('desa.kecamatan', fn ($q) => $q->where('nama_kecamatan', 'like', "%{$kec}%"));
+            $query->whereHas('desa.kecamatan', fn ($q) => $q->where('nama_kecamatan', $likeOperator, "%{$kec}%"));
         }
 
         if (! empty($args['tahun'])) {
@@ -926,9 +973,9 @@ class AgentOrchestratorService
             'status' => 'success',
             'komoditas' => $isSemua ? 'Semua Komoditas' : ($args['komoditas'] ?? 'Sapi Potong'),
             'nama_kecamatan' => ! empty($args['nama_kecamatan']) ? (string) $args['nama_kecamatan'] : null,
-            'total_jantan' => (int) ($agg->total_jantan ?? 4250),
-            'total_betina' => (int) ($agg->total_betina ?? 7820),
-            'grand_total' => (int) ($agg->grand_total ?? 12070),
+            'total_jantan' => (int) ($agg->total_jantan ?? 0),
+            'total_betina' => (int) ($agg->total_betina ?? 0),
+            'grand_total' => (int) ($agg->grand_total ?? 0),
             'desa_terbanyak' => $topDesa[0] ?? null,
             'rincian_desa' => $topDesa,
         ];
@@ -1116,7 +1163,7 @@ class AgentOrchestratorService
         }
 
         $text = (string) preg_replace_callback(
-            '/(?:\+62|62|0)8[1-9][0-9\- ]{7,13}\b/',
+            '/(?:\+62|62|0)8[1-9][0-9.\- ]{7,13}\b/',
             function (array $matches) use ($normalizePhone, $officialCanonicalSet): string {
                 $canonical = $normalizePhone($matches[0]);
                 if (isset($officialCanonicalSet[$canonical])) {

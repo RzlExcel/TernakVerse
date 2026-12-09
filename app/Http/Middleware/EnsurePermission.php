@@ -51,7 +51,7 @@ class EnsurePermission
                 $request->session()->regenerateToken();
             }
 
-            if ($request->expectsJson() || (! $request->is('internal/admin', 'internal/dinas', 'admin/panel', 'admin/audit-logs') && $request->is('internal/*', 'admin/*', 'api/*', 'peta/*', 'analitik/*', 'laporan/*'))) {
+            if ($request->expectsJson() || (! $this->isBrowserPortalRoute($request) && $request->is('internal/*', 'admin/*', 'api/*', 'peta/*', 'analitik/*', 'laporan/*'))) {
                 return response()->json([
                     'status' => 'error',
                     'error_code' => 'ACCOUNT_INACTIVE',
@@ -63,8 +63,8 @@ class EnsurePermission
         }
 
         if (! $user) {
-            if (! $request->expectsJson() && $request->is('internal/admin', 'internal/dinas', 'admin/panel', 'admin/audit-logs')) {
-                return redirect()->route('internal.login');
+            if (! $request->expectsJson() && $this->isBrowserPortalRoute($request)) {
+                return $this->loginRedirectResponse();
             }
 
             if ($request->expectsJson() || $request->is('internal/*', 'admin/*', 'api/*', 'peta/*', 'analitik/*', 'laporan/*')) {
@@ -75,7 +75,7 @@ class EnsurePermission
                 ], Response::HTTP_UNAUTHORIZED);
             }
 
-            return redirect()->route('internal.login');
+            return $this->loginRedirectResponse();
         }
 
         $flatPermissions = [];
@@ -102,7 +102,7 @@ class EnsurePermission
         $list = implode(', ', $flatPermissions);
         $message = "Akses Ditolak: Anda tidak memiliki izin ({$list}) untuk tindakan ini.";
 
-        if (! $request->expectsJson() && $request->is('internal/admin', 'internal/dinas', 'admin/panel', 'admin/audit-logs')) {
+        if (! $request->expectsJson() && $this->isBrowserPortalRoute($request)) {
             abort(Response::HTTP_FORBIDDEN, $message);
         }
 
@@ -115,5 +115,49 @@ class EnsurePermission
         }
 
         abort(Response::HTTP_FORBIDDEN, $message);
+    }
+
+    /**
+     * Determine whether the request targets an interactive browser HTML portal route.
+     */
+    private function isBrowserPortalRoute(Request $request): bool
+    {
+        $opaquePrefix = trim((string) config('portal.opaque_prefix', 'p/tv-8f4a2c'), '/');
+        if ($opaquePrefix === '') {
+            $opaquePrefix = 'p/tv-8f4a2c';
+        }
+
+        return $request->is(
+            'internal/admin',
+            'internal/admin/uat',
+            'internal/dinas',
+            'dinas/dashboard',
+            'admin/panel',
+            'admin/audit-logs',
+            $opaquePrefix,
+            $opaquePrefix.'/peta',
+            $opaquePrefix.'/eksekutif',
+            $opaquePrefix.'/ruang',
+            $opaquePrefix.'/evaluasi',
+            $opaquePrefix.'/audit',
+            $opaquePrefix.'/*'
+        );
+    }
+
+    /**
+     * Build the login redirect response respecting stealth/legacy hiding configuration.
+     */
+    private function loginRedirectResponse(): Response
+    {
+        $opaquePrefix = trim((string) config('portal.opaque_prefix', 'p/tv-8f4a2c'), '/');
+        if ($opaquePrefix === '') {
+            $opaquePrefix = 'p/tv-8f4a2c';
+        }
+
+        if ((bool) config('portal.hide_legacy_paths', false)) {
+            return redirect('/'.$opaquePrefix);
+        }
+
+        return redirect()->route('internal.login');
     }
 }

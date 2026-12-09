@@ -29,7 +29,10 @@ Route::middleware([EnsureUserRole::class.':superadmin,admin,admin_dinas,staff,st
         Route::get('/kecamatan/{id}/drilldown', [DinasDashboardController::class, 'getDrilldownKecamatan']);
     });
 
-    Route::prefix('analitik')->middleware(EnsurePermission::class.':dashboard.view')->group(function () {
+    Route::prefix('analitik')->middleware([
+        EnsurePermission::class.':dashboard.view',
+        EnsurePermission::class.':dashboard.analytics',
+    ])->group(function () {
         Route::get('/data', [DinasDashboardController::class, 'getAnalitikData']);
         // Alias rute untuk integrasi modular
         Route::get('/metrik', [DinasDashboardController::class, 'getAnalitikData']);
@@ -44,6 +47,18 @@ Route::middleware([EnsureUserRole::class.':superadmin,admin,admin_dinas,staff,st
             ->middleware(EnsurePermission::class.':reports.export_excel');
         Route::get('/ekspor-pdf', fn (Request $r) => app(DinasDashboardController::class)->downloadLaporan($r->merge(['format' => 'pdf'])))
             ->middleware(EnsurePermission::class.':reports.export_pdf');
+    });
+
+    // Ekspor Geospasial KUGI & ISO 19115 XML (Read-Only: Staff, Admin, Super Admin)
+    Route::prefix('admin')->group(function () {
+        Route::get('/geospasial/ekspor-kugi', [AdminDataController::class, 'eksporKugi'])
+            ->middleware(EnsurePermission::class.':reports.export_kugi');
+        Route::get('/kugi/export', [AdminDataController::class, 'eksporKugi'])
+            ->middleware(EnsurePermission::class.':reports.export_kugi');
+        Route::get('/geospasial/metadata-iso', [AdminDataController::class, 'eksporIsoXml'])
+            ->middleware(EnsurePermission::class.':reports.export_iso_xml');
+        Route::get('/iso-xml/export', [AdminDataController::class, 'eksporIsoXml'])
+            ->middleware(EnsurePermission::class.':reports.export_iso_xml');
     });
 
     // =========================================================================
@@ -117,16 +132,6 @@ Route::middleware([EnsureUserRole::class.':superadmin,admin,admin_dinas,staff,st
                 $request->integer('triwulan') ?: null
             ),
         ]))->middleware(EnsurePermission::class.':ews.recalculate');
-
-        // Ekspor Geospasial KUGI & ISO 19115 XML
-        Route::get('/geospasial/ekspor-kugi', [AdminDataController::class, 'eksporKugi'])
-            ->middleware(EnsurePermission::class.':reports.export_kugi');
-        Route::get('/kugi/export', [AdminDataController::class, 'eksporKugi'])
-            ->middleware(EnsurePermission::class.':reports.export_kugi');
-        Route::get('/geospasial/metadata-iso', [AdminDataController::class, 'eksporIsoXml'])
-            ->middleware(EnsurePermission::class.':reports.export_iso_xml');
-        Route::get('/iso-xml/export', [AdminDataController::class, 'eksporIsoXml'])
-            ->middleware(EnsurePermission::class.':reports.export_iso_xml');
 
         // Master Data Management Routes — Operasional Lapangan
         Route::prefix('master-data')->group(function () {

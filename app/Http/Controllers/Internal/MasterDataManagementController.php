@@ -25,6 +25,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -45,25 +46,7 @@ class MasterDataManagementController extends Controller
             ->get();
 
         $fasilitas = $fasilitasRecords->map(function (FasilitasRph $f): array {
-            $lng = null;
-            $lat = null;
-            $geom = $f->geom_titik;
-
-            if (is_array($geom)) {
-                if (isset($geom['coordinates']) && is_array($geom['coordinates'])) {
-                    $lng = isset($geom['coordinates'][0]) ? (float) $geom['coordinates'][0] : null;
-                    $lat = isset($geom['coordinates'][1]) ? (float) $geom['coordinates'][1] : null;
-                }
-            } elseif (is_string($geom)) {
-                $decoded = json_decode($geom, true);
-                if (is_array($decoded) && isset($decoded['coordinates']) && is_array($decoded['coordinates'])) {
-                    $lng = isset($decoded['coordinates'][0]) ? (float) $decoded['coordinates'][0] : null;
-                    $lat = isset($decoded['coordinates'][1]) ? (float) $decoded['coordinates'][1] : null;
-                } elseif (preg_match('/POINT\s*\(\s*([-\d.]+)\s+([-\d.]+)\s*\)/i', $geom, $matches)) {
-                    $lng = (float) $matches[1];
-                    $lat = (float) $matches[2];
-                }
-            }
+            [$lng, $lat] = $this->extractPointCoordinates($f->geom_titik);
 
             $item = $f->toArray();
             $item['lat'] = $lat;
@@ -296,7 +279,7 @@ class MasterDataManagementController extends Controller
         }
         $this->normalizeStatusOperasional($request);
 
-        $facility = FasilitasRph::findOrFail($id);
+        $facility = FasilitasRph::withGeoJson('geom_titik')->findOrFail($id);
         $old = $facility->toArray();
 
         $validated = $request->validate([
@@ -335,17 +318,26 @@ class MasterDataManagementController extends Controller
             }
         }
 
+        $newLng = null;
+        $newLat = null;
+
         if (isset($validated['lat']) || isset($validated['lng'])) {
-            $existingLng = null;
-            $existingLat = null;
-            $geom = $facility->geom_titik;
-            if (is_array($geom) && isset($geom['coordinates']) && is_array($geom['coordinates'])) {
-                $existingLng = $geom['coordinates'][0] ?? null;
-                $existingLat = $geom['coordinates'][1] ?? null;
+            [$existingLng, $existingLat] = $this->extractPointCoordinates($facility->geom_titik);
+
+            if (($existingLng === null || $existingLat === null) && $this->hasPostgisGeometryColumn('fasilitas_rph', 'geom_titik')) {
+                try {
+                    $pt = DB::selectOne('SELECT ST_X(geom_titik) AS lng, ST_Y(geom_titik) AS lat FROM fasilitas_rph WHERE id = ?', [$facility->id]);
+                    if ($pt !== null && $pt->lng !== null && $pt->lat !== null) {
+                        $existingLng = (float) $pt->lng;
+                        $existingLat = (float) $pt->lat;
+                    }
+                } catch (\Throwable) {
+                    // Fallback gracefully if PostGIS extraction fails
+                }
             }
 
-            $newLng = isset($validated['lng']) ? (float) $validated['lng'] : ($existingLng !== null ? (float) $existingLng : null);
-            $newLat = isset($validated['lat']) ? (float) $validated['lat'] : ($existingLat !== null ? (float) $existingLat : null);
+            $newLng = isset($validated['lng']) ? (float) $validated['lng'] : $existingLng;
+            $newLat = isset($validated['lat']) ? (float) $validated['lat'] : $existingLat;
 
             if ($newLng !== null && $newLat !== null) {
                 $facility->geom_titik = [
@@ -375,7 +367,7 @@ class MasterDataManagementController extends Controller
      */
     public function destroyFasilitas(int $id): JsonResponse
     {
-        $facility = FasilitasRph::findOrFail($id);
+        $facility = FasilitasRph::withGeoJson('geom_titik')->findOrFail($id);
         $old = $facility->toArray();
         $facility->delete();
 
@@ -448,6 +440,8 @@ class MasterDataManagementController extends Controller
             'nama_latin' => ['nullable', 'string', 'max:150'],
             'tingkat_bahaya' => ['required', 'string', Rule::in(['Rendah', 'Sedang', 'Tinggi', 'Sangat Tinggi'])],
             'fcode' => ['nullable', 'string', 'max:20'],
+            'hewan_rentan' => ['nullable', 'string', 'max:255'],
+            'deskripsi' => ['nullable', 'string', 'max:2000'],
             'ambang_kuning_maks' => ['nullable', 'integer', 'min:0'],
             'ambang_merah_min' => ['nullable', 'integer', $hasKuning ? 'gt:ambang_kuning_maks' : 'min:6'],
             'jendela_hari_aktif' => ['nullable', 'integer', 'min:1'],
@@ -460,6 +454,17 @@ class MasterDataManagementController extends Controller
             'tingkat_bahaya' => $validated['tingkat_bahaya'],
             'fcode' => $validated['fcode'] ?? 'CA0010',
         ]);
+
+        $optionalDirty = false;
+        foreach (['hewan_rentan', 'deskripsi'] as $optionalCol) {
+            if (array_key_exists($optionalCol, $validated) && Schema::hasColumn('penyakit', $optionalCol)) {
+                $disease->setAttribute($optionalCol, $validated[$optionalCol]);
+                $optionalDirty = true;
+            }
+        }
+        if ($optionalDirty) {
+            $disease->save();
+        }
 
         if (
             array_key_exists('ambang_kuning_maks', $validated)
@@ -504,6 +509,8 @@ class MasterDataManagementController extends Controller
             'nama_latin' => ['sometimes', 'nullable', 'string', 'max:150'],
             'tingkat_bahaya' => ['sometimes', 'required', 'string', Rule::in(['Rendah', 'Sedang', 'Tinggi', 'Sangat Tinggi'])],
             'fcode' => ['sometimes', 'nullable', 'string', 'max:20'],
+            'hewan_rentan' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'deskripsi' => ['sometimes', 'nullable', 'string', 'max:2000'],
             'ambang_kuning_maks' => ['sometimes', 'integer', 'min:0'],
             'ambang_merah_min' => ['nullable', 'integer', $hasKuning ? 'gt:ambang_kuning_maks' : 'min:'.($existingKuning + 1)],
             'jendela_hari_aktif' => ['sometimes', 'integer', 'min:1'],
@@ -512,6 +519,17 @@ class MasterDataManagementController extends Controller
         $diseaseFields = array_intersect_key($validated, array_flip(['nama', 'nama_latin', 'tingkat_bahaya', 'fcode']));
         if (! empty($diseaseFields)) {
             $disease->update($diseaseFields);
+        }
+
+        $optionalDirty = false;
+        foreach (['hewan_rentan', 'deskripsi'] as $optionalCol) {
+            if (array_key_exists($optionalCol, $validated) && Schema::hasColumn('penyakit', $optionalCol)) {
+                $disease->setAttribute($optionalCol, $validated[$optionalCol]);
+                $optionalDirty = true;
+            }
+        }
+        if ($optionalDirty) {
+            $disease->save();
         }
 
         if (
@@ -604,12 +622,18 @@ class MasterDataManagementController extends Controller
         $validated = $request->validate([
             'nama' => ['required', 'string', 'max:100', 'unique:kategori_produksi,nama'],
             'satuan' => ['required', 'string', 'max:50'],
+            'deskripsi' => ['nullable', 'string', 'max:1000'],
         ]);
 
         $category = KategoriProduksi::create([
             'nama' => $validated['nama'],
             'satuan' => $validated['satuan'],
         ]);
+
+        if (array_key_exists('deskripsi', $validated) && Schema::hasColumn('kategori_produksi', 'deskripsi')) {
+            $category->setAttribute('deskripsi', $validated['deskripsi']);
+            $category->save();
+        }
 
         AuditLog::catat('CREATE', 'kategori_produksi', (int) $category->id, null, $category->toArray());
 
@@ -631,9 +655,18 @@ class MasterDataManagementController extends Controller
         $validated = $request->validate([
             'nama' => ['sometimes', 'required', 'string', 'max:100', Rule::unique('kategori_produksi', 'nama')->ignore($id)],
             'satuan' => ['sometimes', 'required', 'string', 'max:50'],
+            'deskripsi' => ['sometimes', 'nullable', 'string', 'max:1000'],
         ]);
 
-        $category->update($validated);
+        $categoryFields = array_intersect_key($validated, array_flip(['nama', 'satuan']));
+        if (! empty($categoryFields)) {
+            $category->update($categoryFields);
+        }
+
+        if (array_key_exists('deskripsi', $validated) && Schema::hasColumn('kategori_produksi', 'deskripsi')) {
+            $category->setAttribute('deskripsi', $validated['deskripsi']);
+            $category->save();
+        }
 
         AuditLog::catat('UPDATE', 'kategori_produksi', (int) $category->id, $old, $category->fresh()->toArray());
 
@@ -800,6 +833,7 @@ class MasterDataManagementController extends Controller
             'domba' => 'nullable|numeric|min:0',
             'ayam_broiler' => 'nullable|numeric|min:0',
             'ayam_petelur' => 'nullable|numeric|min:0',
+            'luas_hmt_ha' => 'nullable|numeric|min:0',
             'pmk' => 'nullable|integer|min:0',
             'pmk_suspek' => 'nullable|integer|min:0',
             'pmk_sembuh' => 'nullable|integer|min:0',
@@ -876,6 +910,9 @@ class MasterDataManagementController extends Controller
             }
         }
         $hasPopulationPayload = $commodityCounts !== [];
+        $hasHmtPayload = array_key_exists('luas_hmt_ha', $rawInput)
+            && array_key_exists('luas_hmt_ha', $validated)
+            && $validated['luas_hmt_ha'] !== null;
 
         $diseaseInputs = [];
         foreach (['PMK' => 'pmk', 'LSD' => 'lsd'] as $kode => $prefix) {
@@ -953,8 +990,15 @@ class MasterDataManagementController extends Controller
         }
 
         // 2. Enforce population.* permission against kecamatan-wide aggregates BEFORE any DB writes
-        if (! $canWritePopulation && $hasPopulationPayload) {
+        if (! $canWritePopulation && ($hasPopulationPayload || $hasHmtPayload)) {
             $populationMutated = ! $hasDiseasePayload;
+
+            if (! $populationMutated && $hasHmtPayload) {
+                $currentHmt = (float) ($kecamatan->luas_hmt_ha ?? 0);
+                if (abs((float) $validated['luas_hmt_ha'] - $currentHmt) > 0.0001) {
+                    $populationMutated = true;
+                }
+            }
 
             if (! $populationMutated) {
                 foreach ($commodityCounts as $code => $count) {
@@ -1051,6 +1095,10 @@ class MasterDataManagementController extends Controller
 
         // 4. Execute all validated mutations atomically
         DB::transaction(function () use (
+            $kecamatan,
+            $hasHmtPayload,
+            $canWritePopulation,
+            $validated,
             $populationWrites,
             $diseaseWrites,
             $primaryDesaId,
@@ -1059,6 +1107,12 @@ class MasterDataManagementController extends Controller
             $triwulan,
             $tanggalLaporan
         ): void {
+            if ($hasHmtPayload && $canWritePopulation) {
+                $kecamatan->update([
+                    'luas_hmt_ha' => (float) $validated['luas_hmt_ha'],
+                ]);
+            }
+
             foreach ($populationWrites as $popWrite) {
                 PopulasiTernak::updateOrCreate(
                     [
@@ -1299,6 +1353,105 @@ class MasterDataManagementController extends Controller
                 Log::warning('MasterDataManagementController::invalidateSurveyAnalyticsCaches tag flush skipped: '.$e->getMessage());
             }
         }
+    }
+
+    /**
+     * Extract [lng, lat] coordinates safely from GeoJSON array/string, WKT POINT, or WKB/EWKB hex string.
+     *
+     * @return array{0: ?float, 1: ?float}
+     */
+    protected function extractPointCoordinates(mixed $geom): array
+    {
+        if (is_array($geom)) {
+            if (isset($geom['coordinates']) && is_array($geom['coordinates']) && count($geom['coordinates']) >= 2) {
+                return [
+                    is_numeric($geom['coordinates'][0]) ? (float) $geom['coordinates'][0] : null,
+                    is_numeric($geom['coordinates'][1]) ? (float) $geom['coordinates'][1] : null,
+                ];
+            }
+
+            if (isset($geom['hex']) && is_string($geom['hex'])) {
+                return $this->decodeWkbHexPoint($geom['hex']);
+            }
+
+            return [null, null];
+        }
+
+        if (is_string($geom)) {
+            $trimmed = trim($geom);
+            if ($trimmed === '') {
+                return [null, null];
+            }
+
+            $decoded = json_decode($trimmed, true);
+            if (is_array($decoded) && isset($decoded['coordinates']) && is_array($decoded['coordinates']) && count($decoded['coordinates']) >= 2) {
+                return [
+                    is_numeric($decoded['coordinates'][0]) ? (float) $decoded['coordinates'][0] : null,
+                    is_numeric($decoded['coordinates'][1]) ? (float) $decoded['coordinates'][1] : null,
+                ];
+            }
+
+            if (preg_match('/POINT\s*(?:Z|M|ZM)?\s*\(\s*([-\d.]+)\s+([-\d.]+)/i', $trimmed, $matches)) {
+                return [(float) $matches[1], (float) $matches[2]];
+            }
+
+            return $this->decodeWkbHexPoint($trimmed);
+        }
+
+        return [null, null];
+    }
+
+    /**
+     * Decode standard WKB or PostGIS EWKB hex string representing a Point geometry into [lng, lat].
+     *
+     * @return array{0: ?float, 1: ?float}
+     */
+    protected function decodeWkbHexPoint(string $hex): array
+    {
+        $clean = (string) preg_replace('/^(?:\\\\x|0x)/i', '', trim($hex));
+        if (strlen($clean) < 42 || strlen($clean) % 2 !== 0 || ! ctype_xdigit($clean)) {
+            return [null, null];
+        }
+
+        $bin = @hex2bin($clean);
+        if ($bin === false || strlen($bin) < 21) {
+            return [null, null];
+        }
+
+        $byteOrder = ord($bin[0]);
+        if ($byteOrder !== 0 && $byteOrder !== 1) {
+            return [null, null];
+        }
+
+        $uintFormat = $byteOrder === 1 ? 'V' : 'N';
+        $doubleFormat = $byteOrder === 1 ? 'e' : 'E';
+
+        $typeUnpacked = unpack($uintFormat, substr($bin, 1, 4));
+        $rawType = (int) ($typeUnpacked[1] ?? 0);
+        $hasSrid = ($rawType & 0x20000000) !== 0;
+        $baseType = ($rawType & 0x0FFFFFFF) % 1000;
+
+        if ($baseType !== 1) {
+            return [null, null];
+        }
+
+        $offset = $hasSrid ? 9 : 5;
+        if (strlen($bin) < $offset + 16) {
+            return [null, null];
+        }
+
+        $coords = unpack("{$doubleFormat}lng/{$doubleFormat}lat", substr($bin, $offset, 16));
+        if (! is_array($coords) || ! isset($coords['lng'], $coords['lat'])) {
+            return [null, null];
+        }
+
+        $lng = (float) $coords['lng'];
+        $lat = (float) $coords['lat'];
+        if (! is_finite($lng) || ! is_finite($lat)) {
+            return [null, null];
+        }
+
+        return [$lng, $lat];
     }
 
     /**

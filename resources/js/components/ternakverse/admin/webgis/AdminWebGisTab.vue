@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, nextTick } from 'vue';
 import type { AdminTab } from '@/composables/ternakverse/admin/useAdminPortal';
+import { usePermissions } from '@/composables/ternakverse/usePermissions';
 import {
     KECAMATAN_LIST,
     METRIC_LIST,
@@ -28,6 +29,13 @@ const emit = defineEmits<{
     (e: 'startCreateNew'): void;
 }>();
 
+const { can } = usePermissions();
+const canViewWebGis = computed(() => can('webgis.view'));
+const canManageLayers = computed(() => can('webgis.manage_layers'));
+const canViewEws = computed(() => can('ews.view'));
+const canViewReports = computed(() => can('reports.view'));
+const canViewDashboard = computed(() => can('dashboard.view'));
+
 // State Metrik & Wilayah Aktif
 const activeKategori = ref<'Populasi' | 'Produksi' | 'Penyakit' | 'Fasilitas'>('Populasi');
 const selectedMetric = ref<MetricDefinition>(METRIC_LIST[0]);
@@ -46,7 +54,8 @@ function handleOpenRegionDetail(kec?: KecamatanData | null) {
     isRegionDetailOpen.value = true;
 }
 
-function handleEditRegion(kec: KecamatanData) {
+function handleEditRegion(_kec: KecamatanData) {
+    if (!canManageLayers.value) return;
     isRegionDetailOpen.value = false;
     emit('startCreateNew');
 }
@@ -60,6 +69,11 @@ const layerStates = ref<Record<string, boolean>>({
     fasilitasPeternakan: false,
     jalurTransportasi: false,
 });
+
+function handleUpdateLayerStates(nextStates: Record<string, boolean>) {
+    if (!canManageLayers.value) return;
+    layerStates.value = nextStates;
+}
 
 // Perhitungan Kuantil 5 Kelas
 const quantiles = computed(() => {
@@ -102,7 +116,32 @@ onMounted(() => {
 </script>
 
 <template>
-    <div class="flex-1 min-h-0 h-full w-full relative flex flex-col overflow-hidden rounded-2xl border border-[#19334A] bg-[#050B14] shadow-2xl">
+    <div
+        v-if="!canViewWebGis"
+        class="flex-1 min-h-0 h-full w-full flex items-center justify-center rounded-2xl border border-[#19334A] bg-[#050B14] p-8 text-center"
+    >
+        <div class="max-w-md space-y-3">
+            <div class="mx-auto w-12 h-12 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400">
+                <ShieldAlert class="w-6 h-6" />
+            </div>
+            <h2 class="font-display font-bold text-base text-slate-100">
+                Akses WebGIS Dibatasi
+            </h2>
+            <p class="text-xs text-slate-400 leading-relaxed">
+                Akun Anda tidak memiliki izin <span class="font-mono text-amber-400">webgis.view</span> untuk mengakses peta geospasial operasional.
+            </p>
+            <button
+                v-if="canViewDashboard"
+                type="button"
+                @click="emit('selectTab', 'dashboard')"
+                class="h-9 px-4 rounded-lg bg-[#0D1D30] hover:bg-[#132A40] border border-[#19334A] text-slate-200 hover:text-emerald-400 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+                <LayoutDashboard class="w-3.5 h-3.5 text-emerald-400" />
+                <span>Kembali ke Dashboard</span>
+            </button>
+        </div>
+    </div>
+    <div v-else class="flex-1 min-h-0 h-full w-full relative flex flex-col overflow-hidden rounded-2xl border border-[#19334A] bg-[#050B14] shadow-2xl">
         <!-- TOP ADMIN SPATIAL CONTROL BAR -->
         <header class="min-h-[48px] px-3 py-2 border-b border-[#19334A] bg-[#091525] flex flex-wrap md:flex-nowrap items-center justify-between gap-2 shrink-0 select-none z-10">
             <!-- Left: Brand badge & Live Status Pill -->
@@ -125,6 +164,7 @@ onMounted(() => {
             <div class="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
                 <!-- Tambah Komoditas -->
                 <button
+                    v-if="canManageLayers"
                     type="button"
                     @click="emit('startCreateNew')"
                     class="h-9 sm:h-8 px-2.5 sm:px-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs inline-flex items-center gap-1.5 transition-colors cursor-pointer shadow-sm shadow-emerald-950/40"
@@ -137,6 +177,7 @@ onMounted(() => {
 
                 <!-- Monitoring EWS -->
                 <button
+                    v-if="canViewEws"
                     type="button"
                     @click="emit('selectTab', 'ews')"
                     class="h-9 sm:h-8 px-2.5 sm:px-3 rounded-lg bg-[#0D1D30] hover:bg-[#132A40] border border-amber-500/30 text-amber-400 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
@@ -149,6 +190,7 @@ onMounted(() => {
 
                 <!-- Ekspor Spasial -->
                 <button
+                    v-if="canViewReports"
                     type="button"
                     @click="emit('selectTab', 'laporan')"
                     class="h-9 sm:h-8 px-2.5 sm:px-3 rounded-lg bg-[#0D1D30] hover:bg-[#132A40] border border-[#19334A] text-slate-300 hover:text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
@@ -161,6 +203,7 @@ onMounted(() => {
 
                 <!-- Kembali ke Dashboard -->
                 <button
+                    v-if="canViewDashboard"
                     type="button"
                     @click="emit('selectTab', 'dashboard')"
                     class="h-9 sm:h-8 px-2.5 sm:px-3 rounded-lg bg-[#0D1D30] hover:bg-[#132A40] border border-[#19334A] text-slate-300 hover:text-emerald-400 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
@@ -183,7 +226,9 @@ onMounted(() => {
                     :quantiles="quantiles"
                     current-role="admin"
                     :selected-kecamatan-id="selectedKecamatanId"
-                    v-model:layerStates="layerStates"
+                    :can-manage-layers="canManageLayers"
+                    :layer-states="layerStates"
+                    @update:layer-states="handleUpdateLayerStates"
                     @update:active-kategori="activeKategori = $event"
                     @update:selected-metric="selectedMetric = $event"
                     @select-kecamatan="handleSelectKecamatan"
@@ -262,7 +307,9 @@ onMounted(() => {
                         :quantiles="quantiles"
                         current-role="admin"
                         :selected-kecamatan-id="selectedKecamatanId"
-                        v-model:layerStates="layerStates"
+                        :can-manage-layers="canManageLayers"
+                        :layer-states="layerStates"
+                        @update:layer-states="handleUpdateLayerStates"
                         @update:active-kategori="activeKategori = $event"
                         @update:selected-metric="selectedMetric = $event; isMobileFilterOpen = false"
                         @select-kecamatan="(id) => { handleSelectKecamatan(id); isMobileFilterOpen = false; }"

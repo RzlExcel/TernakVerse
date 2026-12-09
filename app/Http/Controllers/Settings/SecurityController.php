@@ -5,7 +5,11 @@ namespace App\Http\Controllers\Settings;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Settings\PasswordUpdateRequest;
 use App\Http\Requests\Settings\TwoFactorAuthenticationRequest;
+use App\Models\AuditLog;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -55,9 +59,33 @@ class SecurityController extends Controller
      */
     public function update(PasswordUpdateRequest $request): RedirectResponse
     {
-        $request->user()->update([
+        $user = $request->user();
+
+        $user->forceFill([
             'password' => $request->password,
-        ]);
+            'remember_token' => Str::random(60),
+        ])->save();
+
+        try {
+            if (Schema::hasTable('sessions') && Schema::hasColumn('sessions', 'user_id')) {
+                $currentSessionId = $request->hasSession() ? $request->session()->getId() : null;
+                $query = DB::table('sessions')->where('user_id', $user->id);
+                if (is_string($currentSessionId) && $currentSessionId !== '') {
+                    $query->where('id', '!=', $currentSessionId);
+                }
+                $query->delete();
+            }
+        } catch (\Throwable) {
+        }
+
+        try {
+            if (Schema::hasTable('audit_logs')) {
+                AuditLog::catat('PASSWORD_CHANGED', 'users', (int) $user->id, null, [
+                    'email' => $user->email,
+                ]);
+            }
+        } catch (\Throwable) {
+        }
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Password updated.')]);
 

@@ -5,12 +5,19 @@ declare(strict_types=1);
 namespace App\Http\Controllers;
 
 use App\Models\UatSubmission;
+use App\Models\User;
 use App\Services\UatService;
+use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\URL;
 use Inertia\Inertia;
 use Inertia\Response as InertiaResponse;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class UatController extends Controller
 {
@@ -85,30 +92,141 @@ class UatController extends Controller
             $request->userAgent()
         );
 
-        if ($request->wantsJson() || $request->is('api/*')) {
+        if ($request->hasSession()) {
+            $request->session()->put('uat_last_submission_id', $submission->id);
+        }
+
+        $encryptedId = Crypt::encryptString((string) $submission->id);
+        $receiptUrl = URL::temporarySignedRoute('uat.success', now()->addHours(2), ['id' => $encryptedId]);
+        $pdfDownloadUrl = Route::has('uat.receipt.pdf')
+            ? URL::temporarySignedRoute('uat.receipt.pdf', now()->addHours(2), ['token' => $encryptedId])
+            : null;
+
+        if ($request->expectsJson() || $request->wantsJson() || $request->is('api/*')) {
             return response()->json([
                 'success' => true,
                 'message' => 'Hasil pengujian UAT berhasil disimpan.',
                 'data' => $submission,
+                'receipt_url' => $receiptUrl,
+                'pdf_download_url' => $pdfDownloadUrl,
             ], 201);
         }
 
-        return redirect()->route('uat.success', ['id' => $submission->id])
+        return redirect()->to($receiptUrl)
             ->with('success', 'Formulir UAT Anda telah berhasil disimpan. Terima kasih atas kontribusi Anda.');
     }
 
     /**
      * Menampilkan halaman tanda terima dan ringkasan skor setelah submit UAT berhasil.
      */
-    public function success(mixed $id = null): InertiaResponse
+    public function success(Request $request, mixed $id = null): InertiaResponse
     {
-        $submission = null;
-        if ($id !== null && is_numeric($id)) {
-            $submission = UatSubmission::with(['devices', 'testResults', 'susResponses'])->find((int) $id);
+        $resolvedId = null;
+
+        if ($id !== null && (string) $id !== '') {
+            if ($request->hasValidSignature()) {
+                $resolvedId = $this->resolveReceiptSubmissionId((string) $id);
+            } elseif (
+                is_numeric($id)
+                && $request->hasSession()
+                && (int) $request->session()->get('uat_last_submission_id') === (int) $id
+            ) {
+                $resolvedId = (int) $id;
+            } elseif ($this->isAuthenticatedAdmin($request)) {
+                $resolvedId = $this->resolveReceiptSubmissionId((string) $id);
+            }
         }
+
+        $submission = null;
+        if ($resolvedId !== null && $resolvedId > 0) {
+            $submission = UatSubmission::with(['devices', 'testResults', 'susResponses'])->find($resolvedId);
+        }
+
+        $pdfDownloadUrl = ($submission !== null && Route::has('uat.receipt.pdf'))
+            ? URL::temporarySignedRoute('uat.receipt.pdf', now()->addHours(2), ['token' => Crypt::encryptString((string) $submission->id)])
+            : null;
 
         return Inertia::render('Public/UatSuccess', [
             'submission' => $submission,
+            'pdf_download_url' => $pdfDownloadUrl,
         ]);
+    }
+
+    /**
+     * Mengunduh tanda terima UAT dalam format PDF melalui tautan bertanda tangan sementara (tanpa PII IP/UA).
+     */
+    public function exportSignedReceiptPdf(Request $request, string $token, UatService $uatService): BinaryFileResponse
+    {
+        if (! $request->hasValidSignature()) {
+            abort(403, 'Tautan unduhan tanda terima UAT tidak valid atau telah kedaluwarsa.');
+        }
+
+        $id = $this->decryptSubmissionToken($token);
+        if ($id === null || ! UatSubmission::whereKey($id)->exists()) {
+            abort(404, 'Tanda terima UAT tidak ditemukan.');
+        }
+
+        $filePath = $uatService->exportSingleSubmissionPdf($id, true);
+        $fileName = "Tanda-Terima-UAT-{$id}-".date('Ymd-His').'.pdf';
+
+        return response()->download($filePath, $fileName, [
+            'Content-Type' => 'application/pdf',
+        ])->deleteFileAfterSend(true);
+    }
+
+    /**
+     * Memecahkan ID submission dari token terenkripsi atau ID numerik pada rute tervalidasi.
+     */
+    protected function resolveReceiptSubmissionId(string $rawId): ?int
+    {
+        if (ctype_digit($rawId) && (int) $rawId > 0) {
+            return (int) $rawId;
+        }
+
+        return $this->decryptSubmissionToken($rawId);
+    }
+
+    /**
+     * Mendekripsi token submission UAT secara aman.
+     */
+    protected function decryptSubmissionToken(string $token): ?int
+    {
+        try {
+            $decrypted = Crypt::decryptString($token);
+        } catch (DecryptException) {
+            return null;
+        }
+
+        if (! ctype_digit($decrypted) || (int) $decrypted <= 0) {
+            return null;
+        }
+
+        return (int) $decrypted;
+    }
+
+    /**
+     * Memeriksa apakah pemanggil terautentikasi sebagai admin atau superadmin.
+     */
+    protected function isAuthenticatedAdmin(Request $request): bool
+    {
+        $user = $request->user() ?? Auth::user();
+        if (! $user && $request->hasSession() && $request->session()->has('authenticated_user_id')) {
+            try {
+                $sessionUserId = (int) $request->session()->get('authenticated_user_id');
+                if ($sessionUserId > 0) {
+                    $user = User::where('id', $sessionUserId)->where('aktif', true)->first();
+                }
+            } catch (\Throwable) {
+                $user = null;
+            }
+        }
+
+        if (! ($user instanceof User) || (bool) $user->aktif !== true) {
+            return false;
+        }
+
+        $role = $user->role;
+
+        return is_string($role) && in_array(strtolower($role), ['superadmin', 'admin', 'admin_dinas'], true);
     }
 }

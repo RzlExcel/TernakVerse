@@ -16,6 +16,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Rules\Password;
 use Symfony\Component\HttpFoundation\Response;
 use Throwable;
 
@@ -105,8 +106,14 @@ class UserManagementController extends Controller
             ]);
         }
 
+        if ($request->has('role') && is_string($request->input('role'))) {
+            $request->merge([
+                'role' => strtolower(trim($request->input('role'))),
+            ]);
+        }
+
         $minLen = $this->resolveMinPasswordLength();
-        $passwordRules = ['required', 'string', 'min:'.$minLen];
+        $passwordRules = ['required', 'string', 'min:'.$minLen, Password::default()];
         if ($request->has('password_confirmation')) {
             $passwordRules[] = 'confirmed';
         }
@@ -115,7 +122,7 @@ class UserManagementController extends Controller
             'nama' => ['required', 'string', 'max:150'],
             'email' => ['required', 'email', 'max:150', 'unique:users,email'],
             'password' => $passwordRules,
-            'role' => ['required', Rule::in(['superadmin', 'admin', 'staff'])],
+            'role' => ['required', 'string', Rule::in($this->allowedRoleSlugs())],
             'nip_pegawai' => ['nullable', 'string', 'max:25'],
             'nomor_telepon' => ['nullable', 'string', 'max:25'],
             'aktif' => ['nullable', 'boolean'],
@@ -174,12 +181,18 @@ class UserManagementController extends Controller
             ]);
         }
 
+        if ($request->has('role') && is_string($request->input('role'))) {
+            $request->merge([
+                'role' => strtolower(trim($request->input('role'))),
+            ]);
+        }
+
         if ($request->has('password') && $request->input('password') === '') {
             $request->merge(['password' => null]);
         }
 
         $minLen = $this->resolveMinPasswordLength();
-        $passwordRules = ['nullable', 'string', 'min:'.$minLen];
+        $passwordRules = ['nullable', 'string', 'min:'.$minLen, Password::default()];
         if ($request->filled('password') && $request->has('password_confirmation')) {
             $passwordRules[] = 'confirmed';
         }
@@ -188,7 +201,7 @@ class UserManagementController extends Controller
             'nama' => ['sometimes', 'required', 'string', 'max:150'],
             'email' => ['sometimes', 'required', 'email', 'max:150', Rule::unique('users', 'email')->ignore($id)],
             'password' => $passwordRules,
-            'role' => ['sometimes', 'required', Rule::in(['superadmin', 'admin', 'staff'])],
+            'role' => ['sometimes', 'required', 'string', Rule::in($this->allowedRoleSlugs())],
             'nip_pegawai' => ['nullable', 'string', 'max:25'],
             'nomor_telepon' => ['nullable', 'string', 'max:25'],
             'aktif' => ['sometimes', 'boolean'],
@@ -372,16 +385,25 @@ class UserManagementController extends Controller
 
             $oldSnapshot = $this->safeAuditSnapshot($lockedTarget);
 
-            if (Schema::hasTable('user_roles')) {
-                DB::table('user_roles')->where('user_id', $id)->delete();
+            $nullableRefs = [
+                ['audit_logs', 'user_id'],
+                ['system_settings', 'updated_by'],
+                ['thematic_intervals', 'updated_by'],
+                ['system_backups', 'created_by'],
+                ['ip_access_rules', 'created_by'],
+                ['chatbot_conversations', 'user_id'],
+            ];
+
+            foreach ($nullableRefs as [$table, $column]) {
+                if (Schema::hasTable($table) && Schema::hasColumn($table, $column)) {
+                    DB::table($table)->where($column, $id)->update([$column => null]);
+                }
             }
 
-            if (Schema::hasTable('audit_logs')) {
-                DB::table('audit_logs')->where('user_id', $id)->update(['user_id' => null]);
-            }
-
-            if (Schema::hasTable('sessions')) {
-                DB::table('sessions')->where('user_id', $id)->delete();
+            foreach (['user_roles', 'sessions', 'passkeys'] as $pivotTable) {
+                if (Schema::hasTable($pivotTable) && Schema::hasColumn($pivotTable, 'user_id')) {
+                    DB::table($pivotTable)->where('user_id', $id)->delete();
+                }
             }
 
             $lockedTarget->delete();
@@ -492,6 +514,34 @@ class UserManagementController extends Controller
             'data' => $safeUser,
             'preferences' => $mergedPreferences,
         ]);
+    }
+
+    /**
+     * Resolve assignable role slugs: canonical roles plus any active custom roles from RBAC table.
+     *
+     * @return list<string>
+     */
+    protected function allowedRoleSlugs(): array
+    {
+        $canonical = ['superadmin', 'admin', 'staff'];
+
+        try {
+            if (Schema::hasTable('roles')) {
+                $activeRoles = Role::query()
+                    ->where('is_active', true)
+                    ->whereNotIn('slug', ['admin_dinas', 'stakeholder'])
+                    ->pluck('slug')
+                    ->map(static fn ($slug): string => strtolower(trim((string) $slug)))
+                    ->filter(static fn (string $slug): bool => $slug !== '')
+                    ->all();
+
+                return array_values(array_unique(array_merge($canonical, $activeRoles)));
+            }
+        } catch (Throwable) {
+            // Fallback to canonical roles
+        }
+
+        return $canonical;
     }
 
     /**

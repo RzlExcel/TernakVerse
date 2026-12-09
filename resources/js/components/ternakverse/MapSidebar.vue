@@ -5,6 +5,7 @@ import {
     type MetricDefinition,
     type KecamatanData,
     formatAngka,
+    getClassLevel,
     CHOROPLETH_DARK_CLASSES,
 } from '../../data/banyumasData';
 import { getDesaByKecamatan, getDesaStatusCounts } from '../../data/banyumasDesaData';
@@ -295,6 +296,19 @@ function getProgressPercent(kec: KecamatanData): number {
     return Math.min(Math.max(Math.round((val / maxVal.value) * 100), 2), 100);
 }
 
+function getQualitativeTierLabel(kec: KecamatanData): string {
+    if (props.selectedMetric.kategori === 'Penyakit') {
+        if (kec.zona === 'bahaya') return 'Zona Merah';
+        if (kec.zona === 'waspada') return 'Zona Kuning';
+        return 'Zona Hijau';
+    }
+    const key = props.selectedMetric.id as keyof KecamatanData;
+    const val = Number(kec[key]) || 0;
+    const lvl = getClassLevel(val, props.quantiles);
+    const labels = ['Sangat Rendah', 'Rendah', 'Sedang', 'Tinggi', 'Sangat Tinggi'];
+    return labels[lvl - 1] || 'Sedang';
+}
+
 // Ringkasan Naratif
 const summaryText = computed(() => {
     const key = props.selectedMetric.id as keyof KecamatanData;
@@ -305,12 +319,15 @@ const summaryText = computed(() => {
     if (!top) return '';
 
     if (props.selectedMetric.kategori === 'Penyakit') {
+        if (props.currentRole === 'publik') {
+            return `Pemantauan kualitatif status zona ${props.selectedMetric.label} di Kabupaten Banyumas. Wilayah prioritas kewaspadaan saat ini meliputi ${top.nama}.`;
+        }
         const totalBahaya = props.kecamatanList.filter(k => k.zona === 'bahaya').length;
         return `${totalBahaya} kecamatan masuk zona merah ${props.selectedMetric.label}. Paling tinggi di ${top.nama} (${top[key]} ${props.selectedMetric.satuan}).`;
     }
 
     if (props.currentRole === 'publik') {
-        return `Ada ${formatAngka(total)} ${props.selectedMetric.satuan} ${props.selectedMetric.label.toLowerCase()} di 27 kecamatan. Paling banyak di ${top.nama}.`;
+        return `Sebaran kualitatif ${props.selectedMetric.label.toLowerCase()} di 27 kecamatan Kabupaten Banyumas. Sentra utama berada di ${top.nama}.`;
     } else {
         return `Total ${formatAngka(total)} ${props.selectedMetric.satuan} ${props.selectedMetric.label}. Terpusat di ${top.nama} sejumlah ${formatAngka(Number(top[key]))} ${props.selectedMetric.satuan}.`;
     }
@@ -536,7 +553,13 @@ function selectMetric(metric: MetricDefinition) {
                         </span>
                     </div>
                     <p class="text-xs dark:text-[#B8C0BC] text-[#5F675D] mt-0.5">
-                        {{ selectedMetric.kategori === 'Penyakit' ? 'Status risiko wilayah & sebaran kasus.' : `Klasifikasi kuantitatif ${selectedMetric.label.toLowerCase()} (${selectedMetric.satuan}).` }}
+                        {{
+                            selectedMetric.kategori === 'Penyakit'
+                                ? 'Status risiko wilayah & sebaran zona kewaspadaan.'
+                                : currentRole === 'publik'
+                                    ? `Klasifikasi kualitatif ${selectedMetric.label.toLowerCase()} (5 tingkat).`
+                                    : `Klasifikasi kuantitatif ${selectedMetric.label.toLowerCase()} (${selectedMetric.satuan}).`
+                        }}
                     </p>
                 </div>
                 <button
@@ -566,8 +589,17 @@ function selectMetric(metric: MetricDefinition) {
                             />
                             <span class="dark:text-[#F5F5F5] text-[#171B17] font-semibold">{{ item.label }}</span>
                         </div>
-                        <span class="dark:text-[#B3B3B3] text-[#6E776D] font-mono text-xs tabular-nums text-right">
+                        <span
+                            v-if="currentRole !== 'publik'"
+                            class="dark:text-[#B3B3B3] text-[#6E776D] font-mono text-xs tabular-nums text-right"
+                        >
                             {{ item.range }}
+                        </span>
+                        <span
+                            v-else
+                            class="dark:text-[#8A948E] text-[#6E776D] text-[11px] font-medium text-right"
+                        >
+                            Kelas {{ 5 - idx }}
                         </span>
                     </div>
                 </div>
@@ -588,7 +620,7 @@ function selectMetric(metric: MetricDefinition) {
                         <span class="text-[#20B88A] font-semibold">Zona Hijau (Aman)</span>
                     </div>
 
-                    <div class="pt-2 border-t dark:border-[#1E1E1E] border-[#E0E4DD] mt-2">
+                    <div v-if="currentRole !== 'publik'" class="pt-2 border-t dark:border-[#1E1E1E] border-[#E0E4DD] mt-2">
                         <div class="text-[11px] font-semibold dark:text-[#B3B3B3] text-[#6E776D] mb-1">Ukuran Simbol Kasus:</div>
                         <div class="flex items-center gap-3 text-xs dark:text-[#F5F5F5] text-[#171B17] tabular-nums">
                             <div class="flex items-center gap-1.5">
@@ -630,7 +662,7 @@ function selectMetric(metric: MetricDefinition) {
 
                     <!-- Contextual Kecamatan Desa Summary -->
                     <div
-                        v-if="selectedKecamatanDesaStatus && selectedKecamatan"
+                        v-if="currentRole !== 'publik' && selectedKecamatanDesaStatus && selectedKecamatan"
                         class="mt-2.5 p-2.5 rounded-xl dark:bg-[#181818] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] flex flex-col gap-1 text-[11px]"
                     >
                         <div class="font-semibold dark:text-[#F5F5F5] text-[#171B17]">
@@ -706,11 +738,16 @@ function selectMetric(metric: MetricDefinition) {
                             </div>
                         </div>
 
-                        <div class="text-right shrink-0">
+                        <div v-if="currentRole !== 'publik'" class="text-right shrink-0">
                             <span class="font-bold dark:text-[#00D084] text-[#171B17] font-mono text-xs tabular-nums">
                                 {{ formatAngka(Number(kec[selectedMetric.id as keyof KecamatanData])) }}
                             </span>
                             <span class="text-xs dark:text-[#8A948E] text-[#5F675D] font-normal ml-1">{{ selectedMetric.satuan }}</span>
+                        </div>
+                        <div v-else class="text-right shrink-0">
+                            <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold dark:bg-[#00D084]/15 dark:text-[#00D084] bg-[#E8EBE5] text-[#171B17]">
+                                {{ getQualitativeTierLabel(kec) }}
+                            </span>
                         </div>
                     </div>
 

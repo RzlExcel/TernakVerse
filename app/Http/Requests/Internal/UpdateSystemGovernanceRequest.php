@@ -46,6 +46,7 @@ class UpdateSystemGovernanceRequest extends FormRequest
             'intervals.*.effective_date' => ['nullable', 'date'],
 
             // Single interval update payload
+            'id' => ['nullable', 'integer', 'min:1'],
             'kategori' => ['sometimes', 'required', 'string', 'max:50'],
             'tier' => ['sometimes', 'required', 'integer', 'between:1,10'],
             'label' => ['sometimes', 'required', 'string', 'max:100'],

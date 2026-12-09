@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted } from 'vue';
+import { usePage } from '@inertiajs/vue3';
 import {
     LayoutDashboard,
     FolderKanban,
@@ -17,6 +18,7 @@ import {
     Users,
     PhoneCall,
     TrendingUp,
+    FileSearch,
 } from 'lucide-vue-next';
 import VetaLogo from '../VetaLogo.vue';
 import type { AdminTab } from '../../../composables/ternakverse/admin/useAdminPortal';
@@ -49,6 +51,17 @@ interface NavItem {
 }
 
 const { can, canAny } = usePermissions();
+const page = usePage();
+
+const portalUrls = computed(() => {
+    const raw = (page.props as { portal_urls?: Record<string, string> } | undefined)?.portal_urls;
+    return {
+        dinas: raw?.dinas || '/internal/dinas',
+        dashboard: raw?.dashboard || '/dinas/dashboard',
+        uat: raw?.uat || '/internal/admin/uat',
+        audit: raw?.audit || '/admin/audit-logs',
+    };
+});
 
 const mainNavItems: NavItem[] = [
     { id: 'dashboard', label: 'Dashboard', group: 'utama', icon: LayoutDashboard },
@@ -105,6 +118,9 @@ function canViewNavItem(tab: ExtendedAdminTab): boolean {
     }
     if (tab === 'laporan') {
         return can('reports.view');
+    }
+    if (tab === 'uat') {
+        return can('uat.view');
     }
     return true;
 }
@@ -280,13 +296,46 @@ function handleNavClick(tab: ExtendedAdminTab): void {
                     v-if="can('webgis.view')"
                     type="button"
                     @click="emit('goToDinasMap')"
-                    title="WebGIS Dinas"
+                    :title="`WebGIS Dinas (${portalUrls.dinas})`"
                     class="w-full h-8 rounded-lg dark:text-[#B3B3B3] text-[#444C43] hover:text-[#00D084] dark:hover:text-[#00D084] dark:hover:bg-[#1E1E1E] hover:bg-[#EDEFEB] font-medium text-xs flex items-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
                     :class="props.isSidebarCollapsed ? 'justify-center px-0' : 'px-3 gap-2'"
                 >
                     <Compass class="w-3.5 h-3.5 text-[#00D084] flex-shrink-0" />
                     <span v-if="!props.isSidebarCollapsed">WebGIS Dinas</span>
                 </button>
+
+                <a
+                    v-if="can('dashboard.view')"
+                    :href="portalUrls.dashboard"
+                    title="Dashboard Eksekutif Dinas"
+                    class="w-full h-8 rounded-lg dark:text-[#B3B3B3] text-[#444C43] hover:text-[#00D084] dark:hover:text-[#00D084] dark:hover:bg-[#1E1E1E] hover:bg-[#EDEFEB] font-medium text-xs flex items-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
+                    :class="props.isSidebarCollapsed ? 'justify-center px-0' : 'px-3 gap-2'"
+                >
+                    <LayoutDashboard class="w-3.5 h-3.5 text-teal-500 flex-shrink-0" />
+                    <span v-if="!props.isSidebarCollapsed">Dashboard Dinas</span>
+                </a>
+
+                <a
+                    v-if="can('audit.view')"
+                    :href="portalUrls.audit"
+                    title="Audit Trail Forensik"
+                    class="w-full h-8 rounded-lg dark:text-[#B3B3B3] text-[#444C43] hover:text-[#00D084] dark:hover:text-[#00D084] dark:hover:bg-[#1E1E1E] hover:bg-[#EDEFEB] font-medium text-xs flex items-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
+                    :class="props.isSidebarCollapsed ? 'justify-center px-0' : 'px-3 gap-2'"
+                >
+                    <FileSearch class="w-3.5 h-3.5 text-amber-500 flex-shrink-0" />
+                    <span v-if="!props.isSidebarCollapsed">Audit Trail</span>
+                </a>
+
+                <a
+                    v-if="can('uat.view')"
+                    :href="portalUrls.uat"
+                    title="Halaman Evaluasi UAT"
+                    class="w-full h-8 rounded-lg dark:text-[#B3B3B3] text-[#444C43] hover:text-[#00D084] dark:hover:text-[#00D084] dark:hover:bg-[#1E1E1E] hover:bg-[#EDEFEB] font-medium text-xs flex items-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
+                    :class="props.isSidebarCollapsed ? 'justify-center px-0' : 'px-3 gap-2'"
+                >
+                    <ClipboardCheck class="w-3.5 h-3.5 text-sky-500 flex-shrink-0" />
+                    <span v-if="!props.isSidebarCollapsed">Portal UAT</span>
+                </a>
 
                 <button
                     type="button"
@@ -441,6 +490,30 @@ function handleNavClick(tab: ExtendedAdminTab): void {
                         <Compass class="w-4 h-4 text-[#00D084]" />
                         <span>WebGIS Dinas</span>
                     </button>
+                    <a
+                        v-if="can('dashboard.view')"
+                        :href="portalUrls.dashboard"
+                        class="w-full h-9 px-3 rounded-lg dark:text-[#B3B3B3] text-[#444C43] hover:text-[#00D084] dark:hover:text-[#00D084] dark:hover:bg-[#1E1E1E] hover:bg-[#EDEFEB] font-medium text-xs flex items-center gap-2 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
+                    >
+                        <LayoutDashboard class="w-4 h-4 text-teal-500" />
+                        <span>Dashboard Dinas</span>
+                    </a>
+                    <a
+                        v-if="can('audit.view')"
+                        :href="portalUrls.audit"
+                        class="w-full h-9 px-3 rounded-lg dark:text-[#B3B3B3] text-[#444C43] hover:text-[#00D084] dark:hover:text-[#00D084] dark:hover:bg-[#1E1E1E] hover:bg-[#EDEFEB] font-medium text-xs flex items-center gap-2 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
+                    >
+                        <FileSearch class="w-4 h-4 text-amber-500" />
+                        <span>Audit Trail</span>
+                    </a>
+                    <a
+                        v-if="can('uat.view')"
+                        :href="portalUrls.uat"
+                        class="w-full h-9 px-3 rounded-lg dark:text-[#B3B3B3] text-[#444C43] hover:text-[#00D084] dark:hover:text-[#00D084] dark:hover:bg-[#1E1E1E] hover:bg-[#EDEFEB] font-medium text-xs flex items-center gap-2 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
+                    >
+                        <ClipboardCheck class="w-4 h-4 text-sky-500" />
+                        <span>Portal UAT</span>
+                    </a>
                     <button
                         type="button"
                         @click="emit('logout')"

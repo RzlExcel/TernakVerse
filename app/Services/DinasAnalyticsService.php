@@ -252,7 +252,7 @@ class DinasAnalyticsService
             if ($kat === 'Telur' && $row->komoditas_kode !== 'AYAM_TELUR') {
                 continue;
             }
-            if ($kat === 'Susu' && ! in_array($row->komoditas_kode, ['SAPI_PERAH', 'KAMBING', 'DOMBA'])) {
+            if ($kat === 'Susu' && ! in_array($row->komoditas_kode, ['SAPI_PERAH', 'KAMBING', 'KAMBING_PERAH', 'DOMBA'], true)) {
                 continue;
             }
 

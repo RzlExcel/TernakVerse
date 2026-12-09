@@ -143,6 +143,9 @@ function canAccessTab(tab: ExtendedAdminTab): boolean {
     if (tab === 'laporan') {
         return can('reports.view');
     }
+    if (tab === 'uat') {
+        return can('uat.view');
+    }
     return true;
 }
 
@@ -280,7 +283,7 @@ function handleDateRangeFilter(range: { startDate: string; endDate: string; labe
             <!-- MAIN CONTENT AREA -->
             <main class="flex-1 h-full w-full dark:bg-[#090909] bg-[#FFFFFF] transition-colors overflow-y-auto p-4 sm:p-6">
                 <!-- EMERGENCY BROADCAST BANNER -->
-                <AdminEmergencyBanner :banner="systemState.emergency_banner" />
+                <AdminEmergencyBanner :banner="isSuperAdmin ? systemState.emergency_banner : undefined" />
 
                 <!-- 1. DASHBOARD TAB -->
                 <AdminDashboardTab
@@ -359,6 +362,7 @@ function handleDateRangeFilter(range: { startDate: string; endDate: string; labe
                     v-else-if="currentTab === 'ews' && canAccessTab('ews')"
                     :ewsParams="ewsParams"
                     :kecamatanList="activeKecamatanList"
+                    :selectedYear="activeYearFilter"
                     @recalculate="recalculateZonasi"
                     @save-thresholds="saveEwsThresholds"
                     @broadcastAlert="broadcastEwsAlert"
@@ -374,6 +378,7 @@ function handleDateRangeFilter(range: { startDate: string; endDate: string; labe
                 <!-- 6. EKSPOR LAPORAN TAB -->
                 <AdminLaporanTab
                     v-else-if="currentTab === 'laporan' && canAccessTab('laporan')"
+                    :kecamatanList="activeKecamatanList"
                     :selectedYear="activeYearFilter"
                     @showToast="showToast"
                 />
@@ -419,7 +424,7 @@ function handleDateRangeFilter(range: { startDate: string; endDate: string; labe
 
                 <!-- 13. EVALUASI UAT DASHBOARD TAB -->
                 <AdminUatDashboardTab
-                    v-else-if="currentTab === 'uat'"
+                    v-else-if="currentTab === 'uat' && canAccessTab('uat')"
                     :is-embedded="true"
                     @showToast="showToast"
                 />

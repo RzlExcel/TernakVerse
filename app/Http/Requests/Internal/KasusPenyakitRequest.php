@@ -62,11 +62,11 @@ class KasusPenyakitRequest extends FormRequest
 
                     // Aturan 1: PMK hanya menjangkiti hewan berkuku belah (Artiodactyla: Sapi, Kambing, Domba)
                     if ($penyakitKode === 'PMK') {
-                        $rentanPmk = ['SAPI_POTONG', 'SAPI_PERAH', 'KAMBING', 'DOMBA'];
-                        if (! in_array($komoditasKode, $rentanPmk)) {
+                        $rentanPmk = ['SAPI_POTONG', 'SAPI_PERAH', 'KAMBING', 'KAMBING_PERAH', 'DOMBA'];
+                        if (! in_array($komoditasKode, $rentanPmk, true)) {
                             $validator->errors()->add(
                                 'komoditas_id',
-                                "Wabah PMK (Penyakit Mulut dan Kuku) hanya menyerang hewan berkuku belah (Sapi Potong, Sapi Perah, Kambing, Domba). Komoditas {$komoditas->nama} tidak rentan terhadap PMK."
+                                "Wabah PMK (Penyakit Mulut dan Kuku) hanya menyerang hewan berkuku belah (Sapi Potong, Sapi Perah, Kambing, Kambing Perah, Domba). Komoditas {$komoditas->nama} tidak rentan terhadap PMK."
                             );
                         }
                     }

@@ -710,13 +710,17 @@ async function renderDesaGeoJson() {
                 props.currentRole === 'publik'
                     ? `Wilayah ${escapeHtml(d.jenis)} · Kec. ${escapeHtml(d.kecamatan_nama)}`
                     : `${valFormatted} ${escapeHtml(props.selectedMetric.satuan)}`;
+            const desaStatusText =
+                props.currentRole === 'publik'
+                    ? `● Status Zona Penyakit (Tahun ${kasusTahun}): ${status.toUpperCase()}`
+                    : `● Status Zona Penyakit (Tahun ${kasusTahun}): ${status.toUpperCase()} (${d.pmk || 0} PMK, ${d.lsd || 0} LSD)`;
 
             layer.bindTooltip(
                 `
                 <div class="tv-desa-tooltip-box">
                     <div class="tv-desa-title">${escapeHtml(d.jenis)} ${escapeHtml(d.nama)}</div>
                     <div class="tv-desa-sub">Kec. ${escapeHtml(d.kecamatan_nama)} (${escapeHtml(d.kode_kd)})</div>
-                    <div class="tv-desa-status ${statusClass}">● Status Zona Penyakit (Tahun ${kasusTahun}): ${status.toUpperCase()} (${d.pmk || 0} PMK, ${d.lsd || 0} LSD)</div>
+                    <div class="tv-desa-status ${statusClass}">${desaStatusText}</div>
                     <div class="tv-desa-metric">${desaDetailText}</div>
                 </div>
             `,
@@ -1393,8 +1397,10 @@ function syncDiseaseMarkers() {
                       ? kec.lsd
                       : getKecamatanMetricValue(kec, 'kasus_total');
             const kasusTahun = kec.kasus_tahun ?? kec.tahun ?? 2026;
+            const zonaLabel = kec.zona === 'bahaya' ? 'Bahaya' : kec.zona === 'waspada' ? 'Waspada' : 'Aman';
+            const isPublic = props.currentRole === 'publik';
             if (count > 0) {
-                const radius = Math.min(8 + Math.sqrt(count) * 6, 26);
+                const radius = isPublic ? 12 : Math.min(8 + Math.sqrt(count) * 6, 26);
 
                 if (props.selectedMetric.id === 'lsd') {
                     const icon = L.divIcon({
@@ -1404,8 +1410,9 @@ function syncDiseaseMarkers() {
                         iconAnchor: [radius * 0.9, radius * 0.9],
                     });
                     const marker = L.marker([kec.lat, kec.lng], { icon });
+                    const lsdLabel = isPublic ? `Status Zona LSD: ${zonaLabel}` : `${count} kasus LSD`;
                     marker.bindTooltip(
-                        `<div class="tv-tooltip-box"><div class="tv-tooltip-title">${escapeHtml(kec.nama)}</div><div class="tv-tooltip-status tv-tooltip-status--bahaya">${count} kasus LSD</div><div class="tv-tooltip-year">Data Kasus Tahun ${kasusTahun}</div></div>`,
+                        `<div class="tv-tooltip-box"><div class="tv-tooltip-title">${escapeHtml(kec.nama)}</div><div class="tv-tooltip-status tv-tooltip-status--bahaya">${lsdLabel}</div><div class="tv-tooltip-year">Status Zona Tahun ${kasusTahun}</div></div>`,
                         { className: 'custom-leaflet-tooltip' }
                     );
                     marker.on('click', () => focusKecamatan(kec));
@@ -1418,8 +1425,9 @@ function syncDiseaseMarkers() {
                         color: '#F5F5F5',
                         weight: 2,
                     });
+                    const pmkLabel = isPublic ? `Status Zona PMK: ${zonaLabel}` : `${count} kasus PMK`;
                     circle.bindTooltip(
-                        `<div class="tv-tooltip-box"><div class="tv-tooltip-title">${escapeHtml(kec.nama)}</div><div class="tv-tooltip-status tv-tooltip-status--bahaya">${count} kasus PMK</div><div class="tv-tooltip-year">Data Kasus Tahun ${kasusTahun}</div></div>`,
+                        `<div class="tv-tooltip-box"><div class="tv-tooltip-title">${escapeHtml(kec.nama)}</div><div class="tv-tooltip-status tv-tooltip-status--bahaya">${pmkLabel}</div><div class="tv-tooltip-year">Status Zona Tahun ${kasusTahun}</div></div>`,
                         { className: 'custom-leaflet-tooltip' }
                     );
                     circle.on('click', () => focusKecamatan(kec));
@@ -1432,8 +1440,11 @@ function syncDiseaseMarkers() {
                         color: '#F5F5F5',
                         weight: 2,
                     });
+                    const totalLabel = isPublic
+                        ? `Status Zona Penyakit: ${zonaLabel}`
+                        : `${count} total kasus (${kec.pmk || 0} PMK, ${kec.lsd || 0} LSD)`;
                     circle.bindTooltip(
-                        `<div class="tv-tooltip-box"><div class="tv-tooltip-title">${escapeHtml(kec.nama)}</div><div class="tv-tooltip-status tv-tooltip-status--bahaya">${count} total kasus (${kec.pmk || 0} PMK, ${kec.lsd || 0} LSD)</div><div class="tv-tooltip-year">Data Kasus Tahun ${kasusTahun}</div></div>`,
+                        `<div class="tv-tooltip-box"><div class="tv-tooltip-title">${escapeHtml(kec.nama)}</div><div class="tv-tooltip-status tv-tooltip-status--bahaya">${totalLabel}</div><div class="tv-tooltip-year">Status Zona Tahun ${kasusTahun}</div></div>`,
                         { className: 'custom-leaflet-tooltip' }
                     );
                     circle.on('click', () => focusKecamatan(kec));

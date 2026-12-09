@@ -5,10 +5,13 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Internal;
 
 use App\Http\Controllers\Controller;
+use App\Models\AuditLog;
 use App\Models\UatSubmission;
 use App\Services\UatService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 use Inertia\Inertia;
 use Inertia\Response as InertiaResponse;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
@@ -50,7 +53,7 @@ class UatAdminController extends Controller
      */
     public function apiSubmissions(Request $request): JsonResponse
     {
-        $perPage = (int) $request->query('per_page', 10);
+        $perPage = min(100, max(1, (int) $request->query('per_page', 10)));
         $filters = $request->only([
             'search',
             'tester_role',
@@ -92,7 +95,21 @@ class UatAdminController extends Controller
      */
     public function destroy(int $id): JsonResponse
     {
+        $existing = UatSubmission::find($id);
+        $oldSnapshot = $existing?->only([
+            'id',
+            'respondent_name',
+            'organization',
+            'tester_role',
+            'sus_score',
+            'go_live_recommendation',
+        ]);
+
         $deleted = $this->uatService->deleteSubmission($id);
+
+        if ($deleted && Schema::hasTable('audit_logs')) {
+            AuditLog::catat('UAT_DELETE', 'uat_submissions', $id, $oldSnapshot, null);
+        }
 
         return response()->json([
             'success' => $deleted,
@@ -159,6 +176,15 @@ class UatAdminController extends Controller
         try {
             $result = $this->uatService->importGoogleFormSpreadsheet($file->getRealPath());
 
+            if (Schema::hasTable('audit_logs')) {
+                AuditLog::catat('UAT_IMPORT', 'uat_submissions', null, null, [
+                    'filename' => $file->getClientOriginalName(),
+                    'total_rows' => $result['total_rows'],
+                    'imported' => $result['imported'],
+                    'skipped' => $result['skipped'],
+                ]);
+            }
+
             return response()->json([
                 'success' => true,
                 'message' => "Berhasil mengimpor {$result['imported']} data hasil pengujian UAT.",
@@ -170,9 +196,14 @@ class UatAdminController extends Controller
                 ],
             ]);
         } catch (\Throwable $e) {
+            Log::error('UatAdminController::importSpreadsheet failed: '.$e->getMessage(), [
+                'exception' => $e,
+                'filename' => $file->getClientOriginalName(),
+            ]);
+
             return response()->json([
                 'success' => false,
-                'message' => 'Gagal mengimpor berkas spreadsheet: '.$e->getMessage(),
+                'message' => 'Gagal memproses berkas impor UAT. Pastikan format CSV/XLSX sesuai template.',
             ], 500);
         }
     }

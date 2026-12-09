@@ -304,10 +304,20 @@ function getFeatureStyle(feature: any) {
     };
 }
 
+function escapeHtml(value: unknown): string {
+    return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
 function getTooltipContent(feature: any): string {
     const kec = getKecamatanDataFromFeature(feature);
     if (!kec) return '';
 
+    const safeNama = escapeHtml(kec.nama);
     let detailHtml = '';
     if (activeMode.value === 'card-penyakit') {
         const total = (kec.pmk || 0) + (kec.lsd || 0);
@@ -315,34 +325,34 @@ function getTooltipContent(feature: any): string {
         const zonaLabel = total >= 6 ? 'Bahaya' : total >= 1 ? 'Waspada' : 'Aman';
         detailHtml = `
             <div style="font-size:11px;color:${color};font-weight:600;margin-top:2px;">
-                PMK: ${kec.pmk} · LSD: ${kec.lsd} (Zona ${zonaLabel})
+                PMK: ${escapeHtml(kec.pmk ?? 0)} · LSD: ${escapeHtml(kec.lsd ?? 0)} (Zona ${escapeHtml(zonaLabel)})
             </div>
         `;
     } else if (activeMode.value === 'card-fasilitas') {
         detailHtml = `
             <div style="font-size:11px;color:#32B9D0;font-weight:600;margin-top:2px;">
-                ${kec.poskeswan || 0} unit fasilitas
+                ${escapeHtml(kec.poskeswan || 0)} unit fasilitas
             </div>
         `;
     } else if (activeMode.value === 'card-produksi') {
         const val = getMetricValue(kec);
         detailHtml = `
             <div style="font-size:11px;color:#39D6C0;font-weight:600;margin-top:2px;">
-                ${formatAngka(val)} kg/lt
+                ${escapeHtml(formatAngka(val))} kg/lt
             </div>
         `;
     } else {
         const val = getMetricValue(kec);
         detailHtml = `
             <div style="font-size:11px;color:#39D6C0;font-weight:600;margin-top:2px;">
-                ${formatAngka(val)} ekor
+                ${escapeHtml(formatAngka(val))} ekor
             </div>
         `;
     }
 
     return `
         <div style="font-family:'Inter',sans-serif;font-size:12px;font-weight:700;color:#E8F0F6;text-align:center;">
-            ${kec.nama}
+            ${safeNama}
             ${detailHtml}
         </div>
     `;

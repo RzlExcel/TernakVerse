@@ -29,21 +29,22 @@
         <div class="flex flex-wrap items-center justify-between lg:justify-end gap-3">
           <nav class="flex flex-wrap items-center gap-1.5" aria-label="Navigasi Admin">
             <a
-              href="/internal/admin"
+              :href="portalUrls.admin"
               class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm transition-colors"
             >
               <LayoutDashboard class="w-3.5 h-3.5" />
               <span>Portal Operasional Admin</span>
             </a>
             <a
-              href="/admin/audit-logs"
+              v-if="can('audit.view')"
+              :href="portalUrls.audit"
               class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 dark:bg-[#181818] dark:hover:bg-[#1E1E1E] text-slate-700 dark:text-[#F5F5F5] border border-slate-200 dark:border-[#1E1E1E] transition-colors"
             >
               <FileSpreadsheet class="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
               <span>Audit Trail Forensik</span>
             </a>
             <a
-              href="/dinas/dashboard"
+              :href="portalUrls.dashboard"
               class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 dark:bg-[#181818] dark:hover:bg-[#1E1E1E] text-slate-700 dark:text-[#F5F5F5] border border-slate-200 dark:border-[#1E1E1E] transition-colors"
             >
               <Activity class="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
@@ -576,8 +577,8 @@
         </div>
       </section>
 
-      <!-- RAW CONTRACT PROPS INSPECTION (COLLAPSED BY DEFAULT) -->
-      <section class="bg-white dark:bg-[#111111] border border-slate-200 dark:border-[#1E1E1E] rounded-xl p-4 shadow-sm">
+      <!-- RAW CONTRACT PROPS INSPECTION (DEV ONLY, COLLAPSED BY DEFAULT) -->
+      <section v-if="isDev" class="bg-white dark:bg-[#111111] border border-slate-200 dark:border-[#1E1E1E] rounded-xl p-4 shadow-sm">
         <div class="flex items-center justify-between gap-3">
           <div class="flex items-center gap-2">
             <Terminal class="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
@@ -595,9 +596,9 @@
           </button>
         </div>
         <pre
-          v-if="showRaw"
+          v-if="isDev && showRaw"
           class="mt-3 p-4 rounded-lg bg-[#090909] text-sky-300 font-mono text-[11px] leading-relaxed max-h-96 overflow-auto border border-[#1E1E1E]"
-        >{{ $props }}</pre>
+        >{{ sanitizedRawProps }}</pre>
       </section>
     </main>
 
@@ -608,8 +609,10 @@
 
 <script setup lang="ts">
 import { ref, computed } from 'vue'
+import { usePage } from '@inertiajs/vue3'
 import ThemeToggle from '@/components/ternakverse/ThemeToggle.vue'
 import ChatbotDrawer from '@/components/ternakverse/ChatbotDrawer.vue'
+import { usePermissions } from '@/composables/ternakverse/usePermissions'
 import {
   ShieldCheck,
   LayoutDashboard,
@@ -695,9 +698,30 @@ const props = defineProps<{
   appName?: string
 }>()
 
+const page = usePage()
+const { can } = usePermissions()
+const isDev = import.meta.env.DEV
+
+const portalUrls = computed(() => {
+  const raw = (page.props as { portal_urls?: Record<string, string> } | undefined)?.portal_urls
+  return {
+    admin: raw?.admin || '/internal/admin',
+    audit: raw?.audit || '/admin/audit-logs',
+    dashboard: raw?.dashboard || '/dinas/dashboard',
+  }
+})
+
 const activeTab = ref<'populasi' | 'produksi' | 'kasus_penyakit' | 'fasilitas_rph'>('populasi')
 const searchQuery = ref('')
 const showRaw = ref(false)
+
+const sanitizedRawProps = computed(() => {
+  const safe: Record<string, unknown> = { ...props }
+  if ('csrf_token' in safe) {
+    safe.csrf_token = '[REDACTED]'
+  }
+  return JSON.stringify(safe, null, 2)
+})
 
 const tabDefinitions = computed(() => [
   { key: 'populasi' as const, label: 'Populasi Ternak', total: props.tables?.populasi?.total ?? 0 },

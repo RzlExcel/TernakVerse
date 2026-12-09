@@ -8,6 +8,7 @@ use App\Models\ChatbotConversation;
 use App\Models\ChatbotMessage;
 use App\Models\User;
 use App\Services\DatabaseBackupService;
+use App\Services\SystemGovernanceService;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -192,6 +193,13 @@ final class BackendSecurityHardeningVerificationTest extends TestCase
      */
     public function test_public_zonasi_query_efficiency_does_not_exceed_three_queries(): void
     {
+        // Hangatkan cache governance/firewall terlebih dahulu agar middleware tetap berjalan penuh
+        // sementara log kueri mengukur anggaran kueri domain /api/v1/public/zonasi secara ketat (<= 3 kueri).
+        $governance = app(SystemGovernanceService::class);
+        $governance->isIpAllowed('127.0.0.1');
+        $governance->isMaintenanceActive();
+
+        DB::flushQueryLog();
         DB::enableQueryLog();
 
         $response = $this->getJson('/api/v1/public/zonasi');

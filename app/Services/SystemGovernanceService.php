@@ -108,7 +108,19 @@ class SystemGovernanceService
         $cached = Cache::get($cacheKey);
 
         if (is_array($cached) && ($cached['__tv_entry'] ?? false) === true) {
-            return ($cached['found'] ?? false) ? ($cached['val'] ?? $default) : $default;
+            if (! ($cached['found'] ?? false)) {
+                return $default;
+            }
+
+            if (($cached['encrypted'] ?? false) === true) {
+                $rawEncrypted = isset($cached['val']) && is_string($cached['val']) ? $cached['val'] : null;
+                $cachedType = (string) ($cached['type'] ?? 'string');
+                $decrypted = $this->castValueFromDb($rawEncrypted, $cachedType, true);
+
+                return $decrypted ?? $default;
+            }
+
+            return $cached['val'] ?? $default;
         }
 
         try {
@@ -133,7 +145,8 @@ class SystemGovernanceService
             }
 
             $isEncrypted = (bool) ($record->is_encrypted ?? false) || ($record->type ?? '') === 'encrypted';
-            $value = $this->castValueFromDb($record->value, $record->type ?? 'string', $isEncrypted);
+            $recordType = (string) ($record->type ?? 'string');
+            $value = $this->castValueFromDb($record->value, $recordType, $isEncrypted);
 
             if ($value === null) {
                 Cache::put($cacheKey, ['__tv_entry' => true, 'found' => false, 'val' => null], self::CACHE_TTL);
@@ -141,7 +154,17 @@ class SystemGovernanceService
                 return $default;
             }
 
-            Cache::put($cacheKey, ['__tv_entry' => true, 'found' => true, 'val' => $value], self::CACHE_TTL);
+            if ($isEncrypted) {
+                Cache::put($cacheKey, [
+                    '__tv_entry' => true,
+                    'found' => true,
+                    'encrypted' => true,
+                    'type' => $recordType,
+                    'val' => (string) $record->value,
+                ], self::CACHE_TTL);
+            } else {
+                Cache::put($cacheKey, ['__tv_entry' => true, 'found' => true, 'val' => $value], self::CACHE_TTL);
+            }
 
             return $value;
         } catch (Throwable $e) {
@@ -475,7 +498,8 @@ class SystemGovernanceService
                 }
             }
 
-            // 2. Whitelist check: if any whitelist rules exist, IP must match at least one
+            // 2. Whitelist check: enforce default-deny only when ip_whitelist_enforced is enabled
+            $whitelistEnforced = (bool) $this->get('security.ip_whitelist_enforced', false);
             $hasWhitelist = false;
             foreach ($rules as $rule) {
                 if (! in_array($rule['rule_type'], ['whitelist', 'allow'], true)) {
@@ -488,16 +512,17 @@ class SystemGovernanceService
                 }
             }
 
-            if ($hasWhitelist) {
+            if ($whitelistEnforced && $hasWhitelist) {
                 return false;
             }
 
-            // 3. No whitelist active and not blacklisted -> allowed
+            // 3. Not blacklisted and whitelist default-deny not triggered -> allowed
             return true;
         } catch (Throwable $e) {
             Log::error("SystemGovernanceService::isIpAllowed error for [{$ip}]: ".$e->getMessage());
 
-            return false;
+            // Fail-open on transient DB/cache errors so operators are never locked out of login
+            return true;
         }
     }
 
