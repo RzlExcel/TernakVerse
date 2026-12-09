@@ -1,6 +1,6 @@
 # Project facts: TernakVerse
 
-Facts about this repository, checked 2026-11-25.
+Facts about this repository, checked 2026-12-08.
 
 ## Stack
 - Laravel 12 (laravel/framework ^12.0), PHP 8.2+
@@ -48,3 +48,5 @@ Facts about this repository, checked 2026-11-25.
 - Inertia CSRF sync: share token via `Inertia::always(fn () => csrf_token())` in `HandleInertiaRequests` and sync to meta in `router.on('navigate')` to prevent 419 errors after login
 - UAT spreadsheet import: `POST /admin/api/uat/import` and CLI `uat:import-google-form` ingest CSV/XLSX/XLS using Bangor et al. (2008) SUS scoring and flexible column matching (L-0038)
 - Puskeswan & CS module: `Puskeswan` (renamed from `Poskeswan`) and `PuskeswanCsContact` (`/admin/api/puskeswan-cs` Super Admin CRUD, `/puskeswan-cs` public endpoint) provide live facility CS contacts for VETA chatbot
+- Opaque internal portal: `config/portal.php` (`PORTAL_OPAQUE_PREFIX` default `p/tv-8f4a2c`, `PORTAL_HIDE_LEGACY_PATHS`, `PORTAL_STAFF_SUBDOMAIN`, shared via `portal_urls` Inertia prop), `StealthLoginModal` (`Ctrl+Shift+L` / triple-click VETA logo), and `php artisan ternakverse:rotate-production-passwords`
+- RBAC catalog & Puskeswan seed: `PermissionService` defines 43 permissions across 11 modules (including `UAT Management`: `uat.view`, `uat.export`, `uat.import`, `uat.delete`), and `PuskeswanCsContactSeeder` seeds the 5 active Banyumas Puskeswan CS units
