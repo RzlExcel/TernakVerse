@@ -1,0 +1,1232 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Panduan Resmi UAT TernakVerse — Dinas Kabupaten Banyumas</title>
+  <style>
+    @page {
+      size: A4 portrait;
+      margin: 14mm 15mm;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    :root {
+      --emerald-800: #065f46;
+      --emerald-700: #047857;
+      --emerald-600: #059669;
+      --emerald-500: #00b98b;
+      --emerald-100: #d1fae5;
+      --emerald-50: #ecfdf5;
+      --slate-900: #0f172a;
+      --slate-800: #1e293b;
+      --slate-700: #334155;
+      --slate-600: #475569;
+      --slate-500: #64748b;
+      --slate-200: #e2e8f0;
+      --slate-100: #f1f5f9;
+      --slate-50: #f8fafc;
+      --amber-50: #fffbeb;
+      --amber-200: #fde68a;
+      --amber-800: #92400e;
+      --rose-50: #fff1f2;
+      --rose-200: #fecdd3;
+      --rose-700: #be123c;
+    }
+
+    body {
+      font-family: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+      color: var(--slate-900);
+      background: #ffffff;
+      font-size: 9.8pt;
+      line-height: 1.5;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+
+    /* Cover & Hero */
+    .cover-banner {
+      border-radius: 14px;
+      padding: 16px 20px;
+      background: linear-gradient(135deg, #064e3b 0%, #059669 62%, #00b98b 100%);
+      color: #ffffff;
+      margin-bottom: 10px;
+      break-inside: avoid;
+    }
+
+    .cover-top {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 7px;
+    }
+
+    .cover-logo {
+      width: 42px;
+      height: 42px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.16);
+      border: 1px solid rgba(255, 255, 255, 0.3);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .cover-kicker {
+      font-size: 8.2pt;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #a7f3d0;
+    }
+
+    .cover-title {
+      font-size: 17.5pt;
+      font-weight: 800;
+      line-height: 1.16;
+      margin-top: 2px;
+    }
+
+    .cover-sub {
+      font-size: 9.2pt;
+      color: #ecfdf5;
+      margin-top: 5px;
+      max-width: 98%;
+    }
+
+    .cover-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 9px;
+    }
+
+    .cover-pill {
+      background: rgba(255, 255, 255, 0.16);
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      color: #ffffff;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 7.9pt;
+      font-weight: 600;
+    }
+
+    /* TOC & Grid */
+    .toc-card {
+      border: 1px solid var(--slate-200);
+      border-radius: 10px;
+      padding: 9px 14px;
+      background: var(--slate-50);
+      margin-bottom: 10px;
+      break-inside: avoid;
+    }
+
+    .toc-title {
+      font-size: 8.8pt;
+      font-weight: 700;
+      color: var(--emerald-800);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      margin-bottom: 5px;
+    }
+
+    .toc-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 3px 14px;
+      font-size: 8.5pt;
+    }
+
+    .toc-item {
+      display: flex;
+      gap: 6px;
+      align-items: baseline;
+      color: var(--slate-700);
+    }
+
+    .toc-num {
+      font-weight: 700;
+      color: var(--emerald-600);
+      white-space: nowrap;
+    }
+
+    /* Headings */
+    .chapter {
+      margin-top: 18px;
+    }
+
+    .chapter-break {
+      break-before: page;
+      page-break-before: always;
+    }
+
+    .chapter-header {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding-bottom: 7px;
+      border-bottom: 2px solid var(--emerald-600);
+      margin-bottom: 11px;
+      break-after: avoid;
+    }
+
+    .chapter-badge {
+      background: var(--emerald-600);
+      color: #ffffff;
+      font-weight: 700;
+      font-size: 8.2pt;
+      padding: 3px 9px;
+      border-radius: 6px;
+      white-space: nowrap;
+    }
+
+    .chapter-header h2 {
+      font-size: 13.5pt;
+      font-weight: 700;
+      color: var(--slate-900);
+      line-height: 1.22;
+    }
+
+    h3 {
+      font-size: 10.8pt;
+      font-weight: 700;
+      color: var(--emerald-800);
+      margin: 11px 0 5px;
+      break-after: avoid;
+    }
+
+    p {
+      margin-bottom: 7px;
+      color: var(--slate-700);
+    }
+
+    /* Callouts */
+    .callout {
+      border-radius: 9px;
+      padding: 10px 13px;
+      margin: 10px 0;
+      break-inside: avoid;
+    }
+
+    .callout-emerald {
+      background: var(--emerald-50);
+      border: 1px solid #a7f3d0;
+      border-left: 4px solid var(--emerald-600);
+    }
+
+    .callout-amber {
+      background: var(--amber-50);
+      border: 1px solid var(--amber-200);
+      border-left: 4px solid #d97706;
+    }
+
+    .callout-slate {
+      background: var(--slate-50);
+      border: 1px solid var(--slate-200);
+      border-left: 4px solid var(--slate-600);
+    }
+
+    .callout-title {
+      font-weight: 700;
+      font-size: 9.2pt;
+      margin-bottom: 4px;
+      color: var(--slate-900);
+    }
+
+    .callout-amber .callout-title {
+      color: var(--amber-800);
+    }
+
+    .callout-emerald .callout-title {
+      color: var(--emerald-800);
+    }
+
+    /* Credential Box */
+    .cred-card {
+      border: 1px dashed #34d399;
+      background: #f0fdf4;
+      border-radius: 9px;
+      padding: 8px 12px;
+      margin: 7px 0;
+      break-inside: avoid;
+    }
+
+    .cred-grid {
+      display: grid;
+      grid-template-columns: 120px 1fr;
+      gap: 3px 10px;
+      font-size: 8.4pt;
+      margin-top: 4px;
+    }
+
+    .cred-key {
+      font-weight: 700;
+      color: var(--slate-700);
+    }
+
+    .cred-val {
+      font-family: Consolas, "Courier New", monospace;
+      background: #ffffff;
+      border: 1px solid #a7f3d0;
+      border-radius: 4px;
+      padding: 1px 7px;
+      color: var(--slate-900);
+      font-size: 8.4pt;
+    }
+
+    /* Flow Diagram */
+    .diagram-card {
+      border: 1px solid var(--slate-200);
+      border-radius: 10px;
+      padding: 7px 10px;
+      background: #ffffff;
+      margin: 7px 0;
+      break-inside: avoid;
+    }
+
+    .diagram-caption {
+      font-size: 8.2pt;
+      color: var(--slate-500);
+      text-align: center;
+      margin-top: 5px;
+    }
+
+    /* Stealth Login Callout Grid */
+    .stealth-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin: 10px 0;
+      break-inside: avoid;
+    }
+
+    .stealth-card {
+      border: 1px solid var(--slate-200);
+      border-radius: 9px;
+      padding: 10px 12px;
+      background: #ffffff;
+    }
+
+    .stealth-step {
+      display: inline-block;
+      background: var(--emerald-100);
+      color: var(--emerald-800);
+      font-weight: 700;
+      font-size: 7.8pt;
+      padding: 2px 7px;
+      border-radius: 999px;
+      margin-bottom: 5px;
+    }
+
+    .kbd {
+      display: inline-block;
+      padding: 1px 6px;
+      border: 1px solid #cbd5e1;
+      border-bottom-width: 2px;
+      border-radius: 4px;
+      background: #f8fafc;
+      font-family: Consolas, monospace;
+      font-size: 8.4pt;
+      font-weight: 700;
+      color: var(--slate-900);
+    }
+
+    code {
+      font-family: Consolas, "Courier New", monospace;
+      background: var(--slate-100);
+      padding: 1px 4px;
+      border-radius: 3px;
+      font-size: 8.7pt;
+      color: var(--emerald-800);
+    }
+
+    /* Figures */
+    .figure-card {
+      border: 1px solid var(--slate-200);
+      border-radius: 10px;
+      overflow: hidden;
+      background: #ffffff;
+      margin: 10px 0 12px;
+      break-inside: avoid;
+    }
+
+    .figure-card img {
+      width: 100%;
+      max-height: 94mm;
+      object-fit: contain;
+      display: block;
+      background: #f8fafc;
+      border-bottom: 1px solid var(--slate-200);
+    }
+
+    .figure-mobile {
+      display: grid;
+      grid-template-columns: 0.42fr 0.58fr;
+      align-items: center;
+      border: 1px solid var(--slate-200);
+      border-radius: 10px;
+      overflow: hidden;
+      background: #ffffff;
+      margin: 10px 0 12px;
+      break-inside: avoid;
+    }
+
+    .figure-mobile-img {
+      background: #0f172a;
+      padding: 8px;
+      display: flex;
+      justify-content: center;
+    }
+
+    .figure-mobile-img img {
+      max-height: 76mm;
+      width: auto;
+      border-radius: 8px;
+      border: 1px solid #334155;
+    }
+
+    .figure-mobile-body {
+      padding: 11px 14px;
+    }
+
+    .figure-cap {
+      padding: 6px 11px;
+      font-size: 8.2pt;
+      color: var(--slate-600);
+      background: var(--slate-50);
+    }
+
+    /* TC Structured Cards */
+    .tc-card {
+      border: 1px solid var(--slate-200);
+      border-radius: 9px;
+      margin: 9px 0;
+      overflow: hidden;
+      background: #ffffff;
+      break-inside: avoid;
+    }
+
+    .tc-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 11px;
+      background: var(--slate-100);
+      border-bottom: 1px solid var(--slate-200);
+    }
+
+    .tc-pill {
+      background: var(--emerald-600);
+      color: #ffffff;
+      font-weight: 700;
+      font-size: 8.2pt;
+      padding: 2px 8px;
+      border-radius: 5px;
+      white-space: nowrap;
+    }
+
+    .tc-head-title {
+      font-weight: 700;
+      font-size: 9.4pt;
+      color: var(--slate-900);
+    }
+
+    .tc-body {
+      padding: 8px 11px;
+      font-size: 8.9pt;
+    }
+
+    .tc-row {
+      display: grid;
+      grid-template-columns: 118px 1fr;
+      gap: 4px 10px;
+      padding: 3.5px 0;
+      border-bottom: 1px dashed var(--slate-200);
+    }
+
+    .tc-row:last-child {
+      border-bottom: none;
+    }
+
+    .tc-label {
+      font-weight: 700;
+      color: var(--emerald-800);
+      font-size: 8.4pt;
+    }
+
+    .step-list {
+      list-style: none;
+      counter-reset: step-counter;
+    }
+
+    .step-list li {
+      counter-increment: step-counter;
+      position: relative;
+      padding-left: 20px;
+      margin-bottom: 3px;
+      color: var(--slate-700);
+    }
+
+    .step-list li::before {
+      content: counter(step-counter);
+      position: absolute;
+      left: 0;
+      top: 1px;
+      width: 15px;
+      height: 15px;
+      border-radius: 999px;
+      background: var(--emerald-100);
+      color: var(--emerald-800);
+      font-size: 7.4pt;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* Chips */
+    .menu-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 9px;
+      margin: 8px 0 10px;
+      break-inside: avoid;
+    }
+
+    .menu-box {
+      border: 1px solid var(--slate-200);
+      border-radius: 8px;
+      padding: 8px 10px;
+      background: var(--slate-50);
+    }
+
+    .chip-wrap {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      margin-top: 5px;
+    }
+
+    .chip {
+      font-size: 7.8pt;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 999px;
+    }
+
+    .chip-ok {
+      background: var(--emerald-100);
+      color: var(--emerald-800);
+    }
+
+    .chip-no {
+      background: var(--rose-50);
+      color: var(--rose-700);
+      border: 1px solid var(--rose-200);
+    }
+
+    /* SUS Visual Guide */
+    .sus-compare {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin: 9px 0 11px;
+      break-inside: avoid;
+    }
+
+    .sus-box {
+      border-radius: 9px;
+      padding: 9px 11px;
+      font-size: 8.6pt;
+    }
+
+    .sus-odd {
+      background: var(--emerald-50);
+      border: 1px solid #6ee7b7;
+    }
+
+    .sus-even {
+      background: var(--rose-50);
+      border: 1px solid var(--rose-200);
+    }
+
+    .sus-box h4 {
+      font-size: 9pt;
+      margin-bottom: 4px;
+    }
+
+    .sus-odd h4 { color: var(--emerald-800); }
+    .sus-even h4 { color: var(--rose-700); }
+
+    .scale-dots {
+      display: flex;
+      gap: 4px;
+      margin-top: 6px;
+      align-items: center;
+      font-size: 7.8pt;
+      font-weight: 700;
+    }
+
+    .dot {
+      width: 21px;
+      height: 21px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      color: var(--slate-600);
+    }
+
+    .dot-good-odd {
+      background: var(--emerald-600);
+      border-color: var(--emerald-700);
+      color: #ffffff;
+    }
+
+    .dot-good-even {
+      background: #e11d48;
+      border-color: #be123c;
+      color: #ffffff;
+    }
+
+    /* Tables */
+    table.std-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 8px 0 12px;
+      font-size: 8.4pt;
+      break-inside: avoid;
+    }
+
+    table.std-table thead th {
+      background: var(--slate-900);
+      color: #ffffff;
+      text-align: left;
+      padding: 6px 8px;
+      font-weight: 600;
+    }
+
+    table.std-table tbody td {
+      padding: 5.5px 8px;
+      border-bottom: 1px solid var(--slate-200);
+      vertical-align: top;
+    }
+
+    table.std-table tbody tr:nth-child(even) {
+      background: var(--slate-50);
+    }
+
+    .center { text-align: center; }
+    .ok-mark { color: var(--emerald-700); font-weight: 800; }
+    .no-mark { color: var(--slate-400); }
+  </style>
+</head>
+<body>
+
+  <!-- COVER / HEADER -->
+  <section class="cover-banner">
+    <div class="cover-top">
+      <div class="cover-logo">
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none">
+          <path d="M4 5L12 20L20 5H15.5L12 12.2L8.5 5H4Z" fill="#ffffff"/>
+          <circle cx="17.5" cy="6.5" r="2.2" fill="#a7f3d0"/>
+        </svg>
+      </div>
+      <div>
+        <div class="cover-kicker">Pemerintah Kabupaten Banyumas • Panduan Resmi Pengujian Sistem</div>
+        <div class="cover-title">Panduan User Acceptance Testing (UAT) TernakVerse</div>
+      </div>
+    </div>
+    <p class="cover-sub">
+      Buku saku operasional pengujian sistem WebGIS Peternakan Terpadu TernakVerse bagi aparatur Dinas (Dinkannak / Dinpertan Kabupaten Banyumas), staf Puskeswan, serta perwakilan peternak sebelum peluncuran resmi (<em>Go-Live</em>).
+    </p>
+    <div class="cover-pills">
+      <span class="cover-pill">1 Tautan Google Form • 4 Cabang Peran</span>
+      <span class="cover-pill">10 Skenario Kasus Uji (TC-001 s.d. TC-010)</span>
+      <span class="cover-pill">9 Tangkapan Layar Aktual</span>
+      <span class="cover-pill">Panduan Skala SUS Ganjil vs Genap</span>
+    </div>
+  </section>
+
+  <!-- DAFTAR ISI -->
+  <section class="toc-card">
+    <div class="toc-title">Struktur 8 Bab Panduan Pengujian</div>
+    <div class="toc-grid">
+      <div class="toc-item"><span class="toc-num">Bab 1</span> Pendahuluan &amp; Alur 1-Tautan 4-Peran</div>
+      <div class="toc-item"><span class="toc-num">Bab 5</span> Uji Admin Dinas Operasional (Bagian 2C: 9 TC)</div>
+      <div class="toc-item"><span class="toc-num">Bab 2</span> Akses Portal &amp; Stealth Login Aparatur</div>
+      <div class="toc-item"><span class="toc-num">Bab 6</span> Uji Super Admin Tata Kelola (Bagian 2D: 10 TC)</div>
+      <div class="toc-item"><span class="toc-num">Bab 3</span> Uji Publik / Peternak (Bagian 2A: 5 TC)</div>
+      <div class="toc-item"><span class="toc-num">Bab 7</span> Pengisian Form, Skala SUS &amp; Upload Bukti</div>
+      <div class="toc-item"><span class="toc-num">Bab 4</span> Uji Staff Dinas Baca-Saja (Bagian 2B: 8 TC)</div>
+      <div class="toc-item"><span class="toc-num">Bab 8</span> Matriks Ringkas &amp; Tindak Lanjut Panitia</div>
+    </div>
+  </section>
+
+  <!-- ==================== BAB 1 ==================== -->
+  <section class="chapter">
+    <div class="chapter-header">
+      <span class="chapter-badge">BAB 1</span>
+      <h2>Pendahuluan &amp; Gambaran Umum Pengujian</h2>
+    </div>
+
+    <p>
+      <strong>User Acceptance Testing (UAT)</strong> adalah tahap validasi bersama antara pengembang dan pengguna resmi Kabupaten Banyumas untuk memastikan setiap layanan <strong>TernakVerse</strong> — mulai dari peta sebaran ternak 27 kecamatan, pemantauan dini penyakit hewan (PMK dan LSD), asisten virtual <strong>VETA</strong>, layanan <strong>CS Puskeswan</strong>, hingga pengamanan hak akses aparatur — berjalan sesuai kebutuhan kerja di lapangan.
+    </p>
+
+    <!-- INLINE SVG FLOW DIAGRAM -->
+    <div class="diagram-card">
+      <svg viewBox="0 0 760 198" width="100%" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Diagram Alur 1 Tautan Google Form 4 Peran UAT TernakVerse">
+        <defs>
+          <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#059669"/>
+          </marker>
+        </defs>
+        <!-- Node 1: Bagian 1 -->
+        <rect x="8" y="48" width="166" height="100" rx="10" fill="#ecfdf5" stroke="#059669" stroke-width="1.8"/>
+        <text x="91" y="70" text-anchor="middle" font-size="10.5" font-weight="700" fill="#065f46">BAGIAN 1 (1 Tautan)</text>
+        <text x="91" y="88" text-anchor="middle" font-size="9.5" fill="#334155">Identitas Penguji,</text>
+        <text x="91" y="102" text-anchor="middle" font-size="9.5" fill="#334155">Perangkat &amp; Browser</text>
+        <rect x="24" y="114" width="134" height="22" rx="6" fill="#059669"/>
+        <text x="91" y="129" text-anchor="middle" font-size="9.2" font-weight="700" fill="#ffffff">Pilih Peran Penguji</text>
+
+        <!-- Arrows to 4 roles -->
+        <path d="M174 72 L222 30" stroke="#059669" stroke-width="1.6" fill="none" marker-end="url(#arrow)"/>
+        <path d="M174 88 L222 76" stroke="#059669" stroke-width="1.6" fill="none" marker-end="url(#arrow)"/>
+        <path d="M174 108 L222 122" stroke="#059669" stroke-width="1.6" fill="none" marker-end="url(#arrow)"/>
+        <path d="M174 124 L222 168" stroke="#059669" stroke-width="1.6" fill="none" marker-end="url(#arrow)"/>
+
+        <!-- Role 2A -->
+        <rect x="228" y="10" width="232" height="38" rx="8" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.4"/>
+        <text x="240" y="26" font-size="9.5" font-weight="700" fill="#0f172a">Bagian 2A — Publik / Peternak (5 TC)</text>
+        <text x="240" y="40" font-size="8.4" fill="#475569">TC-002, TC-003, TC-005, TC-009, TC-010</text>
+
+        <!-- Role 2B -->
+        <rect x="228" y="56" width="232" height="38" rx="8" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.4"/>
+        <text x="240" y="72" font-size="9.5" font-weight="700" fill="#0f172a">Bagian 2B — Staff Dinas Baca-Saja (8 TC)</text>
+        <text x="240" y="86" font-size="8.4" fill="#475569">TC-001..005, TC-008..010 (Ekspor &amp; Analitik)</text>
+
+        <!-- Role 2C -->
+        <rect x="228" y="102" width="232" height="38" rx="8" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.4"/>
+        <text x="240" y="118" font-size="9.5" font-weight="700" fill="#0f172a">Bagian 2C — Admin Dinas (9 TC)</text>
+        <text x="240" y="132" font-size="8.4" fill="#475569">TC-001..005, TC-007..010 (9 Menu Operasional)</text>
+
+        <!-- Role 2D -->
+        <rect x="228" y="148" width="232" height="38" rx="8" fill="#ecfdf5" stroke="#059669" stroke-width="1.4"/>
+        <text x="240" y="164" font-size="9.5" font-weight="700" fill="#065f46">Bagian 2D — Super Admin Lengkap (10 TC)</text>
+        <text x="240" y="178" font-size="8.4" fill="#047857">TC-001..TC-010 (Master, RBAC 39/39 + UAT, Audit)</text>
+
+        <!-- Arrows to Bagian 3 -->
+        <path d="M460 29 L510 76" stroke="#059669" stroke-width="1.6" fill="none" marker-end="url(#arrow)"/>
+        <path d="M460 75 L510 88" stroke="#059669" stroke-width="1.6" fill="none" marker-end="url(#arrow)"/>
+        <path d="M460 121 L510 108" stroke="#059669" stroke-width="1.6" fill="none" marker-end="url(#arrow)"/>
+        <path d="M460 167 L510 122" stroke="#059669" stroke-width="1.6" fill="none" marker-end="url(#arrow)"/>
+
+        <!-- Node 3: Bagian 3 -->
+        <rect x="516" y="42" width="236" height="114" rx="10" fill="#0f172a" stroke="#0f172a"/>
+        <text x="634" y="65" text-anchor="middle" font-size="10.5" font-weight="700" fill="#34d399">BAGIAN 3 — EVALUASI AKHIR</text>
+        <text x="634" y="84" text-anchor="middle" font-size="9" fill="#e2e8f0">• 10 Pertanyaan SUS (Skala 1–5)</text>
+        <text x="634" y="99" text-anchor="middle" font-size="9" fill="#e2e8f0">• Rekomendasi Peluncuran Go-Live</text>
+        <text x="634" y="114" text-anchor="middle" font-size="9" fill="#e2e8f0">• Temuan Teknis &amp; Saran</text>
+        <text x="634" y="129" text-anchor="middle" font-size="9" fill="#fde68a">• Upload Bukti Screenshot (Opsional)</text>
+        <text x="634" y="146" text-anchor="middle" font-size="8.6" font-weight="700" fill="#ffffff">Klik Kirim → Masuk Evaluasi UAT</text>
+      </svg>
+      <div class="diagram-caption">Diagram 1: Alur percabangan otomatis 1 tautan Google Form untuk 4 peran penguji TernakVerse Banyumas.</div>
+    </div>
+
+    <div class="callout callout-amber">
+      <div class="callout-title">Prasyarat Penting: Buka Google Form dengan Akun Google / Gmail Aktif</div>
+      <p style="margin-bottom:0;">
+        Google Form UAT menyediakan fitur <strong>Upload File Bukti Screenshot (Opsional)</strong> di Bagian 3. Sesuai kebijakan keamanan Google Drive, penguji diminta membuka tautan Google Form dalam keadaan <strong>sudah login ke akun Google / Gmail</strong> di perambannya masing-masing.
+      </p>
+    </div>
+
+    <div class="cred-card">
+      <div class="callout-title" style="color:var(--emerald-800);">Lembar Catatan Akun Uji Pribadi (Kata Sandi Tidak Dicantumkan di Panduan Publik)</div>
+      <div class="cred-grid">
+        <span class="cred-key">Peran Penguji:</span>
+        <span class="cred-val">[Publik (Tanpa Login) / Staff Dinas / Admin Dinas / Super Admin]</span>
+        <span class="cred-key">Email Uji:</span>
+        <span class="cred-val">[Email Uji: &lt;diisi panitia sesuai peran&gt;]</span>
+        <span class="cred-key">Kata Sandi:</span>
+        <span class="cred-val">[Kata Sandi: dibagikan terpisah saat sesi UAT]</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== BAB 2 ==================== -->
+  <section class="chapter chapter-break">
+    <div class="chapter-header">
+      <span class="chapter-badge">BAB 2</span>
+      <h2>Persiapan Akses Portal &amp; Cara Masuk Aparatur (Stealth Login)</h2>
+    </div>
+
+    <h3>2.1 Mengapa Halaman Utama Tidak Menampilkan Tombol Login?</h3>
+    <p>
+      Demi menjaga keamanan data internal Dinas Pertanian &amp; Peternakan Kabupaten Banyumas, halaman utama publik (<code>/</code>) <strong>sengaja tidak menampilkan tombol Masuk / Login</strong>. Pengunjung umum langsung dapat menjelajahi peta dan bertanya kepada VETA tanpa gangguan menu administrasi, sementara pintu masuk aparatur disembunyikan dari tampilan publik.
+    </p>
+
+    <div class="figure-card">
+      <img src="assets/01_publik_webgis.png" alt="Portal Publik TernakVerse tanpa tombol Login" />
+      <div class="figure-cap"><strong>Gambar 1:</strong> Tampilan Portal Publik TernakVerse (<code>/</code>). Bagian kanan atas hanya menampilkan status <em>Warga Banyumas — Publik</em> tanpa tombol login.</div>
+    </div>
+
+    <h3>2.2 Dua Cara Resmi Masuk bagi Aparatur Dinas (Staff, Admin, Super Admin)</h3>
+    <div class="stealth-grid">
+      <div class="stealth-card">
+        <span class="stealth-step">CARA 1 • TAUTAN PORTAL KHUSUS</span>
+        <p style="margin-bottom:0;font-size:8.9pt;">
+          Buka langsung tautan portal khusus aparatur yang diberikan oleh Panitia UAT: alamat kanonik <code>/p/tv-8f4a2c</code> (atau subdomain khusus aparatur apabila disediakan pada undangan sesi).
+        </p>
+      </div>
+      <div class="stealth-card">
+        <span class="stealth-step">CARA 2 • PINTASAN STEALTH LOGIN</span>
+        <p style="margin-bottom:0;font-size:8.9pt;">
+          Dari halaman utama publik (<code>/</code>), tekan tombol <span class="kbd">Ctrl + Shift + L</span> secara bersamaan, <strong>ATAU klik 3 kali cepat pada Logo VETA</strong> di pojok kiri atas layar hingga jendela <em>Otorisasi Internal</em> muncul.
+        </p>
+      </div>
+    </div>
+
+    <div class="figure-card">
+      <img src="assets/02_stealth_login_modal.png" alt="Jendela Otorisasi Internal Stealth Login" />
+      <div class="figure-cap"><strong>Gambar 2:</strong> Jendela <em>Otorisasi Internal</em> untuk memasukkan Email Resmi Aparatur dan Kata Sandi yang dibagikan Panitia.</div>
+    </div>
+  </section>
+
+  <!-- ==================== BAB 3 ==================== -->
+  <section class="chapter chapter-break">
+    <div class="chapter-header">
+      <span class="chapter-badge">BAB 3</span>
+      <h2>Panduan Uji Peran Publik / Peternak (Bagian 2A: 5 Kasus Uji)</h2>
+    </div>
+    <p>
+      Pengujian <strong>Bagian 2A</strong> dilakukan pada Portal Publik (<code>/</code>) <strong>tanpa masuk akun</strong>. Pastikan di Google Form Bagian 1 Anda memilih peran <code>Publik / Peternak / Masyarakat Umum (5 Kasus Uji — Tanpa Login)</code>.
+    </p>
+
+    <div class="tc-card">
+      <div class="tc-head">
+        <span class="tc-pill">TC-002</span>
+        <span class="tc-head-title">Eksplorasi Peta WebGIS Publik &amp; Filter Layer Tematik Peternakan</span>
+      </div>
+      <div class="tc-body">
+        <div class="tc-row"><span class="tc-label">Tujuan</span><span>Memastikan peta 27 kecamatan tampil interaktif, filter mudah dipakai, dan bebas kebocoran data sensitif.</span></div>
+        <div class="tc-row"><span class="tc-label">Langkah Pengujian</span>
+          <ol class="step-list">
+            <li>Buka Portal Publik TernakVerse (<code>/</code>) dan coba tab <strong>Populasi</strong>, <strong>Penyakit</strong>, <strong>Produksi</strong>, dan <strong>Fasilitas</strong>.</li>
+            <li>Aktifkan/matikan sakelar <strong>Batas Kabupaten</strong>, <strong>Batas Kecamatan</strong>, <strong>Batas Desa (331 desa)</strong>, <strong>Heatmap</strong>, dan <strong>Fasilitas Peternakan</strong>.</li>
+            <li>Klik poligon salah satu kecamatan di peta untuk membuka ringkasan statistik publik.</li>
+          </ol>
+        </div>
+        <div class="tc-row"><span class="tc-label">Tanda Berhasil</span><span>Peta dan panel statistik kecamatan merespons cepat tanpa menampilkan data pribadi atau internal Dinas.</span></div>
+        <div class="tc-row"><span class="tc-label">Cara Catat Form</span><span>Pilih status eksekusi pada pertanyaan <code>[TC-002]</code> di Bagian 2A Google Form.</span></div>
+      </div>
+    </div>
+
+    <div class="tc-card">
+      <div class="tc-head">
+        <span class="tc-pill">TC-003</span>
+        <span class="tc-head-title">Visualisasi Sebaran Penyakit Hewan &amp; Zonasi Risiko Penyakit</span>
+      </div>
+      <div class="tc-body">
+        <div class="tc-row"><span class="tc-label">Tujuan</span><span>Memastikan peternak dapat memantau area risiko wabah penyakit hewan secara jelas melalui zona risiko choropleth dan penanda kasus.</span></div>
+        <div class="tc-row"><span class="tc-label">Langkah Pengujian</span>
+          <ol class="step-list">
+            <li>Klik tab/layer <strong>Penyakit</strong> pada panel Data Peta.</li>
+            <li>Uji opsi filter jenis penyakit (<strong>Semua Penyakit</strong>, <strong>PMK</strong>, dan <strong>LSD</strong>) serta filter komoditas terkait.</li>
+            <li>Periksa tampilan zona risiko choropleth (<strong>Bahaya / Merah</strong>, <strong>Waspada / Kuning</strong>, <strong>Aman / Hijau</strong>), ringkasan status desa, serta penanda kasus proporsional (<strong>PMK</strong> lingkaran / <strong>LSD</strong> berlian) di peta.</li>
+          </ol>
+        </div>
+        <div class="tc-row"><span class="tc-label">Tanda Berhasil</span><span>Zona risiko choropleth, ringkasan status desa, dan penanda kasus <code>PMK</code>/<code>LSD</code> tampil tepat di lokasi terdampak dan mudah dipahami.</span></div>
+        <div class="tc-row"><span class="tc-label">Cara Catat Form</span><span>Pilih status eksekusi pada pertanyaan <code>[TC-003]</code> di Bagian 2A Google Form.</span></div>
+      </div>
+    </div>
+
+    <div class="figure-card">
+      <img src="assets/03_chatbot_veta_publik.png" alt="Asisten AI VETA dan daftar CS Puskeswan" />
+      <div class="figure-cap"><strong>Gambar 3:</strong> Drawer Asisten Spasial &amp; Veteriner <strong>VETA</strong> lengkap dengan daftar 5 petugas <strong>CS Puskeswan</strong> Banyumas.</div>
+    </div>
+
+    <div class="tc-card">
+      <div class="tc-head">
+        <span class="tc-pill">TC-005</span>
+        <span class="tc-head-title">Interaksi Asisten AI Veteriner VETA &amp; Layanan CS Puskeswan</span>
+      </div>
+      <div class="tc-body">
+        <div class="tc-row"><span class="tc-label">Tujuan</span><span>Memastikan VETA menjawab pertanyaan peternak secara akurat dan menampilkan kontak CS Puskeswan aktif.</span></div>
+        <div class="tc-row"><span class="tc-label">Langkah Pengujian</span>
+          <ol class="step-list">
+            <li>Klik ikon <strong>VETA</strong> di sudut kanan bawah portal publik.</li>
+            <li>Buka daftar <strong>CS Petugas Puskeswan</strong> dan ajukan pertanyaan tentang populasi ternak atau gejala penyakit + Puskeswan terdekat.</li>
+          </ol>
+        </div>
+        <div class="tc-row"><span class="tc-label">Tanda Berhasil</span><span>VETA menjawab bertahap (<em>streaming</em>) dengan rujukan data Banyumas yang benar serta menyertakan kontak CS Puskeswan aktif.</span></div>
+        <div class="tc-row"><span class="tc-label">Cara Catat Form</span><span>Pilih status eksekusi pada pertanyaan <code>[TC-005]</code> di Bagian 2A Google Form.</span></div>
+      </div>
+    </div>
+
+    <div class="tc-card">
+      <div class="tc-head">
+        <span class="tc-pill">TC-009</span>
+        <span class="tc-head-title">Uji Keamanan Akses Publik &amp; Penolakan URL Admin/Internal</span>
+      </div>
+      <div class="tc-body">
+        <div class="tc-row"><span class="tc-label">Tujuan</span><span>Memastikan tidak ada celah menuju halaman operasional Dinas dari sisi pengunjung umum.</span></div>
+        <div class="tc-row"><span class="tc-label">Langkah Pengujian</span>
+          <ol class="step-list">
+            <li>Pastikan tidak ada tombol Login ataupun tautan panel admin pada tampilan publik (<code>/</code>).</li>
+            <li>Ketik paksa alamat internal seperti <code>/internal/admin</code>, <code>/p/tv-8f4a2c/ruang</code>, atau <code>/p/tv-8f4a2c/audit</code> di bilah alamat peramban.</li>
+          </ol>
+        </div>
+        <div class="tc-row"><span class="tc-label">Tanda Berhasil</span><span>Seluruh alamat internal tertolak aman (dialihkan atau muncul pemberitahuan tidak diizinkan/tidak ditemukan).</span></div>
+        <div class="tc-row"><span class="tc-label">Cara Catat Form</span><span>Pilih status eksekusi pada pertanyaan <code>[TC-009]</code> di Bagian 2A Google Form.</span></div>
+      </div>
+    </div>
+
+    <div class="figure-mobile">
+      <div class="figure-mobile-img">
+        <img src="assets/09_mobile_webgis_responsive.png" alt="Tampilan Mobile WebGIS TernakVerse" />
+      </div>
+      <div class="figure-mobile-body">
+        <h3 style="margin-top:0;"><code>[TC-010]</code> Responsivitas Mobile &amp; Tata Letak UI</h3>
+        <p style="font-size:8.8pt;"><strong>Tujuan:</strong> Memastikan portal nyaman diakses lewat ponsel pintar peternak di lapangan maupun layar desktop.</p>
+        <ol class="step-list" style="font-size:8.7pt;">
+          <li>Buka <code>/</code> di ponsel atau sempitkan jendela peramban.</li>
+          <li>Uji geser/zoom peta sentuh, tombol <strong>Filter &amp; Layer</strong> di bawah, VETA AI, dan mode gelap/terang.</li>
+        </ol>
+        <p style="font-size:8.6pt;margin-top:5px;margin-bottom:0;"><strong>Tanda Berhasil:</strong> Bebas gulir menyamping (<em>no horizontal scroll</em>) dan seluruh tombol mudah disentuh. Catat di <code>[TC-010]</code> lalu lanjut ke Bagian 3.</p>
+      </div>
+      <div class="figure-cap" style="grid-column: 1 / -1; border-top: 1px solid var(--slate-200);"><strong>Gambar 4:</strong> Tampilan responsif WebGIS TernakVerse pada layar ponsel pintar (<code>390x844</code>) dengan bilah pencarian, tombol filter bawah, dan ikon VETA.</div>
+    </div>
+  </section>
+
+  <!-- ==================== BAB 4 ==================== -->
+  <section class="chapter chapter-break">
+    <div class="chapter-header">
+      <span class="chapter-badge">BAB 4</span>
+      <h2>Panduan Uji Peran Staff Dinas Baca-Saja (Bagian 2B: 8 Kasus Uji)</h2>
+    </div>
+    <p>
+      Peran <strong>Staff Dinas</strong> bekerja dalam mode <strong>Baca-Saja (<em>Read-Only</em>) + Ekspor Laporan</strong>. Pilih peran <code>Staff Dinas — Mode Baca-Saja &amp; Ekspor (8 Kasus Uji)</code> di Google Form Bagian 1.
+    </p>
+
+    <div class="figure-card">
+      <img src="assets/04_staff_peta_dinas.png" alt="Peta WebGIS Dinas Staff" />
+      <div class="figure-cap"><strong>Gambar 5:</strong> Peta WebGIS Dinas (<code>/p/tv-8f4a2c/peta</code>) menampilkan Ringkasan Eksekutif, EWS Tingkat Desa, Peringkat Kecamatan, dan Detail Wilayah.</div>
+    </div>
+
+    <div class="tc-card">
+      <div class="tc-head"><span class="tc-pill">TC-001</span><span class="tc-head-title">Autentikasi Staff Dinas &amp; Isolasi Hak Akses RBAC</span></div>
+      <div class="tc-body">
+        <div class="tc-row"><span class="tc-label">Tujuan</span><span>Memastikan akun Staff Dinas masuk ke Peta WebGIS Dinas tanpa menampilkan tombol ubah data atau menu admin.</span></div>
+        <div class="tc-row"><span class="tc-label">Langkah &amp; Sukses</span><span>Masuk melalui <code>/p/tv-8f4a2c</code> atau <span class="kbd">Ctrl+Shift+L</span> / klik 3x Logo VETA. Sistem otomatis membuka <code>/p/tv-8f4a2c/peta</code> dengan lencana <em>Staff Dinas</em>. Catat pada <code>[TC-001]</code>.</span></div>
+      </div>
+    </div>
+
+    <div class="tc-card">
+      <div class="tc-head"><span class="tc-pill">TC-002 &amp; TC-003</span><span class="tc-head-title">Peta WebGIS Dinas, Drill-Down Wilayah &amp; Surveilans Zonasi Risiko EWS</span></div>
+      <div class="tc-body">
+        <div class="tc-row"><span class="tc-label">Langkah Pengujian</span>
+          <ol class="step-list">
+            <li><strong>TC-002:</strong> Aktifkan layer tematik (Populasi, Penyakit, RPH/Puskeswan) dan klik poligon kecamatan untuk membuka panel <strong>Detail Wilayah</strong>.</li>
+            <li><strong>TC-003:</strong> Tinjau indikator EWS Tingkat Desa dengan zona risiko choropleth (<strong>Bahaya / Merah</strong>, <strong>Waspada / Kuning</strong>, <strong>Aman / Hijau</strong>), uji filter (<strong>Semua Penyakit</strong>, <strong>PMK</strong>, <strong>LSD</strong>), dan periksa penanda kasus proporsional (<strong>PMK</strong> lingkaran / <strong>LSD</strong> berlian).</li>
+          </ol>
+        </div>
+        <div class="tc-row"><span class="tc-label">Tanda Berhasil</span><span>Struktur populasi, daya dukung pakan, peringkat kecamatan, zona risiko choropleth, dan penanda kasus <code>PMK</code>/<code>LSD</code> tampil presisi. Catat terpisah pada <code>[TC-002]</code> dan <code>[TC-003]</code>.</span></div>
+      </div>
+    </div>
+
+    <div class="figure-card">
+      <img src="assets/05_staff_dashboard_eksekutif.png" alt="Dashboard Eksekutif Dinas" />
+      <div class="figure-cap"><strong>Gambar 6:</strong> Dashboard Eksekutif Dinas (<code>/p/tv-8f4a2c/eksekutif</code>) dengan filter Tahun/Triwulan/Komoditas, 6 Kartu KPI, dan Matriks Kuantil EWS.</div>
+    </div>
+
+    <div class="tc-card">
+      <div class="tc-head"><span class="tc-pill">TC-004, TC-005 &amp; TC-008</span><span class="tc-head-title">Dashboard Eksekutif, VETA AI &amp; Ekspor Laporan CSV</span></div>
+      <div class="tc-body">
+        <div class="tc-row"><span class="tc-label">[TC-004] Dashboard</span><span>Buka <code>/p/tv-8f4a2c/eksekutif</code>, ubah filter Tahun, Triwulan (TW 1–4), Komoditas, dan filter zona matriks. Seluruh KPI dan grafik langsung terbarui konsisten.</span></div>
+        <div class="tc-row"><span class="tc-label">[TC-005] VETA AI</span><span>Buka drawer VETA dari Portal Dinas / Dashboard Eksekutif, ajukan pertanyaan teknis populasi atau kontak CS Puskeswan -> jawaban selaras dengan dasbor.</span></div>
+        <div class="tc-row"><span class="tc-label">[TC-008] Ekspor CSV</span><span>Pada Dashboard Eksekutif (<code>/p/tv-8f4a2c/eksekutif</code>), uji <strong>6 tombol Ekspor CSV</strong> (<strong>Ekspor Ringkasan Analitik (CSV)</strong>, <strong>Ekspor Matriks CSV</strong>, serta <strong>Ekspor CSV</strong> pada panel Tren Penyakit, Komparasi Produksi, Peringkat Wilayah, dan Proporsi Komoditas). Pastikan seluruh berkas CSV terunduh utuh dengan angka seragam. <em>(Catatan: tombol PDF, Excel Multi-Sheet, KUGI, &amp; ISO 19115 XML berada di <code>/p/tv-8f4a2c/ruang</code> untuk Admin Dinas &amp; Super Admin)</em>.</span></div>
+      </div>
+    </div>
+
+    <div class="tc-card">
+      <div class="tc-head"><span class="tc-pill">TC-009 &amp; TC-010</span><span class="tc-head-title">Batasan Mode Baca-Saja &amp; Responsivitas Lintas Perangkat</span></div>
+      <div class="tc-body">
+        <div class="tc-row"><span class="tc-label">[TC-009] Keamanan</span><span>Pastikan tidak ada tombol tambah/edit/hapus. Ketik paksa <code>/p/tv-8f4a2c/ruang</code> atau <code>/p/tv-8f4a2c/audit</code> di bilah alamat -> sistem wajib menolak akses secara aman.</span></div>
+        <div class="tc-row"><span class="tc-label">[TC-010] Tampilan</span><span>Uji Peta Dinas dan Dashboard Eksekutif di desktop/ponsel serta sakelar mode gelap/terang -> bebas tumpang tindih. Setelah selesai, klik <strong>Berikutnya</strong> ke Bagian 3.</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== BAB 5 ==================== -->
+  <section class="chapter chapter-break">
+    <div class="chapter-header">
+      <span class="chapter-badge">BAB 5</span>
+      <h2>Panduan Uji Peran Admin Dinas Operasional (Bagian 2C: 9 Kasus Uji)</h2>
+    </div>
+    <p>
+      Peran <strong>Admin Dinas</strong> mengelola operasional data pada <strong>Panel Admin</strong> (<code>/p/tv-8f4a2c/ruang</code>). Pilih peran <code>Admin Dinas — Operasional Panel Dinas (9 Kasus Uji)</code> di Google Form Bagian 1.
+    </p>
+
+    <div class="menu-grid">
+      <div class="menu-box">
+        <strong style="font-size:8.6pt;color:var(--emerald-800);">9 Menu yang HARUS TAMPIL (Admin Dinas):</strong>
+        <div class="chip-wrap">
+          <span class="chip chip-ok">Dashboard</span>
+          <span class="chip chip-ok">Data Peternakan</span>
+          <span class="chip chip-ok">Produksi Komoditas</span>
+          <span class="chip chip-ok">Input Data Baru</span>
+          <span class="chip chip-ok">Monitoring EWS</span>
+          <span class="chip chip-ok">Fasilitas RPH</span>
+          <span class="chip chip-ok">Evaluasi UAT</span>
+          <span class="chip chip-ok">Ekspor Laporan</span>
+          <span class="chip chip-ok">Pengaturan Akun</span>
+        </div>
+      </div>
+      <div class="menu-box">
+        <strong style="font-size:8.6pt;color:var(--rose-700);">6 Menu Super Admin yang HARUS TIDAK TAMPIL:</strong>
+        <div class="chip-wrap">
+          <span class="chip chip-no">Master Data</span>
+          <span class="chip chip-no">CS Puskeswan</span>
+          <span class="chip chip-no">Manajemen Akun</span>
+          <span class="chip chip-no">Role &amp; Permission</span>
+          <span class="chip chip-no">Tata Kelola &amp; Keamanan</span>
+          <span class="chip chip-no">Audit Trail</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="figure-card">
+      <img src="assets/06_admin_panel_operasional.png" alt="Panel Admin Operasional TernakVerse" />
+      <div class="figure-cap"><strong>Gambar 7:</strong> Panel Admin Operasional (<code>/p/tv-8f4a2c/ruang</code>) menampilkan 9 menu kerja harian Admin Dinas tanpa menu khusus Super Admin.</div>
+    </div>
+
+    <div class="tc-card">
+      <div class="tc-head"><span class="tc-pill">TC-001 s.d. TC-005</span><span class="tc-head-title">Otorisasi Menu, Peta RPH, Pencatatan EWS, Produksi &amp; VETA AI</span></div>
+      <div class="tc-body">
+        <div class="tc-row"><span class="tc-label">[TC-001] Autentikasi</span><span>Login ke <code>/p/tv-8f4a2c</code>, pastikan sistem menuju <code>/p/tv-8f4a2c/ruang</code> dengan tepat 9 menu aktif dan tanpa 6 menu Super Admin.</span></div>
+        <div class="tc-row"><span class="tc-label">[TC-002] Peta &amp; RPH</span><span>Tinjau tab <strong>Monitoring EWS</strong> &amp; <strong>Fasilitas RPH</strong>, lalu cek tautan <strong>WebGIS Dinas</strong> agar titik RPH selaras dengan peta.</span></div>
+        <div class="tc-row"><span class="tc-label">[TC-003] Kasus EWS</span><span>Buka kasus penyakit di <strong>Data Peternakan / Monitoring EWS</strong>, uji filter <strong>Semua Penyakit</strong>, <strong>PMK</strong>, dan <strong>LSD</strong>, perbarui status kasus, lalu cek zona risiko choropleth (<strong>Bahaya / Merah</strong>, <strong>Waspada / Kuning</strong>, <strong>Aman / Hijau</strong>), ringkasan desa, dan penanda kasus (<strong>PMK</strong> lingkaran / <strong>LSD</strong> berlian).</span></div>
+        <div class="tc-row"><span class="tc-label">[TC-004] Rekap Data</span><span>Uji filter serta tambah/ubah entri pada <strong>Dashboard</strong>, <strong>Data Peternakan</strong>, dan <strong>Produksi Komoditas</strong> -> tabel &amp; grafik konsisten.</span></div>
+        <div class="tc-row"><span class="tc-label">[TC-005] VETA AI</span><span>Tanyakan populasi, status penyakit terkini, atau kontak CS Puskeswan ke VETA AI -> jawaban akurat dan cepat.</span></div>
+      </div>
+    </div>
+
+    <div class="figure-card">
+      <img src="assets/07_admin_input_data.png" alt="Formulir Input Data Baru dan Survei Triwulanan" />
+      <div class="figure-cap"><strong>Gambar 8:</strong> Formulir <strong>Input Data Baru (Survei Triwulanan)</strong> dengan kode wilayah otomatis dan dukungan pengisian nilai <code>0</code>.</div>
+    </div>
+
+    <div class="tc-card">
+      <div class="tc-head"><span class="tc-pill">TC-007 s.d. TC-010</span><span class="tc-head-title">Survei Triwulanan (Angka 0), Ekspor, Evaluasi UAT &amp; Keamanan Batas Akses</span></div>
+      <div class="tc-body">
+        <div class="tc-row"><span class="tc-label">[TC-007] Survei TW</span><span>Buka tab <strong>Input Data Baru</strong>, pilih kecamatan &amp; triwulan, lalu masukkan data populasi/kasus (uji juga angka <strong><code>0</code></strong> untuk reset nol) serta cek tab <strong>Fasilitas RPH</strong>. Interval peta langsung terbarui.</span></div>
+        <div class="tc-row"><span class="tc-label">[TC-008] Ekspor &amp; UAT</span><span>Unduh laporan <strong>PDF, Excel Multi-Sheet, KUGI, &amp; ISO 19115 XML</strong> dari tab <strong>Ekspor Laporan</strong> di <code>/p/tv-8f4a2c/ruang</code>, lalu tinjau tab <strong>Evaluasi UAT</strong> (<code>/p/tv-8f4a2c/evaluasi</code>).</span></div>
+        <div class="tc-row"><span class="tc-label">[TC-009] Batas Akses</span><span>Uji akses paksa ke <code>/p/tv-8f4a2c/audit</code> dan pastikan modul khusus Super Admin tertolak aman oleh sistem.</span></div>
+        <div class="tc-row"><span class="tc-label">[TC-010] Responsivitas</span><span>Cek kerapian menu samping, formulir, tabel RPH, Pengaturan Akun, dan mode gelap/terang di desktop &amp; mobile. Lalu klik <strong>Berikutnya</strong> ke Bagian 3.</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== BAB 6 ==================== -->
+  <section class="chapter chapter-break">
+    <div class="chapter-header">
+      <span class="chapter-badge">BAB 6</span>
+      <h2>Panduan Uji Peran Super Admin Tata Kelola Lengkap (Bagian 2D: 10 Kasus Uji)</h2>
+    </div>
+    <p>
+      Peran <strong>Super Admin</strong> menguji seluruh fitur Admin Dinas <strong>ditambah</strong> 4 menu berlabel <strong><code>[SA]</code></strong> di sidebar (<code>Tata Kelola &amp; Keamanan</code>, <code>CS Puskeswan</code>, <code>Manajemen Akun</code>, <code>Role &amp; Permission</code>), ditambah menu <code>Master Data</code> dan tautan <code>Audit Trail</code>. Pilih peran <code>Super Admin — Tata Kelola &amp; RBAC Lengkap (10 Kasus Uji)</code> di Google Form Bagian 1.
+    </p>
+
+    <div class="figure-card">
+      <img src="assets/08_superadmin_rbac_governance.png" alt="Halaman Manajemen Role dan Permission Super Admin" />
+      <div class="figure-cap"><strong>Gambar 9:</strong> Halaman <strong>Role &amp; Permission (Dynamic RBAC)</strong> pada Panel Super Admin beserta 4 menu berlabel <code>[SA]</code> (<code>Tata Kelola &amp; Keamanan</code>, <code>CS Puskeswan</code>, <code>Manajemen Akun</code>, <code>Role &amp; Permission</code>), menu <code>Master Data</code>, dan tautan <code>Audit Trail</code>.</div>
+    </div>
+
+    <div class="tc-card">
+      <div class="tc-head"><span class="tc-pill">TC-001 s.d. TC-005</span><span class="tc-head-title">Verifikasi Akses Penuh, Peta, EWS, Eksekutif &amp; Sinkronisasi VETA–CS</span></div>
+      <div class="tc-body">
+        <div class="tc-row"><span class="tc-label">Ringkasan Uji</span><span>Login ke <code>/p/tv-8f4a2c</code> sebagai Super Admin: pastikan seluruh menu operasional + 4 menu berlabel <code>[SA]</code>, <code>Master Data</code>, dan <code>Audit Trail</code> aktif (<code>TC-001</code>). Verifikasi Peta Dinas &amp; <code>/?preview=1</code> (<code>TC-002</code>), EWS dengan filter <code>Semua Penyakit</code>/<code>PMK</code>/<code>LSD</code>, zona risiko choropleth (<code>Bahaya</code>/<code>Waspada</code>/<code>Aman</code>), ringkasan desa &amp; penanda kasus (<code>TC-003</code>), kesamaan metrik Dashboard Eksekutif (<code>TC-004</code>), serta kecocokan jawaban VETA dengan daftar CS Puskeswan (<code>TC-005</code>).</span></div>
+      </div>
+    </div>
+
+    <div class="tc-card">
+      <div class="tc-head"><span class="tc-pill">TC-006</span><span class="tc-head-title">Pengelolaan Master Data (Komoditas, Penyakit, RPH) &amp; CS Puskeswan</span></div>
+      <div class="tc-body">
+        <div class="tc-row"><span class="tc-label">Tujuan</span><span>Memastikan Super Admin dapat mengelola referensi data induk dan daftar layanan petugas Puskeswan.</span></div>
+        <div class="tc-row"><span class="tc-label">Langkah Pengujian</span>
+          <ol class="step-list">
+            <li>Buka menu <strong>Master Data</strong> dan uji tambah/ubah data referensi Komoditas, Penyakit, dan RPH.</li>
+            <li>Buka menu <strong>CS Puskeswan</strong>, uji tambah/ubah/aktifkan kontak CS Puskeswan Banyumas.</li>
+            <li>Buka <strong>VETA AI</strong> untuk memastikan kontak CS terbaru langsung muncul dalam jawaban.</li>
+          </ol>
+        </div>
+        <div class="tc-row"><span class="tc-label">Tanda Berhasil</span><span>Data tersimpan permanen dan langsung tersinkron ke modul peta maupun VETA AI. Catat pada <code>[TC-006]</code>.</span></div>
+      </div>
+    </div>
+
+    <div class="tc-card">
+      <div class="tc-head"><span class="tc-pill">TC-007 s.d. TC-010</span><span class="tc-head-title">Survei, Impor Evaluasi UAT, RBAC 39/39 Izin / 10 Modul + UAT, Tata Kelola &amp; Audit Trail</span></div>
+      <div class="tc-body">
+        <div class="tc-row"><span class="tc-label">[TC-007] Survei TW</span><span>Simpan Survei Triwulanan (termasuk angka <code>0</code>) dan cek pembaruan kuantil peta.</span></div>
+        <div class="tc-row"><span class="tc-label">[TC-008] Ekspor &amp; UAT</span><span>Uji unduhan PDF, Excel Multi-Sheet, KUGI, ISO XML, serta tab <strong>Evaluasi UAT</strong> (pratinjau, fitur impor spreadsheet hasil Google Form, dan unduh laporan UAT).</span></div>
+        <div class="tc-row"><span class="tc-label">[TC-009] Governance</span><span>Buka <strong>Tata Kelola &amp; Keamanan</strong> (uji parameter <em>Konversi Pakan HMT</em>, <em>Firewall IP</em>, <em>Mode Pemeliharaan</em> — Super Admin tetap dapat masuk, dan <em>Backup/Restore</em>), cek <strong>Manajemen Akun</strong>, verifikasi <strong>matriks 39/39 izin lintas 10 modul pada UI Role &amp; Permission (serta kontrol modul Evaluasi UAT)</strong>, serta periksa kelengkapan catatan di <strong>Audit Trail</strong> (<code>/p/tv-8f4a2c/audit</code>).</span></div>
+        <div class="tc-row"><span class="tc-label">[TC-010] Responsivitas</span><span>Pastikan seluruh halaman lebar (matriks RBAC, audit, tata kelola) tetap rapi di desktop &amp; mobile, serta mode gelap/terang berjalan normal.</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== BAB 7 ==================== -->
+  <section class="chapter chapter-break">
+    <div class="chapter-header">
+      <span class="chapter-badge">BAB 7</span>
+      <h2>Cara Mengisi Google Form, Skala SUS (Ganjil vs Genap) &amp; Upload Bukti</h2>
+    </div>
+
+    <h3>7.1 Pilihan Status Kasus Uji (TC) di Bagian 2</h3>
+    <table class="std-table">
+      <thead>
+        <tr>
+          <th style="width:36%;">Pilihan Status di Google Form</th>
+          <th>Kapan Memilih Status Ini</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Passed (Berhasil Sesuai Ekspektasi)</strong></td>
+          <td>Seluruh langkah uji berjalan lancar dan hasil sesuai dengan <em>Tanda Berhasil</em>.</td>
+        </tr>
+        <tr>
+          <td><strong>Passed with Notes (Berhasil dengan Catatan Minor)</strong></td>
+          <td>Fungsi utama berjalan baik, namun ada catatan penyempurnaan kecil (misalnya tata letak atau penamaan istilah).</td>
+        </tr>
+        <tr>
+          <td><strong>Failed (Gagal / Ditemukan Error)</strong></td>
+          <td>Fitur gagal bekerja, muncul pesan kesalahan, atau angka tidak sesuai. Wajib tuliskan kode TC dan rinciannya di kolom Temuan.</td>
+        </tr>
+        <tr>
+          <td><strong>Blocked (Terblokir / Tidak Dapat Diuji)</strong></td>
+          <td>Skenario tidak bisa diuji sama sekali karena kendala akses akun, koneksi, atau fitur prasyarat gagal.</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h3>7.2 Panduan Penting Skala SUS (Bagian 3) — Perhatikan Pola Ganjil vs Genap!</h3>
+    <p>
+      Pada <strong>Bagian 3</strong>, penguji mengisi <strong>10 pernyataan standar internasional SUS</strong> menggunakan skala angka <strong>1 (Sangat Tidak Setuju)</strong> hingga <strong>5 (Sangat Setuju)</strong>. Agar penilaian tidak terbalik, perhatikan bahwa sifat pernyataan <strong>berselang-seling</strong>:
+    </p>
+
+    <div class="sus-compare">
+      <div class="sus-box sus-odd">
+        <h4>NOMOR GANJIL (SUS-01, 03, 05, 07, 09) = POSITIF</h4>
+        <p style="margin-bottom:0;">Mengukur kemudahan &amp; kepercayaan diri. Jika sistem <strong>bagus &amp; mudah</strong>, pilih angka besar:</p>
+        <div class="scale-dots">
+          <span class="dot">1</span><span class="dot">2</span><span class="dot">3</span>
+          <span class="dot dot-good-odd">4</span><span class="dot dot-good-odd">5</span>
+          <span style="margin-left:5px;color:var(--emerald-800);">← Setuju / Sangat Setuju</span>
+        </div>
+      </div>
+      <div class="sus-box sus-even">
+        <h4>NOMOR GENAP (SUS-02, 04, 06, 08, 10) = NEGATIF</h4>
+        <p style="margin-bottom:0;">Mengukur kerumitan &amp; kebingungan. Jika sistem <strong>mudah &amp; TIDAK rumit</strong>, pilih angka kecil:</p>
+        <div class="scale-dots">
+          <span class="dot dot-good-even">1</span><span class="dot dot-good-even">2</span>
+          <span class="dot">3</span><span class="dot">4</span><span class="dot">5</span>
+          <span style="margin-left:5px;color:var(--rose-700);">← Tidak Setuju (Bagus!)</span>
+        </div>
+      </div>
+    </div>
+
+    <table class="std-table">
+      <thead>
+        <tr>
+          <th style="width:66px;">Kode</th>
+          <th style="width:105px;">Pola</th>
+          <th>Pernyataan Resmi di Google Form</th>
+          <th style="width:125px;">Jika Sistem Baik</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td><strong>SUS-01</strong></td><td class="ok-mark">Ganjil (Positif)</td><td>Saya berpikir bahwa saya ingin sering menggunakan sistem ini (TernakVerse).</td><td>Pilih <strong>4 atau 5</strong></td></tr>
+        <tr><td><strong>SUS-02</strong></td><td style="color:var(--rose-700);font-weight:700;">Genap (Negatif)</td><td>Saya merasa sistem ini <strong>terlalu rumit</strong> untuk digunakan.</td><td>Pilih <strong>1 atau 2</strong></td></tr>
+        <tr><td><strong>SUS-03</strong></td><td class="ok-mark">Ganjil (Positif)</td><td>Saya merasa sistem ini mudah digunakan.</td><td>Pilih <strong>4 atau 5</strong></td></tr>
+        <tr><td><strong>SUS-04</strong></td><td style="color:var(--rose-700);font-weight:700;">Genap (Negatif)</td><td>Saya <strong>membutuhkan bantuan teknis</strong> dari orang lain untuk dapat menggunakan sistem ini.</td><td>Pilih <strong>1 atau 2</strong></td></tr>
+        <tr><td><strong>SUS-05</strong></td><td class="ok-mark">Ganjil (Positif)</td><td>Saya merasa berbagai fungsi dalam sistem ini terintegrasi dengan sangat baik.</td><td>Pilih <strong>4 atau 5</strong></td></tr>
+        <tr><td><strong>SUS-06</strong></td><td style="color:var(--rose-700);font-weight:700;">Genap (Negatif)</td><td>Saya merasa ada <strong>terlalu banyak hal yang tidak konsisten</strong> pada sistem ini.</td><td>Pilih <strong>1 atau 2</strong></td></tr>
+        <tr><td><strong>SUS-07</strong></td><td class="ok-mark">Ganjil (Positif)</td><td>Saya membayangkan bahwa kebanyakan orang akan belajar menggunakan sistem ini dengan sangat cepat.</td><td>Pilih <strong>4 atau 5</strong></td></tr>
+        <tr><td><strong>SUS-08</strong></td><td style="color:var(--rose-700);font-weight:700;">Genap (Negatif)</td><td>Saya merasa sistem ini <strong>sangat membingungkan / canggung</strong> saat digunakan.</td><td>Pilih <strong>1 atau 2</strong></td></tr>
+        <tr><td><strong>SUS-09</strong></td><td class="ok-mark">Ganjil (Positif)</td><td>Saya merasa sangat percaya diri menggunakan sistem ini.</td><td>Pilih <strong>4 atau 5</strong></td></tr>
+        <tr><td><strong>SUS-10</strong></td><td style="color:var(--rose-700);font-weight:700;">Genap (Negatif)</td><td>Saya <strong>perlu mempelajari banyak hal terlebih dahulu</strong> sebelum dapat menggunakan sistem ini.</td><td>Pilih <strong>1 atau 2</strong></td></tr>
+      </tbody>
+    </table>
+
+    <h3>7.3 Rekomendasi Go-Live, Temuan Teknis &amp; Upload Bukti Screenshot</h3>
+    <div class="callout callout-emerald">
+      <div class="callout-title">Checklist Pengisian Akhir Sebelum Klik "Kirim"</div>
+      <p style="margin-bottom:3px;"><strong>1. Rekomendasi Kelayakan Peluncuran (Go-Live):</strong> Pilih <em>LULUS PENUH (Go-Live Ready)</em>, <em>LULUS BERSYARAT (Conditional Pass)</em>, atau <em>BELUM LULUS (Hold / Remediasi)</em>.</p>
+      <p style="margin-bottom:3px;"><strong>2. Temuan Teknis / Kendala / Bug (Opsional):</strong> Sebutkan kode TC (mis. <code>TC-007</code>) beserta kronologi jika ada kendala, atau isi <code>-</code> bila lancar.</p>
+      <p style="margin-bottom:0;"><strong>3. Bukti Screenshot / Dokumentasi Pengujian (Opsional):</strong> Unggah hingga 5 berkas gambar (PNG/JPG) atau PDF (maks. 10 MB). Pastikan browser Anda <strong>sudah login akun Google/Gmail</strong> agar fitur upload aktif. Terakhir, klik tombol <strong>Kirim</strong>.</p>
+    </div>
+  </section>
+
+  <!-- ==================== BAB 8 ==================== -->
+  <section class="chapter chapter-break">
+    <div class="chapter-header">
+      <span class="chapter-badge">BAB 8</span>
+      <h2>Matriks Ringkas Kasus Uji &amp; Alur Tindak Lanjut Panitia</h2>
+    </div>
+
+    <h3>8.1 Matriks Cakupan Kasus Uji per Peran</h3>
+    <table class="std-table">
+      <thead>
+        <tr>
+          <th style="width:65px;">Kode</th>
+          <th>Ringkasan Skenario Uji</th>
+          <th class="center">Publik (2A)</th>
+          <th class="center">Staff (2B)</th>
+          <th class="center">Admin (2C)</th>
+          <th class="center">Super Admin (2D)</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td><strong>TC-001</strong></td><td>Autentikasi &amp; Isolasi Hak Akses RBAC</td><td class="center no-mark">—</td><td class="center ok-mark">✓</td><td class="center ok-mark">✓</td><td class="center ok-mark">✓</td></tr>
+        <tr><td><strong>TC-002</strong></td><td>Peta WebGIS, Layer Tematik &amp; Fasilitas RPH/Puskeswan</td><td class="center ok-mark">✓</td><td class="center ok-mark">✓</td><td class="center ok-mark">✓</td><td class="center ok-mark">✓</td></tr>
+        <tr><td><strong>TC-003</strong></td><td>Sebaran Penyakit Hewan (<code>Semua</code>/<code>PMK</code>/<code>LSD</code>), EWS &amp; Zonasi Risiko Choropleth</td><td class="center ok-mark">✓</td><td class="center ok-mark">✓</td><td class="center ok-mark">✓</td><td class="center ok-mark">✓</td></tr>
+        <tr><td><strong>TC-004</strong></td><td>Rekapitulasi Statistik, Produksi &amp; Dashboard Eksekutif</td><td class="center no-mark">—</td><td class="center ok-mark">✓</td><td class="center ok-mark">✓</td><td class="center ok-mark">✓</td></tr>
+        <tr><td><strong>TC-005</strong></td><td>Asisten AI Veteriner VETA &amp; Kontak CS Puskeswan</td><td class="center ok-mark">✓</td><td class="center ok-mark">✓</td><td class="center ok-mark">✓</td><td class="center ok-mark">✓</td></tr>
+        <tr><td><strong>TC-006</strong></td><td>Master Data (Komoditas, Penyakit, RPH) &amp; CS Puskeswan</td><td class="center no-mark">—</td><td class="center no-mark">—</td><td class="center no-mark">—</td><td class="center ok-mark">✓</td></tr>
+        <tr><td><strong>TC-007</strong></td><td>Survei Triwulanan (termasuk nilai <code>0</code>) &amp; Fasilitas RPH</td><td class="center no-mark">—</td><td class="center no-mark">—</td><td class="center ok-mark">✓</td><td class="center ok-mark">✓</td></tr>
+        <tr><td><strong>TC-008</strong></td><td>Ekspor Laporan (6 CSV Staff; PDF/Excel/KUGI/ISO Admin) &amp; Evaluasi UAT</td><td class="center no-mark">—</td><td class="center ok-mark">✓</td><td class="center ok-mark">✓</td><td class="center ok-mark">✓</td></tr>
+        <tr><td><strong>TC-009</strong></td><td>Keamanan Akses / RBAC (39/39 Izin + UAT) / Governance / Audit</td><td class="center ok-mark">✓</td><td class="center ok-mark">✓</td><td class="center ok-mark">✓</td><td class="center ok-mark">✓</td></tr>
+        <tr><td><strong>TC-010</strong></td><td>Responsivitas Mobile, Mode Gelap/Terang &amp; Lintas Peramban</td><td class="center ok-mark">✓</td><td class="center ok-mark">✓</td><td class="center ok-mark">✓</td><td class="center ok-mark">✓</td></tr>
+        <tr style="background:#ecfdf5;font-weight:700;">
+          <td colspan="2">Total Kasus Uji yang Ditampilkan Otomatis per Peran</td>
+          <td class="center">5 TC</td>
+          <td class="center">8 TC</td>
+          <td class="center">9 TC</td>
+          <td class="center">10 TC</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h3>8.2 Tindak Lanjut Hasil Pengujian oleh Panitia UAT</h3>
+    <div class="callout callout-slate">
+      <div class="callout-title">Dari Google Form menuju Dasbor Evaluasi UAT TernakVerse</div>
+      <ol class="step-list" style="font-size:9pt;">
+        <li>Seluruh jawaban peserta tersimpan otomatis ke dalam <strong>Google Sheet Respons UAT</strong> dan bukti gambar tersimpan di folder Google Drive Panitia.</li>
+        <li>Panitia mengunduh berkas respons dalam format <code>.xlsx</code> atau <code>.csv</code>, lalu mengunggahnya melalui tombol <strong>Import Hasil UAT dari Google Form</strong> pada menu <strong>Evaluasi UAT</strong> (<code>/p/tv-8f4a2c/evaluasi</code>).</li>
+        <li>Sistem menghitung otomatis persentase kelulusan tiap kasus uji serta skor rata-rata kepuasan pengguna (SUS) sebagai bahan rapat penetapan berita acara peluncuran resmi (<em>Go-Live</em>) TernakVerse Kabupaten Banyumas.</li>
+      </ol>
+    </div>
+  </section>
+
+</body>
+</html>
