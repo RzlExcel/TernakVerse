@@ -526,7 +526,8 @@ final class ResponsiveLayoutContractsTest extends TestCase
 
         $required = [
             'function downloadMultiSheetExcel()',
-            'window.location.href = `/internal/laporan/ekspor-excel?tahun=${tahun}`;',
+            '/internal/laporan/ekspor-excel?',
+            'buildExportPeriodQuery(tahun)',
         ];
 
         foreach ($required as $snippet) {

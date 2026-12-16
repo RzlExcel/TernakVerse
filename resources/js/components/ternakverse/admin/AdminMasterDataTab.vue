@@ -1305,10 +1305,10 @@ onMounted(() => {
                     </div>
                     <div>
                         <h1 class="font-display font-extrabold text-2xl md:text-3xl tracking-tight text-[#171B17] dark:text-[#F5F5F5]">
-                            Pusat Manajemen Master Data Peternakan
+                            Pengaturan Data Pokok Peternakan
                         </h1>
                         <p class="text-xs text-[#737B71] dark:text-[#858585] mt-0.5">
-                            Konfigurasi dinamis komoditas, fasilitas peternakan (RPH, Puskeswan, Pasar Hewan), dan alokasi luas lahan HMT 27 Kecamatan Banyumas.
+                            Kelola daftar jenis ternak, lokasi layanan (RPH, Puskeswan, Pasar Hewan), dan luas lahan pakan hijau di 27 kecamatan Banyumas.
                         </p>
                     </div>
                 </div>
@@ -1377,12 +1377,12 @@ onMounted(() => {
 
             <div class="p-4 rounded-xl bg-white dark:bg-[#111111] border border-[#E0E4DD] dark:border-[#1E1E1E] shadow-xs space-y-1">
                 <div class="flex items-center justify-between text-xs text-[#737B71] dark:text-[#858585]">
-                    <span>Master Penyakit &amp; EWS</span>
+                    <span>Penyakit &amp; Peringatan Dini</span>
                     <Activity class="w-4 h-4 text-rose-500" />
                 </div>
                 <div class="font-display font-extrabold text-2xl text-[#171B17] dark:text-[#F5F5F5]">
                     {{ diseases.length }}
-                    <span class="text-xs font-normal text-[#737B71] dark:text-[#858585]">PHMS</span>
+                    <span class="text-xs font-normal text-[#737B71] dark:text-[#858585]">jenis penyakit</span>
                 </div>
                 <div class="text-[11px] text-[#737B71] dark:text-[#858585]">
                     Bahaya Tinggi: <span class="font-semibold text-rose-600 dark:text-rose-400">{{ diseases.filter(d => d.tingkat_bahaya === 'Sangat Tinggi' || d.tingkat_bahaya === 'Tinggi').length }}</span> jenis
@@ -1419,7 +1419,7 @@ onMounted(() => {
                 "
             >
                 <Layers class="w-4 h-4" :class="activeTab === 'komoditas' ? 'text-blue-500' : ''" />
-                <span>Master Komoditas</span>
+                <span>Jenis Ternak</span>
                 <span class="px-1.5 py-0.2 rounded-full text-[10px] bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 font-mono">
                     {{ commodities.length }}
                 </span>
@@ -1470,7 +1470,7 @@ onMounted(() => {
                 "
             >
                 <Activity class="w-4 h-4" :class="activeTab === 'penyakit' ? 'text-rose-500' : ''" />
-                <span>Master Penyakit &amp; EWS</span>
+                <span>Penyakit &amp; Peringatan Dini</span>
                 <span class="px-1.5 py-0.2 rounded-full text-[10px] bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20 font-mono">
                     {{ diseases.length }}
                 </span>
@@ -1487,7 +1487,7 @@ onMounted(() => {
                 "
             >
                 <Scale class="w-4 h-4" :class="activeTab === 'produksi' ? 'text-cyan-500' : ''" />
-                <span>Master Produksi</span>
+                <span>Kategori Hasil Ternak</span>
                 <span class="px-1.5 py-0.2 rounded-full text-[10px] bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border border-cyan-500/20 font-mono">
                     {{ productionCategories.length }}
                 </span>
@@ -1919,10 +1919,10 @@ onMounted(() => {
                     <div>
                         <h2 class="font-display font-bold text-lg text-[#171B17] dark:text-[#F5F5F5] flex items-center gap-2">
                             <Activity class="w-5 h-5 text-rose-500" />
-                            <span>Master Data Penyakit Hewan &amp; Ambang Batas EWS</span>
+                            <span>Daftar Penyakit Hewan &amp; Batas Peringatan Dini</span>
                         </h2>
                         <p class="text-xs text-[#737B71] dark:text-[#858585] mt-0.5">
-                            Konfigurasi Penyakit Hewan Menular Strategis (PHMS), masa inkubasi (jendela hari aktif), dan ambang batas peringatan dini zonasi risiko wilayah.
+                            Atur jenis penyakit hewan menular, lama pemantauan kasus aktif, dan batas jumlah kasus untuk status zona waspada atau bahaya wilayah.
                         </p>
                     </div>
 
@@ -1971,8 +1971,8 @@ onMounted(() => {
                                 <th scope="col" class="px-4 py-3">Kode</th>
                                 <th scope="col" class="px-4 py-3">Nama Penyakit &amp; Latin</th>
                                 <th scope="col" class="px-4 py-3">Hewan Rentan</th>
-                                <th scope="col" class="px-4 py-3 text-center">Masa Inkubasi</th>
-                                <th scope="col" class="px-4 py-3 text-center">Ambang Status EWS</th>
+                                <th scope="col" class="px-4 py-3 text-center">Lama Pemantauan</th>
+                                <th scope="col" class="px-4 py-3 text-center">Batas Status Peringatan</th>
                                 <th scope="col" class="px-4 py-3 text-center">Tingkat Bahaya</th>
                                 <th scope="col" class="px-4 py-3 text-right">Aksi</th>
                             </tr>
@@ -2028,7 +2028,7 @@ onMounted(() => {
                                             type="button"
                                             @click="openEditDiseaseModal(d)"
                                             class="h-7 px-2.5 rounded-md border border-[#E0E4DD] dark:border-[#242424] hover:bg-[#EDEFEB] dark:hover:bg-[#1E1E1E] text-[#171B17] dark:text-[#F5F5F5] font-semibold flex items-center gap-1 cursor-pointer transition-colors"
-                                            title="Ubah parameter penyakit & EWS"
+                                            title="Ubah pengaturan penyakit & batas peringatan"
                                         >
                                             <Edit2 class="w-3 h-3 text-[#00D084]" />
                                             <span>Edit</span>
@@ -2065,10 +2065,10 @@ onMounted(() => {
                     <div>
                         <h2 class="font-display font-bold text-lg text-[#171B17] dark:text-[#F5F5F5] flex items-center gap-2">
                             <Scale class="w-5 h-5 text-cyan-500" />
-                            <span>Master Kategori Produksi Peternakan</span>
+                            <span>Daftar Kategori Hasil Ternak</span>
                         </h2>
                         <p class="text-xs text-[#737B71] dark:text-[#858585] mt-0.5">
-                            Klasifikasi kategori komoditas hasil peternakan (daging, susu, telur, madu, wol, kulit) beserta satuan standar pengukuran resmi Kabupaten Banyumas.
+                            Pengelompokan jenis hasil peternakan (daging, susu, telur, madu, wol, kulit) beserta satuan ukur resmi Kabupaten Banyumas.
                         </p>
                     </div>
 
@@ -2177,7 +2177,7 @@ onMounted(() => {
                             <Layers class="w-4 h-4" />
                         </div>
                         <h3 class="font-display font-bold text-base text-[#171B17] dark:text-[#F5F5F5]">
-                            {{ isEditingKomoditas ? 'Ubah Master Komoditas' : 'Tambah Komoditas Baru' }}
+                            {{ isEditingKomoditas ? 'Ubah Data Jenis Ternak' : 'Tambah Jenis Ternak Baru' }}
                         </h3>
                     </div>
                     <button
@@ -2193,7 +2193,7 @@ onMounted(() => {
                 <div class="space-y-4 text-xs">
                     <div>
                         <label class="block font-semibold text-[#171B17] dark:text-[#F5F5F5] mb-1">
-                            Kode Komoditas (Uppercase)
+                            Kode Jenis Ternak (Huruf Kapital)
                         </label>
                         <input
                             v-model="komoditasForm.kode"
@@ -2721,7 +2721,7 @@ onMounted(() => {
                             <Activity class="w-4 h-4" />
                         </div>
                         <h3 class="font-display font-bold text-base text-[#171B17] dark:text-[#F5F5F5]">
-                            {{ isEditingDisease ? 'Ubah Data Penyakit & Ambang EWS' : 'Tambah Penyakit Baru' }}
+                            {{ isEditingDisease ? 'Ubah Data Penyakit & Batas Peringatan' : 'Tambah Penyakit Baru' }}
                         </h3>
                     </div>
                     <button
@@ -2738,7 +2738,7 @@ onMounted(() => {
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
                             <label class="block font-semibold text-[#171B17] dark:text-[#F5F5F5] mb-1">
-                                Kode Penyakit (Uppercase) *
+                                Kode Penyakit (Huruf Kapital) *
                             </label>
                             <input
                                 v-model="diseaseForm.kode"
@@ -2804,7 +2804,7 @@ onMounted(() => {
                     <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
                         <div>
                             <label class="block font-semibold text-[#171B17] dark:text-[#F5F5F5] mb-1">
-                                Masa Inkubasi / Jendela Aktif (Hari) *
+                                Lama Pemantauan Kasus Aktif (Hari) *
                             </label>
                             <input
                                 v-model="diseaseForm.masa_inkubasi_hari"
@@ -2814,13 +2814,13 @@ onMounted(() => {
                                 class="w-full h-9 px-3 rounded-lg bg-[#F4F5F2] dark:bg-[#1E1E1E] border border-[#E0E4DD] dark:border-[#293129] text-[#171B17] dark:text-[#F5F5F5] font-mono focus:outline-none focus:border-[#00D084]"
                             />
                             <p class="text-[10px] text-[#737B71] dark:text-[#858585] mt-0.5">
-                                Rentang hari rekaman kasus dianggap aktif dalam kalkulasi zonasi.
+                                Jumlah hari suatu kasus masih dihitung aktif untuk menentukan status wilayah.
                             </p>
                         </div>
 
                         <div>
                             <label class="block font-semibold text-[#171B17] dark:text-[#F5F5F5] mb-1">
-                                Ambang Kasus Kuning (Waspada) *
+                                Batas Kasus Kuning (Waspada) *
                             </label>
                             <input
                                 v-model="diseaseForm.ambang_kuning"
@@ -2830,13 +2830,13 @@ onMounted(() => {
                                 class="w-full h-9 px-3 rounded-lg bg-[#F4F5F2] dark:bg-[#1E1E1E] border border-[#E0E4DD] dark:border-[#293129] text-[#171B17] dark:text-[#F5F5F5] font-mono focus:outline-none focus:border-[#00D084]"
                             />
                             <p class="text-[10px] text-[#737B71] dark:text-[#858585] mt-0.5">
-                                Kasus 1 s/d ambang ini = Zona Kuning.
+                                Jumlah kasus 1 sampai batas ini masuk Zona Kuning (Waspada).
                             </p>
                         </div>
 
                         <div>
                             <label class="block font-semibold text-[#171B17] dark:text-[#F5F5F5] mb-1">
-                                Ambang Kasus Merah (Bahaya) *
+                                Batas Kasus Merah (Bahaya) *
                             </label>
                             <input
                                 v-model="diseaseForm.ambang_merah"
@@ -2846,7 +2846,7 @@ onMounted(() => {
                                 class="w-full h-9 px-3 rounded-lg bg-[#F4F5F2] dark:bg-[#1E1E1E] border border-[#E0E4DD] dark:border-[#293129] text-[#171B17] dark:text-[#F5F5F5] font-mono focus:outline-none focus:border-[#00D084]"
                             />
                             <p class="text-[10px] text-[#737B71] dark:text-[#858585] mt-0.5">
-                                Minimal kasus Zona Merah (wajib lebih besar dari ambang kuning).
+                                Minimal kasus Zona Merah/Bahaya (harus lebih besar dari batas kuning).
                             </p>
                         </div>
                     </div>

@@ -143,18 +143,24 @@ class DinasDashboardController extends Controller
                 ->keyBy('kecamatan_id');
 
             // 3. Agregat Produksi (Daging, Susu, Telur) per Kecamatan
+            $normalizedKomoditas = $komoditasKode !== null ? strtoupper(trim((string) $komoditasKode)) : '';
+            $isAllKomoditas = $normalizedKomoditas === '' || in_array($normalizedKomoditas, ['ALL', 'SEMUA'], true);
+
             $prodQuery = DB::table('produksi_ternak as pt')
                 ->join('desa as d', 'd.id', '=', 'pt.desa_id')
                 ->join('kategori_produksi as kp', 'kp.id', '=', 'pt.kategori_produksi_id')
+                ->join('komoditas as k', 'k.id', '=', 'pt.komoditas_id')
                 ->when($tahunInt !== null, fn ($q) => $q->where('pt.tahun', '=', $tahunInt))
-                ->when($triwulan !== null, fn ($q) => $q->where('pt.triwulan', '=', $triwulan));
+                ->when($triwulan !== null, fn ($q) => $q->where('pt.triwulan', '=', $triwulan))
+                ->when(! $isAllKomoditas, fn ($q) => $q->where('k.kode', '=', $normalizedKomoditas));
+
+            $this->analyticsService->applyCanonicalProductionFilter($prodQuery, 'kp', 'k');
+
             $produksiMap = $prodQuery->groupBy('d.kecamatan_id')
-                ->select(
-                    'd.kecamatan_id',
-                    DB::raw("COALESCE(SUM(CASE WHEN LOWER(kp.nama) = 'daging' THEN pt.jumlah_produksi ELSE 0 END), 0) as prod_daging"),
-                    DB::raw("COALESCE(SUM(CASE WHEN LOWER(kp.nama) = 'susu' THEN pt.jumlah_produksi ELSE 0 END), 0) as prod_susu"),
-                    DB::raw("COALESCE(SUM(CASE WHEN LOWER(kp.nama) = 'telur' THEN pt.jumlah_produksi ELSE 0 END), 0) as prod_telur")
-                )
+                ->select(array_merge(
+                    ['d.kecamatan_id'],
+                    $this->analyticsService->canonicalProductionSumExpressions('pt', 'kp', 'k', 'prod_daging', 'prod_susu', 'prod_telur')
+                ))
                 ->get()
                 ->keyBy('kecamatan_id');
 
@@ -204,7 +210,7 @@ class DinasDashboardController extends Controller
                 ->get();
 
             // 6. Ambil interval kuantil choropleth untuk pewarnaan dinamis
-            $targetKomoditas = $komoditasKode ?: 'SAPI_POTONG';
+            $targetKomoditas = $normalizedKomoditas !== '' ? $normalizedKomoditas : 'SAPI_POTONG';
             if ($tahunInt !== null) {
                 $choropleth = $this->analyticsService->calculateChoroplethIntervals($tahunInt, $triwulan, $targetKomoditas);
                 $choroLookup = collect($choropleth['data'])->keyBy('kecamatan_id');
@@ -216,7 +222,7 @@ class DinasDashboardController extends Controller
             $ambangMerahMin = $ewsThresholds['ambang_merah_min'];
             $ambangKuningMin = $ewsThresholds['ambang_kuning_min'];
 
-            $features = $rows->map(function ($row) use ($komoditasKode, $choroLookup, $populasiMap, $kasusMap, $produksiMap, $zonaMap, $ambangMerahMin, $ambangKuningMin, $canPop, $canProd, $canDisease, $canEws) {
+            $features = $rows->map(function ($row) use ($normalizedKomoditas, $choroLookup, $populasiMap, $kasusMap, $produksiMap, $zonaMap, $ambangMerahMin, $ambangKuningMin, $canPop, $canProd, $canDisease, $canEws) {
                 $kecId = (int) $row->objectid;
                 $popInfo = $populasiMap->get($kecId);
                 $kasusInfo = $kasusMap->get($kecId);
@@ -250,7 +256,7 @@ class DinasDashboardController extends Controller
                 $telurButir = (float) ($prodInfo->prod_telur ?? 0);
 
                 // Filter nilai populasi jika komoditas spesifik diminta
-                $populasiNilai = match ($komoditasKode) {
+                $populasiNilai = match ($normalizedKomoditas) {
                     'SAPI_POTONG' => $popSapiPotong,
                     'SAPI_PERAH' => $popSapiPerah,
                     'KAMBING' => $popKambing,

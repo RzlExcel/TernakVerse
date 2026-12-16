@@ -17,6 +17,7 @@ Promoted from `.agents/memory/lessons.md` (helpful >= 2 and harmful 0, or a veri
 - Exempt Super Admin and auth routes when attaching maintenance and firewall middleware, preventing operator lockout during emergency maintenance. (L-0067)
 - Use DatabaseTransactions and dynamic email generators in Eloquent factory tests against PostgreSQL to prevent duplicate key constraint violations on repeated runs. (L-0072)
 - Wrap CSRF tokens in Inertia::always() and sync to document meta on navigation, preventing 419 errors from client navigation skipping head reloads and raw encrypted XSRF cookie mismatches. (L-0091)
+- Verify SQL, Eloquent, and PostGIS column identifiers, constraint casing, and spatial casts directly against existing migrations before writing specs or schema docs. (L-0033)
 
 ## Tooling (this machine)
 - Explicitly bind server.host to '127.0.0.1' in vite.config.ts on Windows, because default IPv6 loopback ([::1]) causes connection timeouts and asset loading freezes. (L-0049)

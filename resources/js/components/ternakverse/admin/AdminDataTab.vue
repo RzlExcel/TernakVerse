@@ -166,7 +166,7 @@ function getCommoditySubDetails(kec: KecamatanData): string {
                     Katalog Komoditas &amp; Bibit Ternak
                 </h1>
                 <p class="text-xs text-[#6E776D] dark:text-[#B3B3B3] mt-0.5">
-                    Kelola data rumpun ternak sapi perah FH, sapi potong, kambing, domba, unggas/ayam broiler, dan status zonasi EWS 27 kecamatan
+                    Kelola data rumpun ternak sapi perah FH, sapi potong, kambing, domba, unggas/ayam broiler, dan status risiko penyakit 27 kecamatan
                 </p>
             </div>
 
@@ -229,15 +229,15 @@ function getCommoditySubDetails(kec: KecamatanData): string {
                         <ChevronDown class="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[#6E776D] dark:text-[#858585] w-3.5 h-3.5" />
                     </div>
 
-                    <!-- 3. Dropdown Filter Status Zonasi EWS -->
+                    <!-- 3. Dropdown Filter Status Risiko Penyakit -->
                     <div v-if="can('disease.view')" class="relative w-full sm:w-44 flex-shrink-0">
                         <select
                             :value="props.selectedZonaFilter"
                             @change="emit('update:selectedZonaFilter', ($event.target as HTMLSelectElement).value)"
                             class="w-full h-9 bg-white dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-lg pl-3 pr-7 text-xs font-medium text-[#171B17] dark:text-[#F5F5F5] outline-none focus:border-[#00D084] cursor-pointer transition-colors appearance-none truncate"
-                            title="Filter Status Zonasi EWS"
+                            title="Filter Status Risiko Penyakit"
                         >
-                            <option value="semua" class="bg-white dark:bg-[#181818] text-[#171B17] dark:text-[#F5F5F5]">Semua Status Zonasi</option>
+                            <option value="semua" class="bg-white dark:bg-[#181818] text-[#171B17] dark:text-[#F5F5F5]">Semua Status Risiko</option>
                             <option value="bahaya" class="bg-white dark:bg-[#181818] text-[#171B17] dark:text-[#F5F5F5]">Zona Merah (Bahaya)</option>
                             <option value="waspada" class="bg-white dark:bg-[#181818] text-[#171B17] dark:text-[#F5F5F5]">Zona Kuning (Waspada)</option>
                             <option value="aman" class="bg-white dark:bg-[#181818] text-[#171B17] dark:text-[#F5F5F5]">Zona Hijau (Aman)</option>
@@ -304,7 +304,7 @@ function getCommoditySubDetails(kec: KecamatanData): string {
                             <th class="py-3 px-4 text-[#444C43] dark:text-[#B3B3B3]">KATEGORI</th>
                             <th class="py-3 px-4 text-[#444C43] dark:text-[#B3B3B3]">POPULASI (EKOR)</th>
                             <th class="py-3 px-4 text-[#444C43] dark:text-[#B3B3B3]">TAHUN</th>
-                            <th class="py-3 px-4 text-[#444C43] dark:text-[#B3B3B3]">STATUS ZONA EWS</th>
+                            <th class="py-3 px-4 text-[#444C43] dark:text-[#B3B3B3]">STATUS RISIKO PENYAKIT</th>
                             <th class="py-3 px-4 text-[#444C43] dark:text-[#B3B3B3]">TERAKHIR DIPERBARUI</th>
                             <th class="py-3 px-4 text-right text-[#444C43] dark:text-[#B3B3B3]">AKSI</th>
                         </tr>
@@ -393,7 +393,7 @@ function getCommoditySubDetails(kec: KecamatanData): string {
                                 {{ kec.tahun ? `${kec.tahun} TW ${kec.triwulan || 1}` : (props.selectedYear === 'all' ? '2024 - 2026' : (props.selectedYear || 2026)) }}
                             </td>
 
-                            <!-- Status Zona EWS -->
+                            <!-- Status Risiko Penyakit -->
                             <td class="py-3.5 px-4">
                                 <template v-if="can('disease.view')">
                                     <span

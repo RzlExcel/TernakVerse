@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted, watch, onUnmounted, computed } from 'vue';
+import { ref, onMounted, watch, onUnmounted, onActivated, computed } from 'vue';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import banyumasKecamatanGeoJson from '../../data/banyumas_kecamatan_web.json';
@@ -37,6 +37,7 @@ interface FacilityItem {
     jenis_hewan_potong?: string;
     wilayah_binaan?: string;
     penanggung_jawab?: string;
+    dokter_hewan_penanggungjawab?: string;
     nomor_kontak?: string;
     hari_pasaran?: string;
     kapasitas?: number;
@@ -1592,10 +1593,22 @@ defineExpose({
     invalidateSize: () => map?.invalidateSize(),
 });
 
-// Watch props
-watch(
-    () => [props.selectedMetric, props.quantiles, props.currentRole, activeKecamatanList.value],
-    () => {
+type SyncTask = 'choropleth' | 'layers' | 'facilities';
+const dirtySyncTasks = new Set<SyncTask>();
+let syncRafId: number | null = null;
+let isUnmounted = false;
+
+function flushDirtySyncTasks() {
+    syncRafId = null;
+    if (isUnmounted) {
+        dirtySyncTasks.clear();
+        return;
+    }
+
+    const tasks = Array.from(dirtySyncTasks);
+    dirtySyncTasks.clear();
+
+    if (tasks.includes('choropleth')) {
         if (props.layerStates?.batasKecamatan !== false && map) {
             renderOfficialGeoJson();
         }
@@ -1604,8 +1617,54 @@ watch(
         syncHeatmapLayer();
         syncFacilitiesLayer();
         syncSelectedBadge();
+    }
+
+    if (tasks.includes('layers')) {
+        syncOuterCountyLayer();
+        syncKecamatanLayer();
+        if (!tasks.includes('choropleth')) {
+            syncDesaLayer();
+            syncHeatmapLayer();
+            syncFacilitiesLayer();
+        }
+        syncTransportLayer();
+    }
+
+    if (tasks.includes('facilities') && !tasks.includes('choropleth') && !tasks.includes('layers')) {
+        syncFacilitiesLayer();
+    }
+}
+
+function scheduleSyncTask(task: SyncTask) {
+    if (isUnmounted) return;
+    dirtySyncTasks.add(task);
+    if (syncRafId !== null) return;
+
+    if (typeof requestAnimationFrame === 'function') {
+        syncRafId = requestAnimationFrame(() => {
+            flushDirtySyncTasks();
+        });
+    } else {
+        syncRafId = -1;
+        Promise.resolve().then(() => {
+            flushDirtySyncTasks();
+        });
+    }
+}
+
+// Watch props (shallow/signature getters coalesced via rAF)
+watch(
+    () => {
+        const metricId = props.selectedMetric.id;
+        const kecSig = activeKecamatanList.value
+            .map(
+                (k) =>
+                    `${k.id}:${getKecamatanMetricValue(k, metricId)}:${k.zona ?? ''}:${k.kasus_tahun ?? k.tahun ?? ''}:${k.pmk ?? ''}:${k.lsd ?? ''}`
+            )
+            .join('|');
+        return `${metricId}:${props.selectedMetric.kategori}:${props.selectedMetric.satuan}|${props.quantiles.join(',')}|${props.currentRole}|${activeKecamatanList.value.length}|${kecSig}`;
     },
-    { deep: true }
+    () => scheduleSyncTask('choropleth')
 );
 
 watch(
@@ -1627,22 +1686,39 @@ watch(
 );
 
 watch(
-    () => props.layerStates,
-    () => {
-        syncOuterCountyLayer();
-        syncKecamatanLayer();
-        syncDesaLayer();
-        syncHeatmapLayer();
-        syncFacilitiesLayer();
-        syncTransportLayer();
-    },
-    { deep: true }
+    () =>
+        Object.entries(props.layerStates ?? {})
+            .sort(([a], [b]) => a.localeCompare(b))
+            .map(([k, v]) => `${k}:${v ? 1 : 0}`)
+            .join('|'),
+    () => scheduleSyncTask('layers')
 );
 
 watch(
-    () => props.facilities,
-    () => syncFacilitiesLayer(),
-    { deep: true }
+    () => {
+        const list = props.facilities ?? [];
+        return `${list.length}|${list
+            .map((f) =>
+                [
+                    f.id,
+                    f.lat,
+                    f.lng,
+                    f.status_operasional ?? '',
+                    f.tipe_fasilitas ?? f.tipe ?? f.jenis ?? '',
+                    f.nama ?? f.nama_rph ?? f.nama_puskeswan ?? f.nama_pasar ?? '',
+                    f.alamat_lengkap ?? f.alamat ?? '',
+                    f.kapasitas_potong_ekor_hari ?? '',
+                    f.kapasitas ?? f.kapasitas_tampung_ekor ?? '',
+                    f.jenis_hewan_potong ?? '',
+                    f.wilayah_binaan ?? '',
+                    f.nomor_kontak ?? '',
+                    f.penanggung_jawab ?? f.dokter_hewan_penanggungjawab ?? '',
+                    f.hari_pasaran ?? '',
+                ].join(':')
+            )
+            .join('|')}`;
+    },
+    () => scheduleSyncTask('facilities')
 );
 
 watch(
@@ -1670,7 +1746,17 @@ onMounted(() => {
     void loadPublicFacilities();
 });
 
+onActivated(() => {
+    map?.invalidateSize();
+});
+
 onUnmounted(() => {
+    isUnmounted = true;
+    dirtySyncTasks.clear();
+    if (syncRafId !== null && syncRafId !== -1 && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(syncRafId);
+    }
+    syncRafId = null;
     if (map) {
         try {
             map.remove();

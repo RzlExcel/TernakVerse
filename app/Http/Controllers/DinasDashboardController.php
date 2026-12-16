@@ -29,15 +29,34 @@ class DinasDashboardController extends Controller
      */
     public function index(Request $request): Response
     {
-        $tahun = (int) $request->query('tahun', 2026);
-        $rawTriwulan = $request->query('triwulan');
-        $triwulan = ($rawTriwulan === null || $rawTriwulan === '' || in_array(strtoupper(trim((string) $rawTriwulan)), ['SEMUA', 'ALL'], true))
-            ? null
-            : (int) $rawTriwulan;
-        $rawKomoditas = strtoupper(trim((string) $request->query('komoditas', 'SAPI_POTONG')));
-        $komoditasKode = preg_match('/^[A-Z0-9_]{1,50}$/', $rawKomoditas) === 1 ? $rawKomoditas : 'ALL';
+        $tahun = 2026;
+        $triwulan = null;
+        $komoditasKode = 'SAPI_POTONG';
 
         try {
+            $rawTahun = $request->query('tahun', 2026);
+            if (is_scalar($rawTahun) && is_numeric($rawTahun)) {
+                $tahun = max(2020, min(2100, (int) $rawTahun));
+            }
+
+            $rawTriwulan = $request->query('triwulan');
+            if (is_scalar($rawTriwulan)) {
+                $trimmedTriwulan = strtoupper(trim((string) $rawTriwulan));
+                if (preg_match('/^[1-4]$/', $trimmedTriwulan) === 1) {
+                    $triwulan = (int) $trimmedTriwulan;
+                }
+            }
+
+            $rawKomoditas = $request->query('komoditas', 'SAPI_POTONG');
+            if (is_scalar($rawKomoditas)) {
+                $normalizedKomoditas = strtoupper(trim((string) $rawKomoditas));
+                $komoditasKode = strlen($normalizedKomoditas) <= 64 && preg_match('/^[A-Z0-9_]{1,64}$/', $normalizedKomoditas) === 1
+                    ? $normalizedKomoditas
+                    : 'ALL';
+            } else {
+                $komoditasKode = 'ALL';
+            }
+
             // Ambil snapshot populasi terbaru untuk mendeteksi data sekaligus menentukan fallback periode dalam 1 kueri
             $latestPopulasi = DB::table('populasi_ternak')
                 ->select('tahun', 'triwulan')
@@ -68,8 +87,9 @@ class DinasDashboardController extends Controller
             }
 
             $isAllCommodities = in_array(strtoupper((string) $komoditasKode), ['SEMUA', 'ALL', ''], true);
+            $cacheKomoditasKey = $isAllCommodities ? 'all' : strtoupper((string) $komoditasKode);
 
-            $cacheKey = "dinas_dashboard_payload_v2_{$tahun}_".($triwulan ?? 'all')."_{$komoditasKode}";
+            $cacheKey = "dinas_dashboard_payload_v2_{$tahun}_".($triwulan ?? 'all')."_{$cacheKomoditasKey}";
             $dashboardData = Cache::remember($cacheKey, 300, function () use ($tahun, $triwulan, $komoditasKode, $isAllCommodities, $hasKecamatanRecords) {
                 // Hitung live carrying capacity Kabupaten Banyumas & 27 kecamatan
                 $carryingCapacity = $this->carryingCapacityService->calculateKabupaten($tahun, $triwulan);
@@ -81,18 +101,18 @@ class DinasDashboardController extends Controller
                 // Rincian spesifik produksi per kategori (Daging, Susu, Telur)
                 $prodTotalsQuery = DB::table('produksi_ternak as pt')
                     ->join('kategori_produksi as kp', 'kp.id', '=', 'pt.kategori_produksi_id')
+                    ->join('komoditas as k', 'k.id', '=', 'pt.komoditas_id')
                     ->where('pt.tahun', $tahun)
                     ->when($triwulan !== null, fn ($q) => $q->where('pt.triwulan', $triwulan));
 
+                $this->analyticsService->applyCanonicalProductionFilter($prodTotalsQuery, 'kp', 'k');
+
                 if (! $isAllCommodities) {
-                    $prodTotalsQuery->join('komoditas as k', 'k.id', '=', 'pt.komoditas_id')
-                        ->where('k.kode', $komoditasKode);
+                    $prodTotalsQuery->where('k.kode', $komoditasKode);
                 }
 
                 $prodTotals = $prodTotalsQuery->select(
-                    DB::raw("COALESCE(SUM(CASE WHEN LOWER(kp.nama) = 'daging' THEN pt.jumlah_produksi ELSE 0 END), 0) as total_daging"),
-                    DB::raw("COALESCE(SUM(CASE WHEN LOWER(kp.nama) = 'susu' THEN pt.jumlah_produksi ELSE 0 END), 0) as total_susu"),
-                    DB::raw("COALESCE(SUM(CASE WHEN LOWER(kp.nama) = 'telur' THEN pt.jumlah_produksi ELSE 0 END), 0) as total_telur")
+                    $this->analyticsService->canonicalProductionSumExpressions('pt', 'kp', 'k')
                 )->first();
 
                 if ($isAllCommodities) {
@@ -264,18 +284,25 @@ class DinasDashboardController extends Controller
                 $choroLookup = collect($choropleth['data'] ?? [])->keyBy('kecamatan_id');
 
                 // Agregat produksi per kecamatan
-                $prodPerKec = DB::table('produksi_ternak as pt')
+                $prodPerKecQuery = DB::table('produksi_ternak as pt')
                     ->join('desa as d', 'd.id', '=', 'pt.desa_id')
                     ->join('kategori_produksi as kp', 'kp.id', '=', 'pt.kategori_produksi_id')
+                    ->join('komoditas as k', 'k.id', '=', 'pt.komoditas_id')
                     ->where('pt.tahun', $tahun)
-                    ->when($triwulan !== null, fn ($q) => $q->where('pt.triwulan', $triwulan))
+                    ->when($triwulan !== null, fn ($q) => $q->where('pt.triwulan', $triwulan));
+
+                $this->analyticsService->applyCanonicalProductionFilter($prodPerKecQuery, 'kp', 'k');
+
+                if (! $isAllCommodities) {
+                    $prodPerKecQuery->where('k.kode', $komoditasKode);
+                }
+
+                $prodPerKec = $prodPerKecQuery
                     ->groupBy('d.kecamatan_id')
-                    ->select(
-                        'd.kecamatan_id',
-                        DB::raw("COALESCE(SUM(CASE WHEN LOWER(kp.nama) = 'daging' THEN pt.jumlah_produksi ELSE 0 END), 0) as total_daging"),
-                        DB::raw("COALESCE(SUM(CASE WHEN LOWER(kp.nama) = 'susu' THEN pt.jumlah_produksi ELSE 0 END), 0) as total_susu"),
-                        DB::raw("COALESCE(SUM(CASE WHEN LOWER(kp.nama) = 'telur' THEN pt.jumlah_produksi ELSE 0 END), 0) as total_telur")
-                    )
+                    ->select(array_merge(
+                        ['d.kecamatan_id'],
+                        $this->analyticsService->canonicalProductionSumExpressions('pt', 'kp', 'k')
+                    ))
                     ->get()
                     ->keyBy('kecamatan_id');
 

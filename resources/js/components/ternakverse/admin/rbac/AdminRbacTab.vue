@@ -92,20 +92,20 @@ const MODULE_DEFINITIONS: ModuleDefinition[] = [
     },
     {
         id: 'Early Warning System',
-        name: 'Early Warning System (EWS)',
-        description: 'Peringatan dini status zonasi wilayah (Hijau/Kuning/Merah) & ambang batas',
+        name: 'Peringatan Dini Wilayah (EWS)',
+        description: 'Peringatan dini status wilayah (Hijau/Kuning/Merah) & batas jumlah kasus',
         icon: Radio,
     },
     {
         id: 'Laporan',
-        name: 'Ekspor Laporan & Standar Geospasial',
-        description: 'Penerbitan rekapitulasi PDF, Excel, katalog KUGI BIG, dan metadata ISO 19115',
+        name: 'Ekspor Laporan & Data Peta',
+        description: 'Unduh laporan PDF, Excel, Paket Data Peta Standar Nasional, dan Info Peta Standar Internasional',
         icon: FileText,
     },
     {
         id: 'Audit Trail',
-        name: 'Audit Trail & Forensik',
-        description: 'Pemantauan riwayat log aktivitas pengguna, mutasi data, dan keamanan sistem',
+        name: 'Riwayat Aktivitas & Audit',
+        description: 'Pantau riwayat aktivitas pengguna, perubahan data, dan keamanan sistem',
         icon: History,
     },
     {
@@ -116,8 +116,8 @@ const MODULE_DEFINITIONS: ModuleDefinition[] = [
     },
     {
         id: 'RBAC',
-        name: 'RBAC & Hak Akses',
-        description: 'Konfigurasi peran dinamis, master izin akses, dan proteksi kebijakan sistem',
+        name: 'Peran & Hak Akses',
+        description: 'Pengaturan peran pengguna, daftar hak akses, dan pembatasan keamanan sistem',
         icon: Key,
     },
 ];
@@ -265,15 +265,15 @@ const DEFAULT_PERMISSIONS: PermissionItem[] = [
     },
     {
         slug: 'ews.manage_threshold',
-        name: 'Kelola Ambang Batas EWS',
+        name: 'Kelola Batas Peringatan Wilayah',
         module: 'Early Warning System',
-        description: 'Mengubah bobot scoring dan threshold status zonasi (Hijau/Kuning/Merah)',
+        description: 'Mengubah batas jumlah kasus untuk status zona wilayah (Hijau/Kuning/Merah)',
     },
     {
         slug: 'ews.recalculate',
-        name: 'Rekalkulasi Status EWS',
+        name: 'Hitung Ulang Status Wilayah',
         module: 'Early Warning System',
-        description: 'Memicu kalkulasi ulang algoritma zonasi epidemiologi wilayah',
+        description: 'Menghitung ulang status zona penyakit di seluruh wilayah berdasarkan data terbaru',
     },
 
     // 7. Laporan (5)
@@ -297,15 +297,15 @@ const DEFAULT_PERMISSIONS: PermissionItem[] = [
     },
     {
         slug: 'reports.export_kugi',
-        name: 'Ekspor Katalog KUGI',
+        name: 'Ekspor Paket Data Peta Standar Nasional',
         module: 'Laporan',
-        description: 'Mengekspor data geospasial sesuai standar KUGI BIG',
+        description: 'Mengunduh data peta peternakan sesuai standar nasional (BIG)',
     },
     {
         slug: 'reports.export_iso_xml',
-        name: 'Ekspor Metadata ISO 19115',
+        name: 'Ekspor Info Peta Standar Internasional',
         module: 'Laporan',
-        description: 'Mengekspor file metadata geospasial standar ISO 19115 XML',
+        description: 'Mengunduh berkas informasi peta sesuai standar internasional',
     },
 
     // 8. Audit Trail (2)
@@ -1059,7 +1059,7 @@ onMounted(() => {
                             Manajemen Role &amp; Hak Akses (Dynamic RBAC)
                         </h1>
                         <p class="text-xs text-[#737B71] dark:text-[#858585] mt-0.5">
-                            Konfigurasi matriks izin akses berbasis peran dan proteksi endpoint operasional
+                            Atur hak akses setiap peran pengguna agar fitur sistem hanya dibuka untuk petugas yang berwenang.
                         </p>
                     </div>
                 </div>
@@ -1221,7 +1221,7 @@ onMounted(() => {
                         <div class="flex items-center gap-2">
                             <span class="font-extrabold text-sm text-[#171B17] dark:text-[#F5F5F5]">{{ currentRole.name }}</span>
                             <span class="font-mono text-[10px] px-2 py-0.5 rounded bg-[#F4F5F2] dark:bg-[#111111] border border-[#E0E4DD] dark:border-[#1E1E1E] text-[#444C43] dark:text-[#B3B3B3]">
-                                slug: {{ currentRole.slug }}
+                                Kode Peran: {{ currentRole.slug }}
                             </span>
                             <span
                                 v-if="currentRole.is_system"
@@ -1242,14 +1242,14 @@ onMounted(() => {
                             class="px-3 py-1.5 rounded-lg bg-[#E8EBE5] dark:bg-amber-500/10 border border-[#CBD2C8] dark:border-amber-500/30 text-[#171B17] dark:text-amber-300 text-[11px] font-semibold flex items-center gap-1.5"
                         >
                             <Lock class="w-3.5 h-3.5 text-[#171B17] dark:text-amber-400 shrink-0" />
-                            <span>Read-Only Policy Aktif (Operasi Mutasi Terkunci)</span>
+                            <span>Mode Hanya-Baca Aktif (Perubahan Data Terkunci)</span>
                         </div>
                         <div
                             v-else-if="isSuperAdminRole(currentRole.slug)"
                             class="px-3 py-1.5 rounded-lg bg-[#E8EBE5] dark:bg-[#00D084]/10 border border-[#CBD2C8] dark:border-[#00D084]/30 text-[#171B17] dark:text-[#00D084] text-[11px] font-semibold flex items-center gap-1.5"
                         >
                             <ShieldCheck class="w-3.5 h-3.5 text-[#171B17] dark:text-[#00D084] shrink-0" />
-                            <span>Full Access Permanen (Read-Only Lock)</span>
+                            <span>Akses Penuh Permanen (Terkunci Sistem)</span>
                         </div>
                     </div>
                 </div>
@@ -1269,7 +1269,7 @@ onMounted(() => {
                         Super Administrator — Akses Penuh Permanen (Terkunci ON)
                     </p>
                     <p class="text-[#5F675D] dark:text-[#9CA3AF] leading-relaxed">
-                        Peran Super Administrator selalu memiliki seluruh 39 hak akses secara permanen untuk mencegah lockout sistem. Untuk mengonfigurasi izin granular, pilih peran <strong class="text-[#171B17] dark:text-[#F5F5F5]">Admin Dinas</strong>, <strong class="text-[#171B17] dark:text-[#F5F5F5]">Staff Dinas</strong>, atau peran kustom lainnya.
+                        Peran Super Administrator selalu memiliki seluruh hak akses secara permanen untuk mencegah akun pengelola terkunci keluar dari sistem. Untuk mengatur izin secara terpisah, pilih peran <strong class="text-[#171B17] dark:text-[#F5F5F5]">Admin Dinas</strong>, <strong class="text-[#171B17] dark:text-[#F5F5F5]">Staff Dinas</strong>, atau peran kustom lainnya.
                     </p>
                 </div>
             </div>
@@ -1489,7 +1489,7 @@ onMounted(() => {
                         <thead>
                             <tr class="border-b border-[#E0E4DD] dark:border-[#1E1E1E] text-[11px] font-bold text-[#737B71] dark:text-[#858585] uppercase tracking-wider bg-white dark:bg-[#181818]">
                                 <th class="py-3 px-4">Nama Peran</th>
-                                <th class="py-3 px-4">Slug Identifier</th>
+                                <th class="py-3 px-4">Kode Pengenal Peran</th>
                                 <th class="py-3 px-4">Deskripsi</th>
                                 <th class="py-3 px-4 text-center">Pengguna</th>
                                 <th class="py-3 px-4 text-center">Jumlah Izin</th>
@@ -1767,7 +1767,7 @@ onMounted(() => {
                     </div>
 
                     <div>
-                        <label class="block font-semibold text-[#444C43] dark:text-[#B3B3B3] mb-1">Slug Identifier *</label>
+                        <label class="block font-semibold text-[#444C43] dark:text-[#B3B3B3] mb-1">Kode Pengenal Peran *</label>
                         <input
                             v-model="roleForm.slug"
                             type="text"

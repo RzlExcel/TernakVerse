@@ -49,10 +49,20 @@ import {
     Upload,
 } from 'lucide-vue-next';
 
+interface RoleConfigItem {
+    value: string;
+    label: string;
+    short_label: string;
+    description: string;
+    applicable_test_cases: string[];
+    tc_count: number;
+}
+
 interface Props {
     initialMetrics?: Record<string, any>;
     testCases?: Record<string, string>;
     susQuestions?: Record<string | number, string>;
+    roleConfigs?: RoleConfigItem[];
     isEmbedded?: boolean;
 }
 
@@ -60,6 +70,7 @@ const props = withDefaults(defineProps<Props>(), {
     initialMetrics: undefined,
     testCases: undefined,
     susQuestions: undefined,
+    roleConfigs: undefined,
     isEmbedded: false,
 });
 
@@ -104,17 +115,52 @@ async function fetchWithCsrf(url: string, options: RequestInit = {}): Promise<Re
 // 1. DATA MASTER & DEFAULT FALLBACKS
 // ==========================================
 const DEFAULT_TEST_CASES: Record<string, string> = {
-    'TC-001': 'Autentikasi Pengguna & Kontrol Akses Berbasis Peran (RBAC)',
-    'TC-002': 'Eksplorasi Peta WebGIS & Filter Layer Tematik Peternakan',
-    'TC-003': 'Visualisasi Sebaran Penyakit Hewan & Analisis Radius Zonasi',
-    'TC-004': 'Rekapitulasi Statistik Populasi & Produksi Peternakan',
-    'TC-005': 'Interaksi Asisten AI Veteriner Pintar & Handshake RAG Query',
-    'TC-006': 'Pengelolaan Master Data Komoditas & Fasilitas RPH',
-    'TC-007': 'Pencatatan Survei Triwulanan & Pembaruan Populasi',
-    'TC-008': 'Ekspor Laporan Resmi Eksekutif Lintas Modul (PDF & Excel)',
-    'TC-009': 'Tata Kelola Kebijakan Sistem, Firewall IP & Audit Trail',
-    'TC-010': 'Responsivitas Mobile, Tata Letak UI & Kinerja Lintas Peramban',
+    'TC-001': 'Autentikasi Portal Internal, Stealth Login & Kontrol Akses (RBAC)',
+    'TC-002': 'Eksplorasi Peta WebGIS, Basemap & Filter Layer Tematik Peternakan',
+    'TC-003': 'Visualisasi Sebaran Penyakit Hewan (PMK/LSD) & Peringatan Dini (EWS)',
+    'TC-004': 'Rekapitulasi Statistik Populasi, Produksi & Analitik Dinas',
+    'TC-005': 'Interaksi Asisten AI Veteriner (VETA) & Kontak CS Puskeswan',
+    'TC-006': 'Pengelolaan Master Data Komoditas, Fasilitas & Manajemen CS Puskeswan',
+    'TC-007': 'Pencatatan Survei Triwulanan & Pembaruan Data Populasi/Penyakit',
+    'TC-008': 'Ekspor Laporan Resmi & Data Peternakan Sesuai Kewenangan Peran',
+    'TC-009': 'Keamanan Akses, Batasan RBAC, Tata Kelola Sistem & Audit Trail',
+    'TC-010': 'Responsivitas Mobile, Mode Terang/Gelap & Kinerja Lintas Peramban',
 };
+
+const DEFAULT_ROLE_CONFIGS: RoleConfigItem[] = [
+    {
+        value: 'publik',
+        label: 'Publik / Peternak / Masyarakat Umum',
+        short_label: 'Publik / Peternak',
+        description: 'Pengujian Portal Publik (/) tanpa login.',
+        applicable_test_cases: ['TC-002', 'TC-003', 'TC-005', 'TC-009', 'TC-010'],
+        tc_count: 5,
+    },
+    {
+        value: 'staff',
+        label: 'Staff Dinas (Baca-Saja & Ekspor)',
+        short_label: 'Staff Dinas',
+        description: 'Pengujian akun Staff Dinas (Read-Only + Ekspor).',
+        applicable_test_cases: ['TC-001', 'TC-002', 'TC-003', 'TC-004', 'TC-005', 'TC-008', 'TC-009', 'TC-010'],
+        tc_count: 8,
+    },
+    {
+        value: 'admin',
+        label: 'Admin Dinas (Operasional Panel Dinas)',
+        short_label: 'Admin Dinas',
+        description: 'Pengujian akun Admin Dinas di Panel Operasional.',
+        applicable_test_cases: ['TC-001', 'TC-002', 'TC-003', 'TC-004', 'TC-005', 'TC-007', 'TC-008', 'TC-009', 'TC-010'],
+        tc_count: 9,
+    },
+    {
+        value: 'superadmin',
+        label: 'Super Admin (Tata Kelola & RBAC Lengkap)',
+        short_label: 'Super Admin',
+        description: 'Pengujian penuh seluruh 10 skenario sistem.',
+        applicable_test_cases: ['TC-001', 'TC-002', 'TC-003', 'TC-004', 'TC-005', 'TC-006', 'TC-007', 'TC-008', 'TC-009', 'TC-010'],
+        tc_count: 10,
+    },
+];
 
 const DEFAULT_SUS_QUESTIONS: Record<number, string> = {
     1: 'Saya berpikir bahwa saya ingin sering menggunakan sistem ini (TernakVerse).',
@@ -131,6 +177,9 @@ const DEFAULT_SUS_QUESTIONS: Record<number, string> = {
 
 const resolvedTestCases = computed(() => props.testCases || DEFAULT_TEST_CASES);
 const resolvedSusQuestions = computed(() => props.susQuestions || DEFAULT_SUS_QUESTIONS);
+const resolvedRoleConfigs = computed(() =>
+    props.roleConfigs && props.roleConfigs.length > 0 ? props.roleConfigs : DEFAULT_ROLE_CONFIGS
+);
 
 // ==========================================
 // 2. STATE MANAGEMENT
@@ -648,31 +697,82 @@ const operationalReadiness = computed(() => {
     };
 });
 
+// Detail modal execution summary helpers
+const selectedDetailExecutedCount = computed(() => {
+    const sub = selectedDetailSubmission.value;
+    if (!sub) return 0;
+    return (sub.passed_count || 0) + (sub.passed_with_notes_count || 0) + (sub.failed_count || 0);
+});
+
+const selectedDetailBlockedCount = computed(() => {
+    return selectedDetailSubmission.value?.blocked_count || 0;
+});
+
 // ==========================================
 // 8. FORMATTING & UI BADGES
 // ==========================================
 function getRoleBadge(role: string): { label: string; class: string } {
-    switch (role) {
-        case 'dinas':
+    const normalized = (role || '').trim().toLowerCase();
+    const canonicalConfig = resolvedRoleConfigs.value.find((rc) => rc.value === normalized);
+
+    switch (normalized) {
+        // 4 Canonical Roles
+        case 'publik':
             return {
-                label: 'Dinas Peternakan',
+                label: canonicalConfig?.short_label || 'Publik / Peternak',
+                class: 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30',
+            };
+        case 'staff':
+            return {
+                label: canonicalConfig?.short_label || 'Staff Dinas',
+                class: 'bg-cyan-500/10 text-cyan-700 dark:text-cyan-300 border-cyan-500/30',
+            };
+        case 'admin':
+            return {
+                label: canonicalConfig?.short_label || 'Admin Dinas',
                 class: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30',
             };
+        case 'superadmin':
+            return {
+                label: canonicalConfig?.short_label || 'Super Admin',
+                class: 'bg-violet-500/10 text-violet-700 dark:text-violet-300 border-violet-500/30',
+            };
+
+        // Legacy Aliases (historical DB rows)
+        case 'admin_dinas':
+        case 'dinas':
+            return {
+                label: 'Admin / Staf Dinas (Legacy)',
+                class: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30',
+            };
+        case 'petugas_lapangan':
+        case 'dokter_hewan':
         case 'poskeswan':
         case 'puskeswan':
             return {
-                label: 'Medik / Puskeswan',
+                label: 'Medik / Puskeswan (Legacy)',
                 class: 'bg-cyan-500/10 text-cyan-700 dark:text-cyan-300 border-cyan-500/30',
             };
         case 'peternak':
             return {
-                label: 'Peternak / Pelaku Usaha',
+                label: 'Peternak (Legacy)',
                 class: 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30',
             };
-        case 'admin':
-        case 'qa_pengembang':
+        case 'stakeholder':
             return {
-                label: 'QA / Pengembang',
+                label: 'Stakeholder / Mitra (Legacy)',
+                class: 'bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/30',
+            };
+        case 'umum':
+            return {
+                label: 'Masyarakat Umum (Legacy)',
+                class: 'bg-slate-500/10 text-slate-700 dark:text-slate-300 border-slate-500/30',
+            };
+        case 'qa_pengembang':
+        case 'qa':
+        case 'developer':
+            return {
+                label: 'QA / Pengembang (Legacy)',
                 class: 'bg-purple-500/10 text-purple-700 dark:text-purple-300 border-purple-500/30',
             };
         default:
@@ -734,7 +834,7 @@ function getTestCaseResultBadge(res: string): { label: string; class: string } {
         case 'failed':
             return { label: 'Gagal', class: 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30' };
         case 'blocked':
-            return { label: 'Terblokir', class: 'bg-slate-500/15 text-slate-700 dark:text-slate-300 border-slate-500/30' };
+            return { label: 'Out-of-Scope / N/A', class: 'bg-slate-500/15 text-slate-700 dark:text-slate-300 border-slate-500/30' };
         default:
             return { label: res || '-', class: 'bg-slate-500/15 text-slate-700 dark:text-slate-300 border-slate-500/30' };
     }
@@ -787,7 +887,7 @@ onMounted(() => {
                     Dashboard User Acceptance Testing (UAT)
                 </h1>
                 <p class="text-xs sm:text-sm dark:text-[#8A948E] text-[#737B71] max-w-2xl leading-relaxed">
-                    Pemantauan terpusat hasil pengujian penerimaan pengguna lintas peran: pejabat kedinasan, medik veteriner puskeswan, asosiasi peternak, dan tim rekayasa perangkat lunak.
+                    Pemantauan terpusat hasil pengujian penerimaan pengguna lintas 4 peran kanonik (Publik / Peternak, Staff Dinas, Admin Dinas, dan Super Admin) beserta arsip peran historis.
                 </p>
             </div>
 
@@ -965,10 +1065,10 @@ onMounted(() => {
                         :class="functionalCounts.total_failed === 0 ? 'font-medium text-emerald-600 dark:text-[#00D084]' : 'font-bold text-rose-600 dark:text-rose-400'"
                     >
                         <template v-if="functionalCounts.total_failed === 0">
-                            0 Gagal ({{ functionalCounts.total_blocked }} N/A RBAC)
+                            0 Gagal ({{ functionalCounts.total_blocked }} Out-of-Scope / N/A)
                         </template>
                         <template v-else>
-                            {{ functionalCounts.total_failed }} Gagal ({{ functionalCounts.total_blocked }} N/A)
+                            {{ functionalCounts.total_failed }} Gagal ({{ functionalCounts.total_blocked }} Out-of-Scope / N/A)
                         </template>
                     </span>
                 </div>
@@ -1027,7 +1127,7 @@ onMounted(() => {
                             <span class="font-bold uppercase tracking-wider block">Prioritas Evaluasi: {{ highestFailureTestCase.code }}</span>
                             <span class="text-[11px] leading-tight block opacity-90">{{ highestFailureTestCase.title }}</span>
                             <span class="text-[11px] font-semibold mt-1 block">
-                                {{ highestFailureTestCase.failed }} Gagal, {{ highestFailureTestCase.blocked }} N/A (Pass Rate: {{ highestFailureTestCase.pass_rate }}%)
+                                {{ highestFailureTestCase.failed }} Gagal, {{ highestFailureTestCase.blocked }} Out-of-Scope / N/A (Pass Rate: {{ highestFailureTestCase.pass_rate }}%)
                             </span>
                         </div>
                     </div>
@@ -1073,13 +1173,13 @@ onMounted(() => {
                                 <div
                                     class="bg-slate-500 h-full transition-all"
                                     :style="{ width: tc.total > 0 ? `${(tc.blocked / tc.total) * 100}%` : '0%' }"
-                                    :title="`N/A (RBAC): ${tc.blocked}`"
+                                    :title="`Out-of-Scope / N/A: ${tc.blocked}`"
                                 ></div>
                             </div>
 
                             <div class="flex items-center justify-between text-[10px] dark:text-[#8A948E] text-[#737B71]">
                                 <span>{{ tc.passed }} Lulus | {{ tc.passed_with_notes }} Catatan</span>
-                                <span>{{ tc.failed }} Gagal | {{ tc.blocked }} N/A (RBAC)</span>
+                                <span>{{ tc.failed }} Gagal | {{ tc.blocked }} Out-of-Scope / N/A</span>
                             </div>
                         </div>
                     </div>
@@ -1297,10 +1397,18 @@ onMounted(() => {
                         class="h-9 px-3 rounded-xl border dark:border-[#1E2622] border-[#E0E4DD] dark:bg-[#181818] bg-white dark:text-[#F5F5F5] text-[#171B17] text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
                     >
                         <option value="">Semua Peran</option>
-                        <option value="dinas">Dinas Peternakan</option>
-                        <option value="poskeswan">Medik / Puskeswan</option>
-                        <option value="peternak">Peternak / Pelaku Usaha</option>
-                        <option value="admin">QA / Pengembang</option>
+                        <optgroup label="Peran Kanonik (4 Peran)">
+                            <option v-for="rc in resolvedRoleConfigs" :key="rc.value" :value="rc.value">
+                                {{ rc.short_label }} ({{ rc.tc_count }} TC)
+                            </option>
+                        </optgroup>
+                        <optgroup label="Peran Historis (Legacy)">
+                            <option value="admin_dinas">Admin / Staf Dinas (Legacy)</option>
+                            <option value="dinas">Dinas Peternakan (Legacy)</option>
+                            <option value="petugas_lapangan">Petugas Lapangan / Medik (Legacy)</option>
+                            <option value="poskeswan">Medik / Puskeswan (Legacy)</option>
+                            <option value="peternak">Peternak (Legacy)</option>
+                        </optgroup>
                     </select>
 
                     <!-- Go-Live Filter -->
@@ -1584,7 +1692,7 @@ onMounted(() => {
                             ? 'border-[#00D084] text-[#00D084]'
                             : 'border-transparent dark:text-[#8A948E] text-[#737B71] hover:dark:text-white hover:text-black'"
                     >
-                        10 Uji Fungsional
+                        Uji Fungsional ({{ selectedDetailExecutedCount }} Relevan<template v-if="selectedDetailBlockedCount > 0">, {{ selectedDetailBlockedCount }} N/A</template>)
                     </button>
 
                     <button
@@ -1614,13 +1722,15 @@ onMounted(() => {
                 <div class="p-5 overflow-y-auto space-y-4 flex-1">
                     <!-- TAB 1: 10 TEST CASES FUNGSIONAL -->
                     <div v-if="activeDetailTab === 'functional'" class="space-y-3">
-                        <div class="p-3 rounded-xl bg-slate-500/10 border border-slate-500/20 text-xs flex items-center justify-between">
-                            <span class="dark:text-[#8A948E] text-[#737B71]">Ringkasan Hasil Uji:</span>
-                            <div class="flex items-center gap-2 font-bold">
+                        <div class="p-3 rounded-xl bg-slate-500/10 border border-slate-500/20 text-xs flex flex-wrap items-center justify-between gap-2">
+                            <span class="dark:text-[#8A948E] text-[#737B71]">
+                                Ringkasan Hasil Uji ({{ selectedDetailExecutedCount }} Dieksekusi<template v-if="selectedDetailBlockedCount > 0"> &middot; {{ selectedDetailBlockedCount }} Out-of-Scope / N/A</template>):
+                            </span>
+                            <div class="flex flex-wrap items-center gap-2 font-bold">
                                 <span class="text-emerald-600 dark:text-[#00D084]">{{ selectedDetailSubmission?.passed_count || 0 }} Lulus</span>
                                 <span class="text-amber-600 dark:text-amber-400">{{ selectedDetailSubmission?.passed_with_notes_count || 0 }} Catatan</span>
                                 <span class="text-rose-600 dark:text-rose-400">{{ selectedDetailSubmission?.failed_count || 0 }} Gagal</span>
-                                <span class="text-slate-500">{{ selectedDetailSubmission?.blocked_count || 0 }} Terblokir</span>
+                                <span class="text-slate-500 dark:text-slate-400">{{ selectedDetailBlockedCount }} Out-of-Scope / N/A</span>
                             </div>
                         </div>
 
@@ -1925,13 +2035,13 @@ onMounted(() => {
                     </div>
 
                     <!-- Note / Guide Pill -->
-                    <div class="p-3.5 rounded-xl bg-blue-500/10 border border-blue-500/20 text-blue-900 dark:text-blue-300 text-xs space-y-1">
+                    <div class="p-3.5 rounded-xl bg-blue-500/10 border border-blue-500/20 text-blue-900 dark:text-blue-300 text-xs space-y-1.5">
                         <div class="flex items-center gap-2 font-bold">
                             <Info class="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
-                            <span>Deteksi Kolom Otomatis (28 Pertanyaan)</span>
+                            <span>Deteksi Otomatis Google Form 1-Link 4-Peran Bercabang</span>
                         </div>
                         <p class="text-[11px] leading-relaxed dark:text-blue-200/80 text-blue-800">
-                            Kolom formulir (Identitas, TC-001 s/d TC-010, SUS 1-10, Temuan Teknis, dan Rekomendasi Go-Live) akan dideteksi secara cerdas. Skor SUS (metode Bangor et al.) akan dihitung dan diklasifikasikan secara otomatis.
+                            Mendukung 32 kolom TC lintas 4 cabang peran (<strong>Publik 5 TC</strong>, <strong>Staff 8 TC</strong>, <strong>Admin 9 TC</strong>, <strong>Super Admin 10 TC</strong>) serta format legacy. Sel cabang yang dilewati otomatis dicatat sebagai <strong>Out-of-Scope / N/A</strong>, skor SUS (Bangor et al.) dihitung otomatis, lampiran tautan bukti screenshot opsional ikut direkam ke <strong>Temuan Teknis</strong>, dan deduplikasi diterapkan per kombinasi <strong>Nama + Instansi + Peran</strong>.
                         </p>
                     </div>
 

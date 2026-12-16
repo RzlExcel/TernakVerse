@@ -75,6 +75,13 @@ interface PaginatedProduksiResponse {
     to: number | null;
 }
 
+interface ProduksiSummary {
+    daging: number;
+    susu: number;
+    telur: number;
+    total_records: number;
+}
+
 interface ProduksiFormState {
     id?: number;
     desa_id: number | '';
@@ -122,6 +129,14 @@ const optionsLoadError = ref<string>('');
 
 const searchQuery = ref<string>('');
 const selectedKategoriFilter = ref<'all' | 'daging' | 'susu' | 'telur'>('all');
+const selectedTahunFilter = ref<number | 'all'>('all');
+const selectedTriwulanFilter = ref<'all' | 1 | 2 | 3 | 4>('all');
+const serverSummary = ref<ProduksiSummary>({
+    daging: 0,
+    susu: 0,
+    telur: 0,
+    total_records: 0,
+});
 
 // Create / Edit Modal
 const isFormModalOpen = ref<boolean>(false);
@@ -130,6 +145,14 @@ const isSaving = ref<boolean>(false);
 const formErrorSummary = ref<string>('');
 const formFieldErrors = ref<Record<string, string[]>>({});
 const currentYear = new Date().getFullYear();
+const availableTahunOptions = computed<number[]>(() => {
+    const endYear = Math.max(2026, currentYear);
+    const years: number[] = [];
+    for (let y = 2024; y <= endYear; y++) {
+        years.push(y);
+    }
+    return years;
+});
 
 const form = ref<ProduksiFormState>({
     desa_id: '',
@@ -304,6 +327,12 @@ async function fetchProduksi(page: number = 1): Promise<void> {
         if (selectedKategoriId.value !== null) {
             params.set('kategori_produksi_id', String(selectedKategoriId.value));
         }
+        if (selectedTahunFilter.value !== 'all') {
+            params.set('tahun', String(selectedTahunFilter.value));
+        }
+        if (selectedTriwulanFilter.value !== 'all') {
+            params.set('triwulan', String(selectedTriwulanFilter.value));
+        }
         const trimmedSearch = searchQuery.value.trim();
         if (trimmedSearch !== '') {
             params.set('search', trimmedSearch);
@@ -320,6 +349,7 @@ async function fetchProduksi(page: number = 1): Promise<void> {
         if (response.status === 403) {
             loadError.value = 'Anda tidak memiliki izin (production.view) untuk mengakses data produksi.';
             records.value = [];
+            serverSummary.value = { daging: 0, susu: 0, telur: 0, total_records: 0 };
             return;
         }
 
@@ -347,6 +377,23 @@ async function fetchProduksi(page: number = 1): Promise<void> {
         totalRecords.value = Number(paginated.total) || records.value.length;
         pageFrom.value = paginated.from ?? (records.value.length > 0 ? 1 : null);
         pageTo.value = paginated.to ?? (records.value.length > 0 ? records.value.length : null);
+
+        const rawSummary = payload?.summary;
+        if (rawSummary && typeof rawSummary === 'object') {
+            serverSummary.value = {
+                daging: Number(rawSummary.daging) || 0,
+                susu: Number(rawSummary.susu) || 0,
+                telur: Number(rawSummary.telur) || 0,
+                total_records: Number(rawSummary.total_records) || totalRecords.value,
+            };
+        } else {
+            serverSummary.value = {
+                daging: 0,
+                susu: 0,
+                telur: 0,
+                total_records: totalRecords.value,
+            };
+        }
 
         hydrateFallbackOptionsFromRecords(records.value);
     } catch (err: unknown) {
@@ -409,26 +456,6 @@ async function refreshAll(): Promise<void> {
 // FILTERING & KPI SUMMARY
 // -----------------------------------------------------------------------------
 const filteredRecords = computed<ProduksiRecord[]>(() => records.value);
-
-const pageSummary = computed(() => {
-    let daging = 0;
-    let susu = 0;
-    let telur = 0;
-
-    for (const row of filteredRecords.value) {
-        const katNama = (getKategori(row)?.nama ?? '').toLowerCase();
-        const qty = Number(row.jumlah_produksi) || 0;
-        if (katNama.includes('daging')) {
-            daging += qty;
-        } else if (katNama.includes('susu')) {
-            susu += qty;
-        } else if (katNama.includes('telur')) {
-            telur += qty;
-        }
-    }
-
-    return { daging, susu, telur };
-});
 
 // -----------------------------------------------------------------------------
 // BIOLOGICAL COMPATIBILITY HINTS (MODAL)
@@ -740,10 +767,18 @@ function exportCsv(): void {
 // -----------------------------------------------------------------------------
 // PAGINATION
 // -----------------------------------------------------------------------------
+function clearPendingSearchDebounce(): void {
+    if (searchDebounceTimer !== null) {
+        clearTimeout(searchDebounceTimer);
+        searchDebounceTimer = null;
+    }
+}
+
 function goToPage(page: number): void {
     if (page < 1 || page > lastPage.value || page === currentPage.value || isLoading.value) {
         return;
     }
+    clearPendingSearchDebounce();
     void fetchProduksi(page);
 }
 
@@ -751,6 +786,13 @@ function goToPage(page: number): void {
 // LIFECYCLE & FILTER WATCHERS
 // -----------------------------------------------------------------------------
 watch(selectedKategoriFilter, () => {
+    clearPendingSearchDebounce();
+    currentPage.value = 1;
+    void fetchProduksi(1);
+});
+
+watch([selectedTahunFilter, selectedTriwulanFilter], () => {
+    clearPendingSearchDebounce();
     currentPage.value = 1;
     void fetchProduksi(1);
 });
@@ -879,30 +921,30 @@ onBeforeUnmount(() => {
 
                 <div class="p-4 rounded-xl bg-white dark:bg-[#111111] border border-[#E0E4DD] dark:border-[#1E1E1E] shadow-xs">
                     <div class="text-[11px] font-semibold uppercase tracking-wider text-rose-600 dark:text-rose-400">
-                        Daging (Halaman Ini)
+                        Daging (Total Terfilter)
                     </div>
                     <div class="mt-1 font-display font-extrabold text-xl text-[#171B17] dark:text-[#F5F5F5]">
-                        {{ formatNumber(pageSummary.daging) }}
+                        {{ formatNumber(serverSummary.daging) }}
                         <span class="text-xs font-medium text-[#737B71] dark:text-[#858585]">kg</span>
                     </div>
                 </div>
 
                 <div class="p-4 rounded-xl bg-white dark:bg-[#111111] border border-[#E0E4DD] dark:border-[#1E1E1E] shadow-xs">
                     <div class="text-[11px] font-semibold uppercase tracking-wider text-sky-600 dark:text-sky-400">
-                        Susu (Halaman Ini)
+                        Susu (Total Terfilter)
                     </div>
                     <div class="mt-1 font-display font-extrabold text-xl text-[#171B17] dark:text-[#F5F5F5]">
-                        {{ formatNumber(pageSummary.susu) }}
+                        {{ formatNumber(serverSummary.susu) }}
                         <span class="text-xs font-medium text-[#737B71] dark:text-[#858585]">liter</span>
                     </div>
                 </div>
 
                 <div class="p-4 rounded-xl bg-white dark:bg-[#111111] border border-[#E0E4DD] dark:border-[#1E1E1E] shadow-xs">
                     <div class="text-[11px] font-semibold uppercase tracking-wider text-amber-600 dark:text-amber-400">
-                        Telur (Halaman Ini)
+                        Telur (Total Terfilter)
                     </div>
                     <div class="mt-1 font-display font-extrabold text-xl text-[#171B17] dark:text-[#F5F5F5]">
-                        {{ formatNumber(pageSummary.telur) }}
+                        {{ formatNumber(serverSummary.telur) }}
                         <span class="text-xs font-medium text-[#737B71] dark:text-[#858585]">{{ telurUnit }}</span>
                     </div>
                 </div>
@@ -950,8 +992,29 @@ onBeforeUnmount(() => {
                         </button>
                     </div>
 
-                    <div class="flex items-center gap-2">
+                    <div class="flex flex-wrap items-center gap-2">
                         <Filter class="w-3.5 h-3.5 text-[#737B71] dark:text-[#858585] shrink-0" />
+                        <select
+                            v-model="selectedTahunFilter"
+                            aria-label="Filter Tahun Produksi"
+                            class="h-9 px-2.5 rounded-lg text-xs font-semibold bg-white dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] text-[#171B17] dark:text-[#F5F5F5] focus:outline-none focus:border-[#00D084] cursor-pointer"
+                        >
+                            <option value="all">Semua Tahun</option>
+                            <option v-for="yr in availableTahunOptions" :key="yr" :value="yr">
+                                {{ yr }}
+                            </option>
+                        </select>
+                        <select
+                            v-model="selectedTriwulanFilter"
+                            aria-label="Filter Triwulan Produksi"
+                            class="h-9 px-2.5 rounded-lg text-xs font-semibold bg-white dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] text-[#171B17] dark:text-[#F5F5F5] focus:outline-none focus:border-[#00D084] cursor-pointer"
+                        >
+                            <option value="all">Semua TW</option>
+                            <option :value="1">TW 1</option>
+                            <option :value="2">TW 2</option>
+                            <option :value="3">TW 3</option>
+                            <option :value="4">TW 4</option>
+                        </select>
                         <div class="inline-flex rounded-lg border border-[#E0E4DD] dark:border-[#1E1E1E] bg-white dark:bg-[#181818] p-0.5 text-xs">
                             <button
                                 v-for="tab in (['all', 'daging', 'susu', 'telur'] as const)"

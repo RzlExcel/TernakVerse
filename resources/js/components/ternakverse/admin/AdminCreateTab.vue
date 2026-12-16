@@ -1,9 +1,67 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue';
-import { Lock } from 'lucide-vue-next';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { AlertCircle, CheckCircle2, Info, Loader2, Lock, MapPin } from 'lucide-vue-next';
 import type { AdminFormData } from '../../../composables/ternakverse/admin/useAdminPortal';
 import { KECAMATAN_LIST } from '../../../data/banyumasData';
 import { usePermissions } from '../../../composables/ternakverse/usePermissions';
+
+interface DesaOption {
+    id: number;
+    kode_desa: string;
+    nama_desa: string;
+    jenis: string;
+}
+
+interface KecamatanMeta {
+    id: number;
+    kode_kecamatan: string;
+    nama_kecamatan: string;
+    luas_hmt_ha: number;
+}
+
+interface DesaExistingSurvey {
+    selected_desa: DesaOption;
+    tahun: number;
+    triwulan: number;
+    has_record: boolean;
+    has_population_record?: boolean | null;
+    has_disease_record?: boolean | null;
+    sapi_potong?: number;
+    sapi_perah?: number;
+    kambing?: number;
+    kambing_perah?: number;
+    domba?: number;
+    ayam_broiler?: number;
+    ayam_petelur?: number;
+    pmk?: number;
+    lsd?: number;
+    zona?: string;
+}
+
+interface DesaEndpointResponse {
+    status?: string;
+    message?: string;
+    data?: {
+        kecamatan: KecamatanMeta;
+        desa_list: DesaOption[];
+        selected_desa: DesaOption | null;
+        existing: DesaExistingSurvey | null;
+    };
+}
+
+interface EditBaselineSnapshot {
+    sapi_potong: number;
+    sapi_perah: number;
+    kambing: number;
+    kambing_perah: number;
+    domba: number;
+    ayam_broiler: number;
+    ayam_petelur: number;
+    luas_hmt_ha: number;
+    pmk: number;
+    lsd: number;
+    zona: AdminFormData['zona'];
+}
 
 const { can, canAny } = usePermissions();
 
@@ -16,20 +74,362 @@ const sortedKecamatanOptions = computed(() =>
     [...KECAMATAN_LIST].sort((a, b) => a.nama.localeCompare(b.nama, 'id'))
 );
 
+const desaList = ref<DesaOption[]>([]);
+const isLoadingDesaList = ref(false);
+const desaListError = ref<string | null>(null);
+const isPrefillingDesa = ref(false);
+const desaPrefillError = ref<string | null>(null);
+const prefillStatus = ref<{ hasRecord: boolean; message: string } | null>(null);
+const kecamatanHmtFromDb = ref<number | null>(null);
+const editBaselineSnapshot = ref<EditBaselineSnapshot | null>(null);
+
+let desaListAbortController: AbortController | null = null;
+let desaListSeq = 0;
+let desaPrefillAbortController: AbortController | null = null;
+let desaPrefillSeq = 0;
+
+function formatDesaLabel(desa: Pick<DesaOption, 'nama_desa' | 'jenis'>): string {
+    const cleanName = desa.nama_desa.trim();
+    if (!cleanName) return '';
+    if (/^(desa|kelurahan|kel\.?)\s+/i.test(cleanName)) {
+        return cleanName;
+    }
+    const prefix = desa.jenis.trim().toLowerCase() === 'kelurahan' ? 'Kel.' : 'Desa';
+    return `${prefix} ${cleanName}`;
+}
+
+function normalizeZona(raw: unknown): AdminFormData['zona'] {
+    const normalized = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+    if (normalized === 'bahaya' || normalized === 'waspada' || normalized === 'aman') {
+        return normalized;
+    }
+    return 'aman';
+}
+
+function abortDesaListFetch(): void {
+    desaListSeq += 1;
+    if (desaListAbortController) {
+        desaListAbortController.abort();
+        desaListAbortController = null;
+    }
+}
+
+function abortDesaPrefillFetch(): void {
+    desaPrefillSeq += 1;
+    if (desaPrefillAbortController) {
+        desaPrefillAbortController.abort();
+        desaPrefillAbortController = null;
+    }
+}
+
+function captureEditBaselineSnapshot(): void {
+    editBaselineSnapshot.value = {
+        sapi_potong: Number(props.formData.sapi_potong ?? 0),
+        sapi_perah: Number(props.formData.sapi_perah ?? 0),
+        kambing: Number(props.formData.kambing ?? 0),
+        kambing_perah: Number(props.formData.kambing_perah ?? 0),
+        domba: Number(props.formData.domba ?? 0),
+        ayam_broiler: Number(props.formData.ayam_broiler ?? 0),
+        ayam_petelur: Number(props.formData.ayam_petelur ?? 0),
+        luas_hmt_ha: Number(props.formData.luas_hmt_ha ?? 0),
+        pmk: Number(props.formData.pmk ?? 0),
+        lsd: Number(props.formData.lsd ?? 0),
+        zona: normalizeZona(props.formData.zona),
+    };
+}
+
+function applySurveySnapshot(snap: EditBaselineSnapshot): void {
+    props.formData.sapi_potong = snap.sapi_potong;
+    props.formData.sapi_perah = snap.sapi_perah;
+    props.formData.kambing = snap.kambing;
+    props.formData.kambing_perah = snap.kambing_perah;
+    props.formData.domba = snap.domba;
+    props.formData.ayam_broiler = snap.ayam_broiler;
+    props.formData.ayam_petelur = snap.ayam_petelur;
+    props.formData.luas_hmt_ha = snap.luas_hmt_ha;
+    props.formData.pmk = snap.pmk;
+    props.formData.lsd = snap.lsd;
+    props.formData.zona = snap.zona;
+}
+
+function resetCreateNumericFields(): void {
+    applySurveySnapshot({
+        sapi_potong: 0,
+        sapi_perah: 0,
+        kambing: 0,
+        kambing_perah: 0,
+        domba: 0,
+        ayam_broiler: 0,
+        ayam_petelur: 0,
+        luas_hmt_ha: kecamatanHmtFromDb.value ?? 0,
+        pmk: 0,
+        lsd: 0,
+        zona: 'aman',
+    });
+}
+
+const isPerDesaSelected = computed(
+    () =>
+        typeof props.formData.desa_id === 'number' &&
+        Number.isInteger(props.formData.desa_id) &&
+        props.formData.desa_id > 0
+);
+
+const selectedDesaOption = computed<DesaOption | null>(() => {
+    if (!isPerDesaSelected.value) return null;
+    return desaList.value.find((d) => d.id === props.formData.desa_id) ?? null;
+});
+
+const selectedDesaLabel = computed(() => {
+    if (selectedDesaOption.value) {
+        return formatDesaLabel(selectedDesaOption.value);
+    }
+    if (props.formData.desa_nama?.trim()) {
+        return formatDesaLabel({ nama_desa: props.formData.desa_nama, jenis: 'Desa' });
+    }
+    return '';
+});
+
+const selectedDesaValue = computed(() => (isPerDesaSelected.value ? String(props.formData.desa_id) : ''));
+
+async function fetchDesaList(kodeKec: string, nama: string): Promise<void> {
+    abortDesaListFetch();
+    abortDesaPrefillFetch();
+    const seq = ++desaListSeq;
+    isPrefillingDesa.value = false;
+    desaPrefillError.value = null;
+    if (!isPerDesaSelected.value) {
+        props.formData.desa_has_population_record = null;
+        props.formData.desa_has_disease_record = null;
+    }
+
+    const trimmedKode = kodeKec.trim();
+    const trimmedNama = nama.trim();
+    if (!trimmedKode && !trimmedNama) {
+        desaList.value = [];
+        desaListError.value = null;
+        isLoadingDesaList.value = false;
+        prefillStatus.value = null;
+        kecamatanHmtFromDb.value = null;
+        return;
+    }
+
+    const controller = new AbortController();
+    desaListAbortController = controller;
+    isLoadingDesaList.value = true;
+    desaListError.value = null;
+
+    const params = new URLSearchParams();
+    if (trimmedKode) params.set('kode_kec', trimmedKode);
+    if (trimmedNama) params.set('nama', trimmedNama);
+
+    try {
+        const response = await fetch(`/admin/api/survey-quarterly/desa?${params.toString()}`, {
+            headers: {
+                Accept: 'application/json',
+                'X-Requested-With': 'XMLHttpRequest',
+            },
+            credentials: 'same-origin',
+            signal: controller.signal,
+        });
+
+        const payload = (await response.json().catch(() => null)) as DesaEndpointResponse | null;
+        if (seq !== desaListSeq) return;
+
+        if (!response.ok || payload?.status !== 'success' || !payload.data) {
+            desaList.value = [];
+            kecamatanHmtFromDb.value = null;
+            desaListError.value = payload?.message || 'Gagal memuat daftar desa/kelurahan dari server.';
+            return;
+        }
+
+        desaList.value = Array.isArray(payload.data.desa_list) ? payload.data.desa_list : [];
+        kecamatanHmtFromDb.value = Number(payload.data.kecamatan?.luas_hmt_ha ?? 0);
+    } catch (error) {
+        if ((error as DOMException)?.name === 'AbortError') return;
+        if (seq !== desaListSeq) return;
+        desaList.value = [];
+        kecamatanHmtFromDb.value = null;
+        desaListError.value = 'Gagal terhubung ke server saat memuat daftar desa/kelurahan.';
+    } finally {
+        if (seq === desaListSeq) {
+            isLoadingDesaList.value = false;
+            if (desaListAbortController === controller) {
+                desaListAbortController = null;
+            }
+        }
+    }
+}
+
+async function fetchDesaPrefill(desaId: number): Promise<void> {
+    abortDesaPrefillFetch();
+    const seq = ++desaPrefillSeq;
+    props.formData.desa_has_population_record = null;
+    props.formData.desa_has_disease_record = null;
+
+    const trimmedKode = props.formData.kode_kec?.trim() ?? '';
+    const trimmedNama = props.formData.nama?.trim() ?? '';
+    if (!trimmedKode && !trimmedNama) {
+        isPrefillingDesa.value = false;
+        return;
+    }
+
+    const tahun = Number(props.formData.tahun || new Date().getFullYear());
+    const triwulan = Number(props.formData.triwulan || 1);
+
+    const controller = new AbortController();
+    desaPrefillAbortController = controller;
+    isPrefillingDesa.value = true;
+    desaPrefillError.value = null;
+    prefillStatus.value = null;
+
+    const params = new URLSearchParams();
+    if (trimmedKode) params.set('kode_kec', trimmedKode);
+    if (trimmedNama) params.set('nama', trimmedNama);
+    params.set('desa_id', String(desaId));
+    params.set('tahun', String(tahun));
+    params.set('triwulan', String(triwulan));
+
+    try {
+        const response = await fetch(`/admin/api/survey-quarterly/desa?${params.toString()}`, {
+            headers: {
+                Accept: 'application/json',
+                'X-Requested-With': 'XMLHttpRequest',
+            },
+            credentials: 'same-origin',
+            signal: controller.signal,
+        });
+
+        const payload = (await response.json().catch(() => null)) as DesaEndpointResponse | null;
+        if (seq !== desaPrefillSeq || props.formData.desa_id !== desaId) return;
+
+        if (!response.ok || payload?.status !== 'success' || !payload.data?.existing) {
+            desaPrefillError.value = payload?.message || 'Gagal memuat data tersimpan untuk desa terpilih.';
+            return;
+        }
+
+        const existing = payload.data.existing;
+        props.formData.desa_has_population_record =
+            typeof existing.has_population_record === 'boolean' ? existing.has_population_record : null;
+        props.formData.desa_has_disease_record =
+            typeof existing.has_disease_record === 'boolean' ? existing.has_disease_record : null;
+        const kecHmt = Number(payload.data.kecamatan?.luas_hmt_ha ?? 0);
+        kecamatanHmtFromDb.value = kecHmt;
+        props.formData.luas_hmt_ha = kecHmt;
+
+        if (typeof existing.sapi_potong === 'number') props.formData.sapi_potong = existing.sapi_potong;
+        if (typeof existing.sapi_perah === 'number') props.formData.sapi_perah = existing.sapi_perah;
+        if (typeof existing.kambing === 'number') props.formData.kambing = existing.kambing;
+        if (typeof existing.kambing_perah === 'number') props.formData.kambing_perah = existing.kambing_perah;
+        if (typeof existing.domba === 'number') props.formData.domba = existing.domba;
+        if (typeof existing.ayam_broiler === 'number') props.formData.ayam_broiler = existing.ayam_broiler;
+        if (typeof existing.ayam_petelur === 'number') props.formData.ayam_petelur = existing.ayam_petelur;
+
+        if (typeof existing.pmk === 'number') props.formData.pmk = existing.pmk;
+        if (typeof existing.lsd === 'number') props.formData.lsd = existing.lsd;
+        if (typeof existing.zona === 'string') props.formData.zona = normalizeZona(existing.zona);
+
+        const labelDesa = formatDesaLabel(existing.selected_desa);
+        props.formData.desa_nama = existing.selected_desa.nama_desa;
+        prefillStatus.value = existing.has_record
+            ? {
+                  hasRecord: true,
+                  message: `Data tersimpan dimuat untuk ${labelDesa} (Tahun ${existing.tahun} TW ${existing.triwulan})`,
+              }
+            : {
+                  hasRecord: false,
+                  message: `Belum ada catatan untuk ${labelDesa} pada Tahun ${existing.tahun} TW ${existing.triwulan} (nilai awal 0)`,
+              };
+    } catch (error) {
+        if ((error as DOMException)?.name === 'AbortError') return;
+        if (seq !== desaPrefillSeq) return;
+        desaPrefillError.value = 'Gagal terhubung ke server saat memuat data desa terpilih.';
+    } finally {
+        if (seq === desaPrefillSeq) {
+            isPrefillingDesa.value = false;
+            if (desaPrefillAbortController === controller) {
+                desaPrefillAbortController = null;
+            }
+        }
+    }
+}
+
 function handleKecamatanSelect(event: Event): void {
     const selectedNama = (event.target as HTMLSelectElement).value;
+    const wasPerDesaSelected = isPerDesaSelected.value;
+
+    abortDesaPrefillFetch();
+    isPrefillingDesa.value = false;
     props.formData.nama = selectedNama;
     const matched = KECAMATAN_LIST.find((k) => k.nama === selectedNama);
     props.formData.kode_kec = matched ? matched.kode_kec : '';
+    props.formData.desa_id = null;
+    props.formData.desa_nama = '';
+    props.formData.desa_has_population_record = null;
+    props.formData.desa_has_disease_record = null;
+    desaList.value = [];
+    desaListError.value = null;
+    desaPrefillError.value = null;
+    prefillStatus.value = null;
+    kecamatanHmtFromDb.value = null;
+
+    if (wasPerDesaSelected) {
+        resetCreateNumericFields();
+    }
 }
 
-const canEditPopulation = computed(() =>
-    props.isEditing ? can('population.update') : can('population.create')
-);
-const canEditDisease = computed(() =>
-    props.isEditing ? can('disease.update') : can('disease.create')
-);
+function handleDesaSelect(event: Event): void {
+    const rawValue = (event.target as HTMLSelectElement).value;
+
+    if (!rawValue) {
+        abortDesaPrefillFetch();
+        isPrefillingDesa.value = false;
+        props.formData.desa_id = null;
+        props.formData.desa_nama = '';
+        props.formData.desa_has_population_record = null;
+        props.formData.desa_has_disease_record = null;
+        prefillStatus.value = null;
+        desaPrefillError.value = null;
+
+        if (props.isEditing && editBaselineSnapshot.value) {
+            applySurveySnapshot(editBaselineSnapshot.value);
+        } else {
+            resetCreateNumericFields();
+        }
+        return;
+    }
+
+    const parsedId = Number(rawValue);
+    if (!Number.isInteger(parsedId) || parsedId <= 0) return;
+
+    const matchedDesa = desaList.value.find((d) => d.id === parsedId);
+    props.formData.desa_id = parsedId;
+    props.formData.desa_nama = matchedDesa?.nama_desa ?? '';
+    props.formData.desa_has_population_record = null;
+    props.formData.desa_has_disease_record = null;
+    void fetchDesaPrefill(parsedId);
+}
+
+const canEditPopulation = computed(() => {
+    if (isPerDesaSelected.value && typeof props.formData.desa_has_population_record === 'boolean') {
+        return props.formData.desa_has_population_record ? can('population.update') : can('population.create');
+    }
+    return props.isEditing ? can('population.update') : can('population.create');
+});
+const canEditDisease = computed(() => {
+    if (isPerDesaSelected.value && typeof props.formData.desa_has_disease_record === 'boolean') {
+        return props.formData.desa_has_disease_record ? can('disease.update') : can('disease.create');
+    }
+    return props.isEditing ? can('disease.update') : can('disease.create');
+});
+const canEditHmt = computed(() => !isPerDesaSelected.value && (can('population.update') || can('webgis.manage_layers')));
 const canCreateNew = computed(() => canAny(['population.create', 'disease.create']));
+const canSubmitForm = computed(
+    () =>
+        (canEditPopulation.value || canEditDisease.value) &&
+        !isPrefillingDesa.value &&
+        !(isPerDesaSelected.value && Boolean(desaPrefillError.value))
+);
 
 const emit = defineEmits<{
     (e: 'save', createAnother: boolean): void;
@@ -48,8 +448,8 @@ watch(
             newData.kategori_utama = 'Ayam Potong / Broiler';
         }
 
-        // Auto-populate specific commodity fields when editing if empty
-        if (props.isEditing && (newData.kode_kec || newData.nama)) {
+        // Auto-populate specific commodity fields when editing kecamatan-level data (never overwrite per-desa zeros)
+        if (props.isEditing && !newData.desa_id && (newData.kode_kec || newData.nama)) {
             const matched = KECAMATAN_LIST.find(
                 (k) =>
                     (newData.kode_kec && k.kode_kec === newData.kode_kec) ||
@@ -70,6 +470,36 @@ watch(
     },
     { immediate: true, deep: true }
 );
+
+watch(
+    () => [props.isEditing, props.formData.kode_kec, props.formData.nama] as const,
+    ([isEditing, kodeKec, nama]) => {
+        if (isEditing && (kodeKec || nama)) {
+            if (!isPerDesaSelected.value) {
+                captureEditBaselineSnapshot();
+            }
+        } else {
+            editBaselineSnapshot.value = null;
+        }
+
+        void fetchDesaList(kodeKec ?? '', nama ?? '');
+    },
+    { immediate: true }
+);
+
+watch(
+    () => [props.formData.tahun, props.formData.triwulan] as const,
+    ([newTahun, newTriwulan], [oldTahun, oldTriwulan]) => {
+        if (!isPerDesaSelected.value) return;
+        if (newTahun === oldTahun && newTriwulan === oldTriwulan) return;
+        void fetchDesaPrefill(props.formData.desa_id as number);
+    }
+);
+
+onBeforeUnmount(() => {
+    abortDesaListFetch();
+    abortDesaPrefillFetch();
+});
 </script>
 
 <template>
@@ -138,6 +568,78 @@ watch(
                         class="w-full h-10 bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-lg px-3.5 text-sm text-[#171B17] dark:text-[#F5F5F5] placeholder:text-[#858585] outline-none opacity-75 cursor-not-allowed font-mono tabular-nums"
                     />
                 </div>
+            </div>
+
+            <!-- Row 1b: Desa / Kelurahan Spesifik (Opsional - Create & Edit) -->
+            <div class="w-full space-y-2">
+                <label
+                    for="admin-desa-select"
+                    class="flex items-center gap-1.5 text-xs font-semibold text-[#171B17] dark:text-[#F5F5F5]"
+                >
+                    <MapPin class="w-3.5 h-3.5 text-[#00D084] flex-shrink-0" />
+                    <span>Desa / Kelurahan (Opsional — Spesifik Desa)</span>
+                </label>
+                <select
+                    id="admin-desa-select"
+                    :value="selectedDesaValue"
+                    :disabled="!props.formData.nama || isLoadingDesaList"
+                    @change="handleDesaSelect"
+                    class="w-full h-10 bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-lg px-3.5 text-sm text-[#171B17] dark:text-[#F5F5F5] outline-none focus:border-[#00D084] focus:ring-1 focus:ring-[#00D084]/30 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                >
+                    <option value="" class="bg-white dark:bg-[#181818] text-[#171B17] dark:text-[#F5F5F5]">
+                        Seluruh Kecamatan (Desa Utama / Default)
+                    </option>
+                    <option
+                        v-for="desa in desaList"
+                        :key="desa.id"
+                        :value="String(desa.id)"
+                        class="bg-white dark:bg-[#181818] text-[#171B17] dark:text-[#F5F5F5]"
+                    >
+                        {{ formatDesaLabel(desa) }}
+                    </option>
+                </select>
+
+                <div
+                    v-if="isLoadingDesaList"
+                    class="flex items-center gap-1.5 text-[11px] font-medium text-[#6E776D] dark:text-[#B3B3B3]"
+                >
+                    <Loader2 class="w-3.5 h-3.5 animate-spin text-[#00D084] flex-shrink-0" />
+                    <span>Memuat daftar desa...</span>
+                </div>
+                <div
+                    v-else-if="isPrefillingDesa"
+                    class="flex items-center gap-1.5 text-[11px] font-medium text-[#6E776D] dark:text-[#B3B3B3]"
+                >
+                    <Loader2 class="w-3.5 h-3.5 animate-spin text-[#00D084] flex-shrink-0" />
+                    <span>Memuat data tersimpan untuk desa terpilih...</span>
+                </div>
+                <div
+                    v-if="desaListError || desaPrefillError"
+                    role="alert"
+                    class="flex items-center gap-1.5 text-[11px] font-medium text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-500/30 rounded-lg px-3 py-2"
+                >
+                    <AlertCircle class="w-3.5 h-3.5 flex-shrink-0" />
+                    <span>{{ desaListError || desaPrefillError }}</span>
+                </div>
+                <div
+                    v-else-if="prefillStatus && !isLoadingDesaList && !isPrefillingDesa"
+                    :class="
+                        prefillStatus.hasRecord
+                            ? 'text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-500/30'
+                            : 'text-[#444C43] dark:text-[#C7CEC6] bg-[#F4F5F2] dark:bg-[#181818] border-[#E0E4DD] dark:border-[#2A2A2A]'
+                    "
+                    class="flex items-center gap-1.5 text-[11px] font-medium border rounded-lg px-3 py-2"
+                >
+                    <CheckCircle2 v-if="prefillStatus.hasRecord" class="w-3.5 h-3.5 flex-shrink-0 text-emerald-600 dark:text-emerald-400" />
+                    <Info v-else class="w-3.5 h-3.5 flex-shrink-0 text-[#6E776D] dark:text-[#B3B3B3]" />
+                    <span>{{ prefillStatus.message }}</span>
+                </div>
+                <p
+                    v-else-if="!props.formData.nama"
+                    class="text-[11px] text-[#6E776D] dark:text-[#858585]"
+                >
+                    Pilih kecamatan terlebih dahulu untuk menampilkan daftar desa/kelurahan.
+                </p>
             </div>
 
             <!-- Periode Data Pencatatan (Tahun & Triwulan) -->
@@ -280,9 +782,17 @@ watch(
                             <input
                                 v-model.number="props.formData.luas_hmt_ha"
                                 type="number"
-                                :disabled="!canEditPopulation"
+                                :disabled="!canEditHmt"
                                 class="w-full h-10 bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-lg px-3 text-sm text-[#171B17] dark:text-[#F5F5F5] outline-none focus:border-[#00D084] font-mono tabular-nums disabled:opacity-50 disabled:cursor-not-allowed"
                             />
+                            <p
+                                v-if="!canEditHmt"
+                                class="mt-1 flex items-start gap-1 text-[11px] leading-snug text-[#6E776D] dark:text-[#858585]"
+                            >
+                                <Lock class="w-3 h-3 mt-0.5 flex-shrink-0" />
+                                <span v-if="isPerDesaSelected">Luas HMT dikelola pada tingkat kecamatan (tidak diubah saat menyimpan data per desa).</span>
+                                <span v-else>Perlu izin ubah populasi atau kelola layer WebGIS untuk mengubah luas HMT kecamatan.</span>
+                            </p>
                         </div>
                         <div>
                             <label class="block text-[11px] font-semibold text-rose-600 dark:text-rose-400 mb-1">Kasus Aktif PMK</label>
@@ -345,33 +855,43 @@ watch(
             </div>
 
             <!-- TOMBOL AKSI -->
-            <div class="flex flex-wrap items-center gap-3 pt-5 border-t border-[#E0E4DD] dark:border-[#1E1E1E] w-full">
-                <button
-                    type="button"
-                    :disabled="!canEditPopulation && !canEditDisease"
-                    @click="(canEditPopulation || canEditDisease) && emit('save', false)"
-                    class="h-10 px-6 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            <div class="space-y-3 pt-5 border-t border-[#E0E4DD] dark:border-[#1E1E1E] w-full">
+                <div
+                    v-if="isPerDesaSelected && selectedDesaLabel"
+                    class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-500/30 rounded-lg px-3 py-1.5"
                 >
-                    Simpan Perubahan
-                </button>
+                    <MapPin class="w-3.5 h-3.5 flex-shrink-0 text-emerald-600 dark:text-emerald-400" />
+                    <span>Menyimpan data khusus {{ selectedDesaLabel }} ({{ props.formData.nama }})</span>
+                </div>
 
-                <button
-                    v-if="canCreateNew"
-                    type="button"
-                    :disabled="!canEditPopulation && !canEditDisease"
-                    @click="(canEditPopulation || canEditDisease) && emit('save', true)"
-                    class="h-10 px-4 rounded-lg bg-white dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] hover:border-[#00D084] text-[#171B17] dark:text-[#F5F5F5] text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                    Simpan &amp; Tambah Lagi
-                </button>
+                <div class="flex flex-wrap items-center gap-3 w-full">
+                    <button
+                        type="button"
+                        :disabled="!canSubmitForm"
+                        @click="canSubmitForm && emit('save', false)"
+                        class="h-10 px-6 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                        {{ isPrefillingDesa ? 'Memuat Data Desa...' : 'Simpan Perubahan' }}
+                    </button>
 
-                <button
-                    type="button"
-                    @click="emit('cancel')"
-                    class="h-10 px-4 rounded-lg bg-white dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] text-[#444C43] dark:text-[#B3B3B3] hover:bg-[#EDEFEB] dark:hover:bg-[#282828] text-xs font-semibold transition-colors cursor-pointer"
-                >
-                    Batal
-                </button>
+                    <button
+                        v-if="canCreateNew"
+                        type="button"
+                        :disabled="!canSubmitForm"
+                        @click="canSubmitForm && emit('save', true)"
+                        class="h-10 px-4 rounded-lg bg-white dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] hover:border-[#00D084] text-[#171B17] dark:text-[#F5F5F5] text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                        Simpan &amp; Tambah Lagi
+                    </button>
+
+                    <button
+                        type="button"
+                        @click="emit('cancel')"
+                        class="h-10 px-4 rounded-lg bg-white dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] text-[#444C43] dark:text-[#B3B3B3] hover:bg-[#EDEFEB] dark:hover:bg-[#282828] text-xs font-semibold transition-colors cursor-pointer"
+                    >
+                        Batal
+                    </button>
+                </div>
             </div>
         </div>
     </div>

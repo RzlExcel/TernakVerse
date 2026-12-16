@@ -131,19 +131,27 @@ class ReportBuilderService
         $prodQuery = DB::table('produksi_ternak as pt')
             ->join('desa as d', 'd.id', '=', 'pt.desa_id')
             ->join('kategori_produksi as kp', 'kp.id', '=', 'pt.kategori_produksi_id')
+            ->join('komoditas as k', 'k.id', '=', 'pt.komoditas_id')
             ->where('pt.tahun', '=', $tahun);
 
         if ($triwulan !== null) {
             $prodQuery->where('pt.triwulan', '=', $triwulan);
         }
 
+        $this->analyticsService->applyCanonicalProductionFilter($prodQuery, 'kp', 'k');
+
         $produksiMap = $prodQuery->groupBy('d.kecamatan_id')
-            ->select(
-                'd.kecamatan_id',
-                DB::raw("COALESCE(SUM(CASE WHEN LOWER(kp.nama) = 'daging' THEN pt.jumlah_produksi ELSE 0 END), 0) as prod_daging"),
-                DB::raw("COALESCE(SUM(CASE WHEN LOWER(kp.nama) = 'susu' THEN pt.jumlah_produksi ELSE 0 END), 0) as prod_susu"),
-                DB::raw("COALESCE(SUM(CASE WHEN LOWER(kp.nama) = 'telur' THEN pt.jumlah_produksi ELSE 0 END), 0) as prod_telur")
-            )
+            ->select(array_merge(
+                ['d.kecamatan_id'],
+                $this->analyticsService->canonicalProductionSumExpressions(
+                    'pt',
+                    'kp',
+                    'k',
+                    'prod_daging',
+                    'prod_susu',
+                    'prod_telur'
+                )
+            ))
             ->get()
             ->keyBy('kecamatan_id');
 

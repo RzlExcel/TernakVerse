@@ -90,13 +90,13 @@ const emit = defineEmits<{
                         "
                         :title="
                             can('ews.recalculate')
-                                ? 'Jalankan rekalkulasi batch zonasi EWS'
-                                : 'Izin Rekalkulasi Zonasi EWS dinonaktifkan'
+                                ? 'Hitung ulang status risiko penyakit di seluruh wilayah'
+                                : 'Izin Hitung Ulang Status Wilayah dinonaktifkan'
                         "
                     >
                         <RotateCcw v-if="can('ews.recalculate')" class="w-3.5 h-3.5" />
                         <Lock v-else class="w-3.5 h-3.5" />
-                        <span>Rekalkulasi Batch</span>
+                        <span>Hitung Ulang Status Wilayah</span>
                     </button>
                 </div>
             </div>

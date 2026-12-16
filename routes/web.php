@@ -490,6 +490,9 @@ Route::middleware([CheckIpAccessAndMaintenance::class, EnsureUserRole::class.':s
             Route::put('/kecamatan/{id}/hmt', [MasterDataManagementController::class, 'updateKecamatanHmt'])
                 ->middleware(EnsurePermission::class.':population.update,webgis.manage_layers')
                 ->name('kecamatan.hmt.update');
+            Route::get('/survey-quarterly/desa', [MasterDataManagementController::class, 'getSurveyQuarterlyDesa'])
+                ->middleware(EnsurePermission::class.':population.view,population.create,population.update,disease.view,disease.create,disease.update')
+                ->name('survey.quarterly.desa');
             Route::post('/survey-quarterly', [MasterDataManagementController::class, 'storeSurveyQuarterly'])
                 ->middleware(EnsurePermission::class.':population.create,population.update,disease.create,disease.update')
                 ->name('survey.quarterly.store');

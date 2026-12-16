@@ -7,6 +7,12 @@ import type { User } from '../../../types/auth';
 
 export type KecamatanDataSource = Ref<KecamatanData[]> | ComputedRef<KecamatanData[]> | (() => KecamatanData[]);
 
+export interface AdminKecamatanData extends KecamatanData {
+    produksi_daging_kg: number;
+    produksi_susu_liter: number;
+    produksi_telur_butir: number;
+}
+
 export type AdminTab =
     | 'dashboard'
     | 'data'
@@ -85,6 +91,10 @@ export interface RphFacility {
 export interface AdminFormData {
     nama: string;
     kode_kec: string;
+    desa_id?: number | null;
+    desa_nama?: string;
+    desa_has_population_record?: boolean | null;
+    desa_has_disease_record?: boolean | null;
     zona: 'bahaya' | 'waspada' | 'aman';
     kategori_utama: string;
     sapi_potong: number;
@@ -335,12 +345,22 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
         selectedTahun.value = typeof year === 'number' ? year : new Date().getFullYear();
     }
 
-    async function fetchKecamatanByYear(year: number | 'all'): Promise<void> {
+    async function fetchKecamatanByYear(
+        year: number | 'all',
+        triwulan: string = selectedTriwulan.value
+    ): Promise<void> {
         const requestSeq = ++yearFetchSequence;
         isFetchingYearGeo.value = true;
         try {
+            const params = new URLSearchParams();
+            params.set('tahun', String(year));
+            const trimmedTriwulan = String(triwulan ?? '').trim().toLowerCase();
+            if (trimmedTriwulan !== '' && trimmedTriwulan !== 'all' && trimmedTriwulan !== 'semua') {
+                params.set('triwulan', String(parseTriwulanNumber(triwulan)));
+            }
+
             const response = await fetch(
-                `/api/v1/internal/peta/kabupaten?tahun=${encodeURIComponent(String(year))}`,
+                `/api/v1/internal/peta/kabupaten?${params.toString()}`,
                 {
                     method: 'GET',
                     credentials: 'include',
@@ -383,8 +403,8 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
         }
     }
 
-    watch([activeYearFilter, dataVersion], ([year], [, prevVersion]) => {
-        void fetchKecamatanByYear(year);
+    watch([activeYearFilter, selectedTriwulan, dataVersion], ([year, tw], [, , prevVersion]) => {
+        void fetchKecamatanByYear(year, tw);
         if (dataVersion.value !== prevVersion) {
             void loadRphFacilities();
             void loadAuditLogs();
@@ -392,16 +412,21 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
     });
 
     onMounted(() => {
-        void fetchKecamatanByYear(activeYearFilter.value);
+        void fetchKecamatanByYear(activeYearFilter.value, selectedTriwulan.value);
         void loadRphFacilities();
         void loadAuditLogs();
     });
 
-    const activeKecamatanList = computed<KecamatanData[]>(() => {
+    const activeKecamatanList = computed<AdminKecamatanData[]>(() => {
         const base = kecamatanList.value;
         const features = yearGeoFeatures.value;
         if (!features || features.length === 0) {
-            return base;
+            return base.map((k): AdminKecamatanData => ({
+                ...k,
+                produksi_daging_kg: k.daging_sapi + k.daging_ayam + k.daging_kambing + k.daging_domba,
+                produksi_susu_liter: k.susu_liter ?? k.susu_sapi + k.susu_kambing + k.susu_domba,
+                produksi_telur_butir: k.telur_ayam,
+            }));
         }
 
         const byCode = new Map<string, PetaKecamatanFeatureProperties>();
@@ -416,12 +441,17 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
             if (name) byName.set(name, props);
         }
 
-        return base.map((k): KecamatanData => {
+        return base.map((k): AdminKecamatanData => {
             const props =
                 byCode.get(normalizeKecamatanCode(k.kode_kec)) ??
                 byName.get(normalizeKecamatanName(k.nama));
             if (!props) {
-                return k;
+                return {
+                    ...k,
+                    produksi_daging_kg: k.daging_sapi + k.daging_ayam + k.daging_kambing + k.daging_domba,
+                    produksi_susu_liter: k.susu_liter ?? k.susu_sapi + k.susu_kambing + k.susu_domba,
+                    produksi_telur_butir: k.telur_ayam,
+                };
             }
 
             const pop = props.populasi;
@@ -489,6 +519,9 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
                 susu_domba: susuDomba,
                 susu_liter: susuLiter,
                 telur_ayam: telurAyam,
+                produksi_daging_kg: dagingTotal,
+                produksi_susu_liter: susuLiter,
+                produksi_telur_butir: telurAyam,
                 produksi_total: produksiTotal,
                 pmk,
                 lsd,
@@ -1098,6 +1131,10 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
     const formData = ref<AdminFormData>({
         nama: '',
         kode_kec: '',
+        desa_id: null,
+        desa_nama: '',
+        desa_has_population_record: null,
+        desa_has_disease_record: null,
         zona: 'aman',
         kategori_utama: 'Sapi Potong',
         tahun: 2026,
@@ -1128,6 +1165,10 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
         formData.value = {
             nama: '',
             kode_kec: '',
+            desa_id: null,
+            desa_nama: '',
+            desa_has_population_record: null,
+            desa_has_disease_record: null,
             zona: 'aman',
             kategori_utama: 'Sapi Potong',
             tahun: defaultYear,
@@ -1156,6 +1197,10 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
         formData.value = {
             nama: kec.nama,
             kode_kec: kec.kode_kec,
+            desa_id: null,
+            desa_nama: '',
+            desa_has_population_record: null,
+            desa_has_disease_record: null,
             zona: kec.zona,
             kategori_utama: kec.sapi_perah > 100 ? 'Sapi Perah' : 'Sapi Potong',
             tahun: kec.tahun ?? 2026,
@@ -1203,8 +1248,32 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
         );
         const tw = Number(formData.value.triwulan || parseTriwulanNumber(selectedTriwulan.value));
         const isEdit = isEditing.value || Boolean(formKecamatanId.value);
-        const canWritePop = isEdit ? can('population.update') : can('population.create');
-        const canWriteDisease = isEdit ? can('disease.update') : can('disease.create');
+        const hasSelectedDesa =
+            typeof formData.value.desa_id === 'number' &&
+            Number.isInteger(formData.value.desa_id) &&
+            formData.value.desa_id > 0;
+        let canWritePop = isEdit ? can('population.update') : can('population.create');
+        let canWriteDisease = isEdit ? can('disease.update') : can('disease.create');
+        if (hasSelectedDesa) {
+            const popExistsForDesa = formData.value.desa_has_population_record;
+            const disExistsForDesa = formData.value.desa_has_disease_record;
+            canWritePop =
+                typeof popExistsForDesa === 'boolean'
+                    ? popExistsForDesa
+                        ? can('population.update')
+                        : can('population.create')
+                    : isEdit
+                      ? can('population.update')
+                      : can('population.create');
+            canWriteDisease =
+                typeof disExistsForDesa === 'boolean'
+                    ? disExistsForDesa
+                        ? can('disease.update')
+                        : can('disease.create')
+                    : isEdit
+                      ? can('disease.update')
+                      : can('disease.create');
+        }
 
         // Sinkronisasi data survei triwulanan ke API backend (scoped ke domain izin aktif)
         const payload: Record<string, unknown> = {
@@ -1213,6 +1282,7 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
                 : existingRecord?.kode_kec
                   ? { kecamatan_id: existingRecord.kode_kec }
                   : {}),
+            ...(hasSelectedDesa ? { desa_id: formData.value.desa_id } : {}),
             nama: formData.value.nama,
             kode_kec: formData.value.kode_kec || existingRecord?.kode_kec || '',
             tahun: thn,
@@ -1226,7 +1296,9 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
             payload.domba = formData.value.domba;
             payload.ayam_broiler = formData.value.ayam_broiler;
             payload.ayam_petelur = formData.value.ayam_petelur;
-            payload.luas_hmt_ha = formData.value.luas_hmt_ha;
+            if (!hasSelectedDesa && (can('population.update') || can('webgis.manage_layers'))) {
+                payload.luas_hmt_ha = formData.value.luas_hmt_ha;
+            }
         }
         if (canWriteDisease) {
             payload.pmk = formData.value.pmk;
@@ -1268,7 +1340,7 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
                 return;
             }
 
-            if (existingRecord && existingIndex !== -1) {
+            if (!hasSelectedDesa && existingRecord && existingIndex !== -1) {
                 kecamatanList.value[existingIndex] = {
                     ...existingRecord,
                     nama: formData.value.nama,
@@ -1299,12 +1371,19 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
                 };
             }
 
+            const desaName = formData.value.desa_nama?.trim();
+            const desaTargetLabel = desaName
+                ? `Desa ${desaName} (${formData.value.nama})`
+                : `Desa #${formData.value.desa_id} (${formData.value.nama})`;
+
             auditLogs.value.unshift({
                 id: Date.now(),
                 user: actorLabel.value,
                 action: isEdit ? 'UPDATE' : 'INSERT',
                 table: 'populasi_ternak',
-                detail: `${isEdit ? 'Pembaruan' : 'Pencatatan'} data Kecamatan ${formData.value.nama} (Tahun ${thn} TW ${tw})`,
+                detail: hasSelectedDesa
+                    ? `${isEdit ? 'Pembaruan' : 'Pencatatan'} data ${desaTargetLabel} (Tahun ${thn} TW ${tw})`
+                    : `${isEdit ? 'Pembaruan' : 'Pencatatan'} data Kecamatan ${formData.value.nama} (Tahun ${thn} TW ${tw})`,
                 time: 'Baru saja',
                 status: 'SUCCESS',
             });
@@ -1314,9 +1393,13 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
 
             showToast(
                 result?.message ||
-                    (isEdit
-                        ? `Data ${formData.value.nama} berhasil diperbarui.`
-                        : `Data Kecamatan ${formData.value.nama} berhasil disimpan.`)
+                    (hasSelectedDesa
+                        ? isEdit
+                            ? `Data ${desaTargetLabel} berhasil diperbarui.`
+                            : `Data ${desaTargetLabel} berhasil disimpan.`
+                        : isEdit
+                          ? `Data ${formData.value.nama} berhasil diperbarui.`
+                          : `Data Kecamatan ${formData.value.nama} berhasil disimpan.`)
             );
 
             if (createAnother && canAny(['population.create', 'disease.create'])) {

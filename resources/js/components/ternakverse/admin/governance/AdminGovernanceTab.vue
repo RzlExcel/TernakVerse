@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue';
+import { ref, computed, onMounted, watch, nextTick } from 'vue';
 import {
     SlidersHorizontal,
     Activity,
@@ -65,6 +65,7 @@ const {
     securityPolicies,
     auditLogs,
     auditLogMeta,
+    auditError,
     systemLogs,
     systemHealth,
     integrations,
@@ -97,7 +98,8 @@ const {
     fetchIntegrations,
     updateIntegrations,
     testIntegration,
-    initializeAll,
+    loadedSubTabs,
+    loadSubTab,
 } = useAdminGovernance();
 
 // -----------------------------------------------------------------------------
@@ -115,10 +117,10 @@ const activeSubTab = ref<GovernanceSubTab>('kebijakan');
 
 const SUBTABS = [
     { id: 'kebijakan' as const, label: 'Kebijakan & Interval', icon: SlidersHorizontal, desc: 'Ambang batas tematik & faktor konversi' },
-    { id: 'ketersediaan' as const, label: 'Ketersediaan & Maintenance', icon: Wrench, desc: 'Mode pemeliharaan, banner, & cache' },
-    { id: 'ketahanan' as const, label: 'Ketahanan & Backup', icon: Database, desc: 'Snapshot database & antrian job' },
-    { id: 'keamanan' as const, label: 'Keamanan & Akses', icon: Shield, desc: 'Sesi aktif, firewall IP, & 2FA' },
-    { id: 'observabilitas' as const, label: 'Observabilitas & Audit', icon: Activity, desc: 'Audit trail, error log, & diagnostik' },
+    { id: 'ketersediaan' as const, label: 'Ketersediaan & Pemeliharaan', icon: Wrench, desc: 'Mode pemeliharaan, pengumuman, & penyegaran sistem' },
+    { id: 'ketahanan' as const, label: 'Ketahanan & Backup', icon: Database, desc: 'Cadangan data & antrian tugas sistem' },
+    { id: 'keamanan' as const, label: 'Keamanan & Akses', icon: Shield, desc: 'Sesi aktif, pembatasan IP, & keamanan akun' },
+    { id: 'observabilitas' as const, label: 'Observabilitas & Audit', icon: Activity, desc: 'Riwayat aktivitas, catatan error, & kesehatan sistem' },
     { id: 'integrasi' as const, label: 'Integrasi & Gateway', icon: Globe, desc: 'WhatsApp, SMTP, GeoPortal, & BPS' },
 ];
 
@@ -136,18 +138,42 @@ const recalculateClasses = ref<number>(5);
 
 // Baseline local copy for editing
 const editedIntervals = ref<ThematicInterval[]>([]);
+const usedFallbackIntervals = ref<boolean>(false);
 const localFactors = ref<ConversionFactors>({
     conversion_st_sapi: 1.0,
     conversion_st_kambing: 0.14,
     conversion_st_unggas: 0.01,
     hmt_multiplier: 6.0,
 });
+const isFactorsDirty = ref<boolean>(false);
+let isSyncingFactors = false;
+
+function syncLocalFactors(): void {
+    if (conversionFactors.value) {
+        isSyncingFactors = true;
+        localFactors.value = { ...conversionFactors.value };
+        isFactorsDirty.value = false;
+        nextTick(() => {
+            isSyncingFactors = false;
+        });
+    }
+}
+
+watch(
+    localFactors,
+    () => {
+        if (!isSyncingFactors) {
+            isFactorsDirty.value = true;
+        }
+    },
+    { deep: true }
+);
 
 watch(
     conversionFactors,
     (val) => {
-        if (val) {
-            localFactors.value = { ...val };
+        if (val && !isFactorsDirty.value) {
+            syncLocalFactors();
         }
     },
     { deep: true, immediate: true }
@@ -250,9 +276,11 @@ const currentCategoryIntervals = computed<ThematicInterval[]>(() => {
 function syncLocalIntervals(): void {
     if (thematicIntervals.value.length > 0) {
         editedIntervals.value = JSON.parse(JSON.stringify(thematicIntervals.value));
+        usedFallbackIntervals.value = false;
     } else {
         // Fallback default 5 tiers with id: null so saveThematicIntervals upserts cleanly by ['kategori', 'tier']
         editedIntervals.value = buildDefaultTiersForCategory(selectedKategori.value);
+        usedFallbackIntervals.value = true;
     }
 }
 
@@ -307,6 +335,7 @@ async function handleRecalculate(apply: boolean): Promise<void> {
 async function handleSaveFactors(): Promise<void> {
     try {
         const msg = await saveConversionFactors(localFactors.value);
+        isFactorsDirty.value = false;
         triggerToast(msg);
     } catch (e: unknown) {
         triggerToast(e instanceof Error ? e.message : 'Gagal menyimpan faktor konversi.');
@@ -329,21 +358,77 @@ const bannerForm = ref({
 });
 
 const lastArtisanOutput = ref<string | null>(null);
+const isMaintenanceDirty = ref<boolean>(false);
+const isBannerDirty = ref<boolean>(false);
+const hasSyncedMaintenanceForm = ref<boolean>(false);
+const hasSyncedBannerForm = ref<boolean>(false);
+let isSyncingMaintenanceForm = false;
+let isSyncingBannerForm = false;
 
-function syncStateForms(): void {
+function syncMaintenanceForm(): void {
     if (systemState.value) {
+        isSyncingMaintenanceForm = true;
         maintenanceForm.value = {
             active: systemState.value.maintenance.active,
             message: systemState.value.maintenance.message || '',
             scheduled_end: systemState.value.maintenance.scheduled_end || '',
         };
+        isMaintenanceDirty.value = false;
+        hasSyncedMaintenanceForm.value = true;
+        nextTick(() => {
+            isSyncingMaintenanceForm = false;
+        });
+    }
+}
+
+function syncBannerForm(): void {
+    if (systemState.value) {
+        isSyncingBannerForm = true;
         bannerForm.value = {
             enabled: systemState.value.emergency_banner.enabled,
             message: systemState.value.emergency_banner.message || '',
             level: systemState.value.emergency_banner.level || 'info',
         };
+        isBannerDirty.value = false;
+        hasSyncedBannerForm.value = true;
+        nextTick(() => {
+            isSyncingBannerForm = false;
+        });
     }
 }
+
+watch(
+    maintenanceForm,
+    () => {
+        if (!isSyncingMaintenanceForm) {
+            isMaintenanceDirty.value = true;
+        }
+    },
+    { deep: true }
+);
+
+watch(
+    bannerForm,
+    () => {
+        if (!isSyncingBannerForm) {
+            isBannerDirty.value = true;
+        }
+    },
+    { deep: true }
+);
+
+watch(
+    systemState,
+    () => {
+        if (!hasSyncedMaintenanceForm.value || !isMaintenanceDirty.value) {
+            syncMaintenanceForm();
+        }
+        if (!hasSyncedBannerForm.value || !isBannerDirty.value) {
+            syncBannerForm();
+        }
+    },
+    { deep: true }
+);
 
 async function handleUpdateMaintenance(): Promise<void> {
     try {
@@ -352,6 +437,7 @@ async function handleUpdateMaintenance(): Promise<void> {
             message: maintenanceForm.value.message,
             scheduled_end: maintenanceForm.value.scheduled_end || null,
         });
+        isMaintenanceDirty.value = false;
         triggerToast(msg);
     } catch (e: unknown) {
         triggerToast(e instanceof Error ? e.message : 'Gagal memperbarui status pemeliharaan.');
@@ -365,6 +451,7 @@ async function handleUpdateBanner(): Promise<void> {
             message: bannerForm.value.message,
             level: bannerForm.value.level,
         });
+        isBannerDirty.value = false;
         triggerToast(msg);
     } catch (e: unknown) {
         triggerToast(e instanceof Error ? e.message : 'Gagal memperbarui banner pengumuman.');
@@ -641,16 +728,39 @@ async function handleTestIntegration(gateway: 'whatsapp' | 'smtp' | 'geoportal' 
 }
 
 async function handleRefreshAll(): Promise<void> {
-    await initializeAll();
-    syncLocalIntervals();
-    syncStateForms();
+    const tabsToRefresh = Array.from(new Set<string>([activeSubTab.value, ...loadedSubTabs]));
+    await Promise.all(tabsToRefresh.map((tab) => loadSubTab(tab, true)));
+    if (tabsToRefresh.includes('kebijakan')) {
+        syncLocalIntervals();
+        if (!isFactorsDirty.value) {
+            syncLocalFactors();
+        }
+    }
+    if (tabsToRefresh.includes('ketersediaan')) {
+        if (!hasSyncedMaintenanceForm.value || !isMaintenanceDirty.value) {
+            syncMaintenanceForm();
+        }
+        if (!hasSyncedBannerForm.value || !isBannerDirty.value) {
+            syncBannerForm();
+        }
+    }
 }
+
+watch(activeSubTab, async (newTab) => {
+    await loadSubTab(newTab);
+    if (newTab === 'kebijakan' && (editedIntervals.value.length === 0 || usedFallbackIntervals.value)) {
+        syncLocalIntervals();
+    }
+});
 
 // -----------------------------------------------------------------------------
 // LIFECYCLE INITIALIZATION
 // -----------------------------------------------------------------------------
 onMounted(async () => {
-    await handleRefreshAll();
+    await loadSubTab(activeSubTab.value);
+    if (activeSubTab.value === 'kebijakan') {
+        syncLocalIntervals();
+    }
 });
 </script>
 
@@ -725,7 +835,7 @@ onMounted(async () => {
                     <div>
                         <h2 class="font-display font-bold text-base text-[#171B17] dark:text-[#F5F5F5] flex items-center gap-2">
                             <SlidersHorizontal class="w-4 h-4 text-[#00D084]" />
-                            <span>Klasifikasi Interval Tematik Choropleth WebGIS (5 Tier)</span>
+                            <span>Klasifikasi Rentang Warna Peta Sebaran (5 Tingkat)</span>
                         </h2>
                         <p class="text-xs text-[#737B71] dark:text-[#858585] mt-0.5">
                             Menetapkan batas bawah, batas atas, label zonasi, dan palet warna representasi visual peta 27 kecamatan.
@@ -1155,15 +1265,15 @@ onMounted(async () => {
                 </div>
             </div>
 
-            <!-- Granular Cache Purging (6 Action Grid) -->
+            <!-- Segarkan Cache & Pengaturan (6 Action Grid) -->
             <div class="p-5 rounded-2xl bg-white dark:bg-[#111111] border border-[#E0E4DD] dark:border-[#1E1E1E] shadow-xs space-y-4">
                 <div>
                     <h2 class="font-display font-bold text-base text-[#171B17] dark:text-[#F5F5F5] flex items-center gap-2">
                         <Trash2 class="w-4 h-4 text-amber-500" />
-                        <span>Pembersihan Cache Granular Arsitektur Sistem</span>
+                        <span>Segarkan Cache &amp; Pengaturan Sistem</span>
                     </h2>
                     <p class="text-xs text-[#737B71] dark:text-[#858585] mt-0.5">
-                        Bersihkan lapisan cache spesifik tanpa menghapus seluruh state cache yang masih relevan.
+                        Segarkan bagian penyimpanan sementara tertentu agar pembaruan data atau tampilan langsung terlihat tanpa mengganggu layanan.
                     </p>
                 </div>
 
@@ -1171,9 +1281,9 @@ onMounted(async () => {
                     <!-- 1. All -->
                     <div class="p-4 rounded-xl bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#242424] flex flex-col justify-between gap-3">
                         <div>
-                            <div class="font-bold text-xs text-[#171B17] dark:text-[#F5F5F5]">Optimasi Menyeluruh (All)</div>
+                            <div class="font-bold text-xs text-[#171B17] dark:text-[#F5F5F5]">Segarkan Semua Cache</div>
                             <div class="text-[10px] text-[#737B71] dark:text-[#858585] mt-1 leading-snug">
-                                Eksekusi artisan optimize:clear dan flush seluruh store Redis/File.
+                                Bersihkan seluruh penyimpanan sementara sistem agar semua pengaturan dan data terbaru dimuat ulang.
                             </div>
                         </div>
                         <button
@@ -1190,9 +1300,9 @@ onMounted(async () => {
                     <!-- 2. GIS -->
                     <div class="p-4 rounded-xl bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#242424] flex flex-col justify-between gap-3">
                         <div>
-                            <div class="font-bold text-xs text-[#171B17] dark:text-[#F5F5F5]">Dataset Geospasial (GIS)</div>
+                            <div class="font-bold text-xs text-[#171B17] dark:text-[#F5F5F5]">Data Peta Wilayah (GIS)</div>
                             <div class="text-[10px] text-[#737B71] dark:text-[#858585] mt-1 leading-snug">
-                                Hapus cache GeoJSON batas wilayah 27 kecamatan dan agregasi choropleth.
+                                Segarkan data batas wilayah 27 kecamatan dan pewarnaan peta sebaran.
                             </div>
                         </div>
                         <button
@@ -1209,7 +1319,7 @@ onMounted(async () => {
                     <!-- 3. Query -->
                     <div class="p-4 rounded-xl bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#242424] flex flex-col justify-between gap-3">
                         <div>
-                            <div class="font-bold text-xs text-[#171B17] dark:text-[#F5F5F5]">Cache Query &amp; Agregasi</div>
+                            <div class="font-bold text-xs text-[#171B17] dark:text-[#F5F5F5]">Rekapitulasi Data &amp; Statistik</div>
                             <div class="text-[10px] text-[#737B71] dark:text-[#858585] mt-1 leading-snug">
                                 Hapus cache rekapitulasi data daya dukung, populasi, dan produksi dinas.
                             </div>
@@ -1221,16 +1331,16 @@ onMounted(async () => {
                             class="h-8 px-3 rounded-lg bg-[#06B6D4] text-slate-900 font-bold text-xs flex items-center justify-center gap-1.5 hover:bg-[#0891B2] cursor-pointer transition-colors disabled:opacity-50"
                         >
                             <RefreshCw class="w-3.5 h-3.5" :class="{ 'animate-spin': actionLoading['clear_cache_query'] }" />
-                            <span>{{ actionLoading['clear_cache_query'] ? 'Membersihkan...' : 'Bersihkan Query' }}</span>
+                            <span>{{ actionLoading['clear_cache_query'] ? 'Membersihkan...' : 'Bersihkan Data' }}</span>
                         </button>
                     </div>
 
                     <!-- 4. Route -->
                     <div class="p-4 rounded-xl bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#242424] flex flex-col justify-between gap-3">
                         <div>
-                            <div class="font-bold text-xs text-[#171B17] dark:text-[#F5F5F5]">Cache Rute (Route Cache)</div>
+                            <div class="font-bold text-xs text-[#171B17] dark:text-[#F5F5F5]">Daftar Alamat Halaman (Rute)</div>
                             <div class="text-[10px] text-[#737B71] dark:text-[#858585] mt-1 leading-snug">
-                                Eksekusi artisan route:clear untuk memulihkan rute web/API terbaru.
+                                Muat ulang daftar alamat halaman dan layanan sistem agar jalur akses terbaru aktif.
                             </div>
                         </div>
                         <button
@@ -1247,9 +1357,9 @@ onMounted(async () => {
                     <!-- 5. Config -->
                     <div class="p-4 rounded-xl bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#242424] flex flex-col justify-between gap-3">
                         <div>
-                            <div class="font-bold text-xs text-[#171B17] dark:text-[#F5F5F5]">Cache Konfigurasi (Config)</div>
+                            <div class="font-bold text-xs text-[#171B17] dark:text-[#F5F5F5]">Pengaturan Dasar Aplikasi</div>
                             <div class="text-[10px] text-[#737B71] dark:text-[#858585] mt-1 leading-snug">
-                                Eksekusi artisan config:clear untuk membaca file .env secara langsung.
+                                Muat ulang pengaturan sistem agar perubahan konfigurasi terbaru langsung berlaku.
                             </div>
                         </div>
                         <button
@@ -1259,16 +1369,16 @@ onMounted(async () => {
                             class="h-8 px-3 rounded-lg bg-slate-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 hover:bg-slate-600 cursor-pointer transition-colors disabled:opacity-50"
                         >
                             <RefreshCw class="w-3.5 h-3.5" :class="{ 'animate-spin': actionLoading['clear_cache_config'] }" />
-                            <span>Bersihkan Config</span>
+                            <span>Bersihkan Pengaturan</span>
                         </button>
                     </div>
 
                     <!-- 6. App / View -->
                     <div class="p-4 rounded-xl bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#242424] flex flex-col justify-between gap-3">
                         <div>
-                            <div class="font-bold text-xs text-[#171B17] dark:text-[#F5F5F5]">Cache View &amp; Aplikasi</div>
+                            <div class="font-bold text-xs text-[#171B17] dark:text-[#F5F5F5]">Tampilan Halaman &amp; Sesi Sementara</div>
                             <div class="text-[10px] text-[#737B71] dark:text-[#858585] mt-1 leading-snug">
-                                Eksekusi artisan cache:clear untuk mereset seluruh template blade dan sesi transient.
+                                Segarkan tampilan antarmuka halaman dan data sementara aplikasi.
                             </div>
                         </div>
                         <button
@@ -1278,7 +1388,7 @@ onMounted(async () => {
                             class="h-8 px-3 rounded-lg bg-slate-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 hover:bg-slate-600 cursor-pointer transition-colors disabled:opacity-50"
                         >
                             <RefreshCw class="w-3.5 h-3.5" :class="{ 'animate-spin': actionLoading['clear_cache_app'] }" />
-                            <span>Bersihkan App</span>
+                            <span>Bersihkan Tampilan</span>
                         </button>
                     </div>
                 </div>
@@ -1288,7 +1398,7 @@ onMounted(async () => {
                     <div class="flex items-center justify-between text-[#858585] text-[10px] pb-1 border-b border-[#242424]">
                         <div class="flex items-center gap-1.5">
                             <Terminal class="w-3.5 h-3.5 text-[#00D084]" />
-                            <span>Artisan CLI Output</span>
+                            <span>Hasil Proses Penyegaran</span>
                         </div>
                         <button type="button" @click="lastArtisanOutput = null" class="hover:text-white cursor-pointer">Tutup</button>
                     </div>
@@ -1600,10 +1710,10 @@ onMounted(async () => {
                     <div>
                         <h2 class="font-display font-bold text-base text-[#171B17] dark:text-[#F5F5F5] flex items-center gap-2">
                             <Shield class="w-4 h-4 text-[#06B6D4]" />
-                            <span>Aturan Firewall Akses IP (Whitelist &amp; Blacklist)</span>
+                            <span>Daftar IP Diizinkan / Diblokir</span>
                         </h2>
                         <p class="text-xs text-[#737B71] dark:text-[#858585] mt-0.5">
-                            Batasi alamat IP dinas yang berhak mengakses endpoint sensitif atau blokir IP anomali.
+                            Atur alamat IP kantor dinas yang diizinkan masuk atau blokir IP yang mencurigakan.
                         </p>
                     </div>
 
@@ -1642,7 +1752,7 @@ onMounted(async () => {
                                         class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase"
                                         :class="rule.rule_type === 'whitelist' || rule.rule_type === 'allow' ? 'bg-emerald-500/10 text-emerald-600 dark:text-[#00D084] border border-emerald-500/20' : 'bg-rose-500/10 text-rose-500 border border-rose-500/20'"
                                     >
-                                        {{ rule.rule_type }}
+                                        {{ rule.rule_type === 'whitelist' || rule.rule_type === 'allow' ? 'Diizinkan' : 'Diblokir' }}
                                     </span>
                                 </td>
                                 <td class="px-4 py-3 text-[#737B71] dark:text-[#858585]">
@@ -1788,7 +1898,7 @@ onMounted(async () => {
                             {{ systemHealth?.cache_alive ? 'Aktif' : 'Nonaktif' }}
                         </div>
                         <div class="text-[11px] text-[#737B71] dark:text-[#858585] mt-1">
-                            Driver: <span class="font-mono font-semibold">Redis / File</span>
+                            Penyimpanan Sementara: <span class="font-semibold">Aktif (Memori / Berkas)</span>
                         </div>
                     </div>
                 </div>
@@ -1830,7 +1940,7 @@ onMounted(async () => {
                     <div>
                         <h2 class="font-display font-bold text-base text-[#171B17] dark:text-[#F5F5F5] flex items-center gap-2">
                             <FileText class="w-4 h-4 text-[#00D084]" />
-                            <span>Audit Trail Forensik Mutasi Data Sistem</span>
+                            <span>Riwayat Aktivitas Sistem</span>
                         </h2>
                         <p class="text-xs text-[#737B71] dark:text-[#858585] mt-0.5">
                             Rekam jejak seluruh penambahan, pengubahan, dan penghapusan data kritis oleh seluruh pengguna.
@@ -1851,10 +1961,18 @@ onMounted(async () => {
 
                         <select
                             v-model="auditModule"
+                            :disabled="actionLoading['fetch_audit_logs']"
                             @change="handleSearchAuditLogs(1)"
-                            class="h-8 px-2.5 rounded-lg bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#242424] text-xs text-[#171B17] dark:text-[#F5F5F5]"
+                            class="h-8 px-2.5 rounded-lg bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#242424] text-xs text-[#171B17] dark:text-[#F5F5F5] disabled:opacity-60"
                         >
                             <option value="">Semua Modul</option>
+                            <option value="populasi_ternak">populasi_ternak</option>
+                            <option value="produksi_ternak">produksi_ternak</option>
+                            <option value="kasus_penyakit">kasus_penyakit</option>
+                            <option value="fasilitas_rph">fasilitas_rph</option>
+                            <option value="komoditas">komoditas</option>
+                            <option value="penyakit">penyakit</option>
+                            <option value="users">users</option>
                             <option value="thematic_intervals">thematic_intervals</option>
                             <option value="system_settings">system_settings</option>
                             <option value="ip_access_rules">ip_access_rules</option>
@@ -1864,19 +1982,40 @@ onMounted(async () => {
 
                         <button
                             type="button"
+                            :disabled="actionLoading['fetch_audit_logs']"
                             @click="handleSearchAuditLogs(1)"
-                            class="h-8 px-3 rounded-lg bg-[#00D084] text-[#062117] font-bold text-xs flex items-center gap-1 cursor-pointer"
+                            class="h-8 px-3 rounded-lg bg-[#00D084] text-[#062117] font-bold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
                         >
-                            Cari
+                            <RefreshCw class="w-3 h-3" :class="{ 'animate-spin': actionLoading['fetch_audit_logs'] }" />
+                            <span>{{ actionLoading['fetch_audit_logs'] ? 'Memuat...' : 'Cari' }}</span>
                         </button>
                         <button
                             type="button"
+                            :disabled="actionLoading['fetch_audit_logs']"
                             @click="resetAuditFilter"
-                            class="h-8 px-2.5 rounded-lg border border-[#E0E4DD] dark:border-[#242424] text-xs font-semibold cursor-pointer"
+                            class="h-8 px-2.5 rounded-lg border border-[#E0E4DD] dark:border-[#242424] text-xs font-semibold cursor-pointer disabled:opacity-50"
                         >
                             Reset
                         </button>
                     </div>
+                </div>
+
+                <div
+                    v-if="auditError"
+                    role="alert"
+                    class="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-700 dark:text-rose-300"
+                >
+                    <div class="flex items-center gap-2">
+                        <AlertCircle class="w-4 h-4 shrink-0 text-rose-500" />
+                        <span>{{ auditError }}</span>
+                    </div>
+                    <button
+                        type="button"
+                        @click="handleSearchAuditLogs(auditLogMeta.current_page || 1)"
+                        class="px-2.5 py-1 rounded-md bg-rose-500/20 hover:bg-rose-500/30 font-semibold text-[11px] cursor-pointer shrink-0"
+                    >
+                        Coba Lagi
+                    </button>
                 </div>
 
                 <div class="overflow-x-auto rounded-xl border border-[#E0E4DD] dark:border-[#1E1E1E]">
@@ -1892,8 +2031,17 @@ onMounted(async () => {
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-[#E0E4DD] dark:divide-[#1E1E1E] text-[#171B17] dark:text-[#F5F5F5]">
+                            <tr v-if="actionLoading['fetch_audit_logs']">
+                                <td colspan="6" class="px-4 py-6 text-center text-xs text-[#737B71] dark:text-[#858585]">
+                                    <div class="inline-flex items-center gap-2">
+                                        <RefreshCw class="w-4 h-4 animate-spin text-[#00D084]" />
+                                        <span>Memuat data audit log...</span>
+                                    </div>
+                                </td>
+                            </tr>
                             <tr
                                 v-for="log in auditLogs"
+                                v-else
                                 :key="log.id"
                                 class="hover:bg-[#F9FAF8] dark:hover:bg-[#181818]/60 transition-colors"
                             >
@@ -1926,7 +2074,7 @@ onMounted(async () => {
                                     <span v-else class="text-[10px] text-slate-400">-</span>
                                 </td>
                             </tr>
-                            <tr v-if="auditLogs.length === 0">
+                            <tr v-if="!actionLoading['fetch_audit_logs'] && auditLogs.length === 0">
                                 <td colspan="6" class="px-4 py-8 text-center text-xs text-[#737B71] dark:text-[#858585]">
                                     Tidak ada catatan audit log yang cocok dengan kriteria filter.
                                 </td>
@@ -1943,7 +2091,7 @@ onMounted(async () => {
                     <div class="flex items-center gap-1.5">
                         <button
                             type="button"
-                            :disabled="auditLogMeta.current_page <= 1"
+                            :disabled="actionLoading['fetch_audit_logs'] || auditLogMeta.current_page <= 1"
                             @click="handleSearchAuditLogs(auditLogMeta.current_page - 1)"
                             class="h-7 px-2 rounded border border-[#E0E4DD] dark:border-[#242424] hover:bg-[#EDEFEB] dark:hover:bg-[#181818] disabled:opacity-40 cursor-pointer"
                         >
@@ -1951,7 +2099,7 @@ onMounted(async () => {
                         </button>
                         <button
                             type="button"
-                            :disabled="auditLogMeta.current_page >= auditLogMeta.last_page"
+                            :disabled="actionLoading['fetch_audit_logs'] || auditLogMeta.current_page >= auditLogMeta.last_page"
                             @click="handleSearchAuditLogs(auditLogMeta.current_page + 1)"
                             class="h-7 px-2 rounded border border-[#E0E4DD] dark:border-[#242424] hover:bg-[#EDEFEB] dark:hover:bg-[#181818] disabled:opacity-40 cursor-pointer"
                         >
@@ -2433,8 +2581,8 @@ onMounted(async () => {
                             v-model="ipRuleForm.rule_type"
                             class="w-full h-8 px-2.5 rounded-lg bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#242424] text-xs text-[#171B17] dark:text-[#F5F5F5]"
                         >
-                            <option value="whitelist">Whitelist (Izinkan Akses Khusus)</option>
-                            <option value="blacklist">Blacklist (Blokir Akses Total)</option>
+                            <option value="whitelist">Diizinkan (Izinkan Akses Khusus)</option>
+                            <option value="blacklist">Diblokir (Blokir Akses Total)</option>
                         </select>
                     </div>
 

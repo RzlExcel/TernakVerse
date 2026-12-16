@@ -1389,51 +1389,71 @@ class SystemGovernanceController extends Controller
      */
     public function indexAuditLogs(Request $request): JsonResponse
     {
+        $validated = $request->validate([
+            'user_id' => ['nullable', 'integer', 'min:1'],
+            'module' => ['nullable', 'string', 'max:64'],
+            'table_name' => ['nullable', 'string', 'max:64'],
+            'action' => ['nullable', 'string', 'max:64'],
+            'start_date' => ['nullable', 'date_format:Y-m-d'],
+            'end_date' => ['nullable', 'date_format:Y-m-d'],
+            'search' => ['nullable', 'string', 'max:100'],
+        ]);
+
         try {
+            $perPage = min(100, max(5, (int) $request->input('per_page', 25)));
+
             if (! Schema::hasTable('audit_logs')) {
                 return response()->json([
                     'status' => 'success',
                     'data' => [],
-                    'meta' => ['total' => 0, 'page' => 1, 'per_page' => 25],
+                    'meta' => [
+                        'current_page' => 1,
+                        'last_page' => 1,
+                        'per_page' => $perPage,
+                        'total' => 0,
+                    ],
                 ]);
             }
 
             $query = AuditLog::with('user')->orderByDesc('id');
 
-            if ($request->filled('user_id')) {
-                $query->where('user_id', (int) $request->input('user_id'));
+            if (! empty($validated['user_id'])) {
+                $query->where('user_id', (int) $validated['user_id']);
             }
 
-            if ($request->filled('module')) {
-                $query->where('table_name', $request->input('module'));
-            } elseif ($request->filled('table_name')) {
-                $query->where('table_name', $request->input('table_name'));
+            if (isset($validated['module']) && $validated['module'] !== '') {
+                $query->where('table_name', $validated['module']);
+            } elseif (isset($validated['table_name']) && $validated['table_name'] !== '') {
+                $query->where('table_name', $validated['table_name']);
             }
 
-            if ($request->filled('action')) {
-                $query->where('action', strtoupper((string) $request->input('action')));
+            if (isset($validated['action']) && $validated['action'] !== '') {
+                $query->where('action', strtoupper($validated['action']));
             }
 
-            if ($request->filled('start_date')) {
-                $query->where('created_at', '>=', $request->input('start_date'));
+            if (isset($validated['start_date']) && $validated['start_date'] !== '') {
+                $query->where('created_at', '>=', $validated['start_date']);
             }
 
-            if ($request->filled('end_date')) {
-                $query->where('created_at', '<=', $request->input('end_date').' 23:59:59');
+            if (isset($validated['end_date']) && $validated['end_date'] !== '') {
+                $query->where('created_at', '<=', $validated['end_date'].' 23:59:59');
             }
 
-            if ($request->filled('search')) {
-                $search = trim((string) $request->input('search'));
-                $escapedSearch = str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $search);
+            if (isset($validated['search']) && trim($validated['search']) !== '') {
+                $search = trim($validated['search']);
+                $escapedSearch = str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_strtolower($search));
                 $likePattern = "%{$escapedSearch}%";
                 $query->where(function ($q) use ($likePattern): void {
-                    $q->whereRaw("action LIKE ? ESCAPE '!'", [$likePattern])
-                        ->orWhereRaw("table_name LIKE ? ESCAPE '!'", [$likePattern])
-                        ->orWhereRaw("ip_address LIKE ? ESCAPE '!'", [$likePattern]);
+                    $q->whereRaw("LOWER(CAST(action AS TEXT)) LIKE ? ESCAPE '!'", [$likePattern])
+                        ->orWhereRaw("LOWER(CAST(table_name AS TEXT)) LIKE ? ESCAPE '!'", [$likePattern])
+                        ->orWhereRaw("LOWER(CAST(ip_address AS TEXT)) LIKE ? ESCAPE '!'", [$likePattern])
+                        ->orWhereHas('user', function ($uq) use ($likePattern): void {
+                            $uq->whereRaw("LOWER(CAST(nama AS TEXT)) LIKE ? ESCAPE '!'", [$likePattern])
+                                ->orWhereRaw("LOWER(CAST(email AS TEXT)) LIKE ? ESCAPE '!'", [$likePattern]);
+                        });
                 });
             }
 
-            $perPage = min(100, max(5, (int) $request->input('per_page', 25)));
             $paginated = $query->paginate($perPage);
 
             return response()->json([
@@ -1447,13 +1467,14 @@ class SystemGovernanceController extends Controller
                 ],
             ]);
         } catch (Throwable $e) {
-            Log::error('SystemGovernanceController::indexAuditLogs error: '.$e->getMessage());
+            Log::error('SystemGovernanceController::indexAuditLogs error: '.$e->getMessage(), [
+                'exception' => $e,
+            ]);
 
             return response()->json([
-                'status' => 'success',
-                'data' => [],
-                'meta' => ['total' => 0, 'page' => 1, 'per_page' => 25],
-            ]);
+                'status' => 'error',
+                'message' => 'Gagal memuat data audit logs.',
+            ], 500);
         }
     }
 

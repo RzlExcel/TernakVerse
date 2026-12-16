@@ -149,6 +149,13 @@ function canAccessTab(tab: ExtendedAdminTab): boolean {
     return true;
 }
 
+const canRenderCurrentTab = computed<boolean>(() => {
+    if (currentTab.value === 'create') {
+        return isEditing.value ? canAny(['population.update', 'disease.update']) : canAccessTab('create');
+    }
+    return canAccessTab(currentTab.value);
+});
+
 function getFirstAccessibleTab(): ExtendedAdminTab {
     return FALLBACK_TAB_ORDER.find((tab) => canAccessTab(tab)) ?? 'profile';
 }
@@ -285,23 +292,118 @@ function handleDateRangeFilter(range: { startDate: string; endDate: string; labe
                 <!-- EMERGENCY BROADCAST BANNER -->
                 <AdminEmergencyBanner :banner="isSuperAdmin ? systemState.emergency_banner : undefined" />
 
-                <!-- 1. DASHBOARD TAB -->
-                <AdminDashboardTab
-                    v-if="currentTab === 'dashboard' && canAccessTab('dashboard')"
-                    v-model:searchQueryDashboard="searchQueryDashboard"
-                    :auditLogs="auditLogs"
-                    :kecamatanList="activeKecamatanList"
-                    :selectedYear="activeYearFilter"
-                    :dateRangeLabel="activeDateRange.label"
-                    :rphList="rphList"
-                    @search="handleDashboardSearch"
-                    @openImportModal="isImportModalOpen = true"
-                    @startCreateNew="handleSafeStartCreateNew"
-                    @selectTab="handleSafeSelectTab"
-                    @goToDinasMap="goToDinasMap"
+                <!-- FORM CREATE / EDIT TAB (rendered outside KeepAlive so async wrapper is never cached) -->
+                <AdminCreateTab
+                    v-if="currentTab === 'create' && canRenderCurrentTab"
+                    :isEditing="isEditing"
+                    :formData="formData"
+                    @save="handleSaveForm"
+                    @cancel="handleSafeSelectTab('data')"
                 />
+
+                <!-- TAB CONTENT (KeepAlive caches up to 4 visited tabs) -->
+                <KeepAlive v-else-if="canRenderCurrentTab" :max="4">
+                    <!-- 1. DASHBOARD TAB -->
+                    <AdminDashboardTab
+                        v-if="currentTab === 'dashboard'"
+                        v-model:searchQueryDashboard="searchQueryDashboard"
+                        :auditLogs="auditLogs"
+                        :kecamatanList="activeKecamatanList"
+                        :selectedYear="activeYearFilter"
+                        :dateRangeLabel="activeDateRange.label"
+                        :rphList="rphList"
+                        @search="handleDashboardSearch"
+                        @openImportModal="isImportModalOpen = true"
+                        @startCreateNew="handleSafeStartCreateNew"
+                        @selectTab="handleSafeSelectTab"
+                        @goToDinasMap="goToDinasMap"
+                    />
+
+                    <!-- 2. DATA PETERNAKAN TAB -->
+                    <AdminDataTab
+                        v-else-if="currentTab === 'data'"
+                        v-model:searchQuery="searchQuery"
+                        v-model:selectedCategoryFilter="selectedCategoryFilter"
+                        v-model:selectedZonaFilter="selectedZonaFilter"
+                        v-model:rowsPerPage="rowsPerPage"
+                        v-model:currentPage="currentPage"
+                        :hasActiveFilters="hasActiveFilters"
+                        :activeFilterCount="activeFilterCount"
+                        :selectedRowIds="selectedRowIds"
+                        :filteredCount="filteredKecamatan.length"
+                        :paginatedKecamatan="paginatedKecamatan"
+                        :totalPages="totalPages"
+                        :selectedYear="activeYearFilter"
+                        @openFilterModal="isFilterModalOpen = true"
+                        @openExportModal="isExportModalOpen = true"
+                        @resetFilters="resetFilters"
+                        @toggleSelectAll="toggleSelectAll"
+                        @toggleSelectRow="toggleSelectRow"
+                        @startCreateNew="handleSafeStartCreateNew"
+                        @editKecamatan="startEditKecamatan"
+                        @deleteKecamatan="deleteKecamatan"
+                    />
+
+                    <!-- 2b. PRODUKSI KOMODITAS TAB -->
+                    <AdminProduksiTab
+                        v-else-if="currentTab === 'produksi'"
+                        @show-toast="showToast"
+                    />
+
+                    <!-- 4. MONITORING EWS TAB -->
+                    <AdminEwsTab
+                        v-else-if="currentTab === 'ews'"
+                        :ewsParams="ewsParams"
+                        :kecamatanList="activeKecamatanList"
+                        :selectedYear="activeYearFilter"
+                        @recalculate="recalculateZonasi"
+                        @save-thresholds="saveEwsThresholds"
+                        @broadcastAlert="broadcastEwsAlert"
+                    />
+
+                    <!-- 5. FASILITAS RPH TAB -->
+                    <AdminRphTab
+                        v-else-if="currentTab === 'rph'"
+                        :rphList="rphList"
+                        @toggleStatus="toggleRphStatus"
+                    />
+
+                    <!-- 6. EKSPOR LAPORAN TAB -->
+                    <AdminLaporanTab
+                        v-else-if="currentTab === 'laporan'"
+                        :kecamatanList="activeKecamatanList"
+                        :selectedYear="activeYearFilter"
+                        @showToast="showToast"
+                    />
+
+                    <!-- 7. PENGATURAN AKUN / PROFILE TAB -->
+                    <AdminProfileTab
+                        v-else-if="currentTab === 'profile'"
+                        :profileSettings="profileSettings"
+                        :isSuperAdmin="isSuperAdmin"
+                        :isSaving="isSavingProfile"
+                        @saveSettings="saveProfileSettings"
+                        @logout="handleLogout"
+                    />
+
+                    <!-- 8-12. SUPERADMIN TABS -->
+                    <AdminUsersTab v-else-if="currentTab === 'users'" @showToast="showToast" />
+                    <AdminRbacTab v-else-if="currentTab === 'rbac'" />
+                    <AdminMasterDataTab v-else-if="currentTab === 'master_data'" @showToast="showToast" />
+                    <AdminGovernanceTab v-else-if="currentTab === 'governance'" @showToast="showToast" />
+                    <AdminPuskeswanCsTab v-else-if="currentTab === 'puskeswan_cs'" @showToast="showToast" />
+
+                    <!-- 13. EVALUASI UAT DASHBOARD TAB -->
+                    <AdminUatDashboardTab
+                        v-else-if="currentTab === 'uat'"
+                        :is-embedded="true"
+                        @showToast="showToast"
+                    />
+                </KeepAlive>
+
+                <!-- RESTRICTED ACCESS ALERT FOR DASHBOARD -->
                 <div
-                    v-else-if="currentTab === 'dashboard' && !can('dashboard.view')"
+                    v-else-if="currentTab === 'dashboard'"
                     class="w-full max-w-2xl mx-auto my-8 dark:bg-[#111111] bg-white border dark:border-[#1E1E1E] border-[#E0E4DD] rounded-xl p-6 flex items-start gap-4"
                 >
                     <div class="w-10 h-10 rounded-lg dark:bg-[#181818] bg-[#F4F5F2] border dark:border-[#242B28] border-[#E0E4DD] flex items-center justify-center shrink-0">
@@ -317,121 +419,9 @@ function handleDateRangeFilter(range: { startDate: string; endDate: string; labe
                     </div>
                 </div>
 
-                <!-- 2. DATA PETERNAKAN TAB -->
-                <AdminDataTab
-                    v-else-if="currentTab === 'data' && canAccessTab('data')"
-                    v-model:searchQuery="searchQuery"
-                    v-model:selectedCategoryFilter="selectedCategoryFilter"
-                    v-model:selectedZonaFilter="selectedZonaFilter"
-                    v-model:rowsPerPage="rowsPerPage"
-                    v-model:currentPage="currentPage"
-                    :hasActiveFilters="hasActiveFilters"
-                    :activeFilterCount="activeFilterCount"
-                    :selectedRowIds="selectedRowIds"
-                    :filteredCount="filteredKecamatan.length"
-                    :paginatedKecamatan="paginatedKecamatan"
-                    :totalPages="totalPages"
-                    :selectedYear="activeYearFilter"
-                    @openFilterModal="isFilterModalOpen = true"
-                    @openExportModal="isExportModalOpen = true"
-                    @resetFilters="resetFilters"
-                    @toggleSelectAll="toggleSelectAll"
-                    @toggleSelectRow="toggleSelectRow"
-                    @startCreateNew="handleSafeStartCreateNew"
-                    @editKecamatan="startEditKecamatan"
-                    @deleteKecamatan="deleteKecamatan"
-                />
-
-                <!-- 2b. PRODUKSI KOMODITAS TAB -->
-                <AdminProduksiTab
-                    v-else-if="currentTab === 'produksi' && canAccessTab('produksi')"
-                    @show-toast="showToast"
-                />
-
-                <!-- 3. FORM CREATE / EDIT TAB -->
-                <AdminCreateTab
-                    v-else-if="currentTab === 'create' && (isEditing ? canAny(['population.update', 'disease.update']) : canAccessTab('create'))"
-                    :isEditing="isEditing"
-                    :formData="formData"
-                    @save="handleSaveForm"
-                    @cancel="handleSafeSelectTab('data')"
-                />
-
-                <!-- 4. MONITORING EWS TAB -->
-                <AdminEwsTab
-                    v-else-if="currentTab === 'ews' && canAccessTab('ews')"
-                    :ewsParams="ewsParams"
-                    :kecamatanList="activeKecamatanList"
-                    :selectedYear="activeYearFilter"
-                    @recalculate="recalculateZonasi"
-                    @save-thresholds="saveEwsThresholds"
-                    @broadcastAlert="broadcastEwsAlert"
-                />
-
-                <!-- 5. FASILITAS RPH TAB -->
-                <AdminRphTab
-                    v-else-if="currentTab === 'rph' && canAccessTab('rph')"
-                    :rphList="rphList"
-                    @toggleStatus="toggleRphStatus"
-                />
-
-                <!-- 6. EKSPOR LAPORAN TAB -->
-                <AdminLaporanTab
-                    v-else-if="currentTab === 'laporan' && canAccessTab('laporan')"
-                    :kecamatanList="activeKecamatanList"
-                    :selectedYear="activeYearFilter"
-                    @showToast="showToast"
-                />
-
-                <!-- 7. PENGATURAN AKUN / PROFILE TAB -->
-                <AdminProfileTab
-                    v-else-if="currentTab === 'profile'"
-                    :profileSettings="profileSettings"
-                    :isSuperAdmin="isSuperAdmin"
-                    :isSaving="isSavingProfile"
-                    @saveSettings="saveProfileSettings"
-                    @logout="handleLogout"
-                />
-
-                <!-- 8. MANAJEMEN AKUN PENGGUNA TAB -->
-                <AdminUsersTab
-                    v-else-if="currentTab === 'users' && isSuperAdmin"
-                    @showToast="showToast"
-                />
-
-                <!-- 9. MANAJEMEN RBAC TAB -->
-                <AdminRbacTab
-                    v-else-if="currentTab === 'rbac' && isSuperAdmin"
-                />
-
-                <!-- 10. MASTER DATA CRUD TAB -->
-                <AdminMasterDataTab
-                    v-else-if="currentTab === 'master_data' && isSuperAdmin"
-                    @showToast="showToast"
-                />
-
-                <!-- 11. TATA KELOLA & KEAMANAN TAB -->
-                <AdminGovernanceTab
-                    v-else-if="currentTab === 'governance' && isSuperAdmin"
-                    @showToast="showToast"
-                />
-
-                <!-- 12. KONTAK CS PETUGAS PUSKESWAN TAB -->
-                <AdminPuskeswanCsTab
-                    v-else-if="currentTab === 'puskeswan_cs' && isSuperAdmin"
-                    @showToast="showToast"
-                />
-
-                <!-- 13. EVALUASI UAT DASHBOARD TAB -->
-                <AdminUatDashboardTab
-                    v-else-if="currentTab === 'uat' && canAccessTab('uat')"
-                    :is-embedded="true"
-                    @showToast="showToast"
-                />
-
                 <!-- RESTRICTED ACCESS ALERT FOR NON-SUPERADMIN -->
                 <div
-                    v-else-if="['master_data', 'rbac', 'governance', 'users', 'puskeswan_cs'].includes(currentTab)"
+                    v-else-if="SUPERADMIN_TABS.has(currentTab)"
                     class="p-8 text-center text-slate-400"
                 >
                     Modul ini hanya dapat diakses oleh Super Administrator.

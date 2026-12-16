@@ -4,11 +4,36 @@ namespace App\Services;
 
 use App\Models\KasusPenyakit;
 use App\Models\PopulasiTernak;
-use App\Models\ProduksiTernak;
+use Illuminate\Contracts\Database\Query\Expression;
+use Illuminate\Database\Query\Builder;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 class DinasAnalyticsService
 {
+    public const TELUR_COMMODITY_CODES = ['AYAM_TELUR'];
+
+    public const SUSU_COMMODITY_CODES = ['SAPI_PERAH', 'KAMBING', 'KAMBING_PERAH', 'DOMBA'];
+
+    public const DEFAULT_KOMODITAS_CODES = [
+        'SAPI_POTONG',
+        'SAPI_PERAH',
+        'KAMBING',
+        'KAMBING_PERAH',
+        'DOMBA',
+        'AYAM_POTONG',
+        'AYAM_TELUR',
+    ];
+
+    public const STATIC_CACHE_KEYS = [
+        'gis_geojson_banyumas',
+        'gis_summary',
+        'gis_thematic_intervals',
+        'dinas_analytics_summary',
+        'dinas_carrying_capacity_summary',
+        'carrying_capacity_factors',
+    ];
+
     /**
      * Palet Token Warna Choropleth DESIGN_RULE.md (Cyber-Green & Neon Spectrum)
      */
@@ -44,22 +69,11 @@ class DinasAnalyticsService
         $totalSemuaTernak = $totalTernakBesar + $totalTernakKecil + $totalUnggas;
 
         // 2. Produksi Ternak Sesuai Ketentuan Bisnis
-        // Menggabungkan agregat produksi (Telur, Susu, Daging) ke dalam 1 kueri JOIN efisien
-        $prodTotals = DB::table('produksi_ternak as pt')
-            ->join('kategori_produksi as kp', 'kp.id', '=', 'pt.kategori_produksi_id')
-            ->join('komoditas as k', 'k.id', '=', 'pt.komoditas_id')
-            ->where('pt.tahun', $tahun)
-            ->when($triwulan !== null, fn ($q) => $q->where('pt.triwulan', $triwulan))
-            ->select(
-                DB::raw("COALESCE(SUM(CASE WHEN LOWER(kp.nama) = 'telur' AND k.kode = 'AYAM_TELUR' THEN pt.jumlah_produksi ELSE 0 END), 0) as total_telur"),
-                DB::raw("COALESCE(SUM(CASE WHEN LOWER(kp.nama) = 'susu' AND k.kode IN ('SAPI_PERAH', 'KAMBING', 'KAMBING_PERAH', 'DOMBA') THEN pt.jumlah_produksi ELSE 0 END), 0) as total_susu"),
-                DB::raw("COALESCE(SUM(CASE WHEN LOWER(kp.nama) = 'daging' THEN pt.jumlah_produksi ELSE 0 END), 0) as total_daging")
-            )
-            ->first();
+        $prodTotals = $this->getCanonicalProductionTotals($tahun, $triwulan);
 
-        $totalProduksiTelur = (float) ($prodTotals->total_telur ?? 0);
-        $totalProduksiSusu = (float) ($prodTotals->total_susu ?? 0);
-        $totalProduksiDaging = (float) ($prodTotals->total_daging ?? 0);
+        $totalProduksiTelur = $prodTotals['telur'];
+        $totalProduksiSusu = $prodTotals['susu'];
+        $totalProduksiDaging = $prodTotals['daging'];
 
         // 3. Kasus Kesehatan Hewan & Wabah (PMK & LSD)
         $kasusQuery = KasusPenyakit::query()->where('tahun', $tahun);
@@ -121,7 +135,7 @@ class DinasAnalyticsService
                 'produksi' => [
                     'daging_kg' => round($totalProduksiDaging, 2),
                     'susu_liter' => round($totalProduksiSusu, 2),
-                    'telur_kg' => round($totalProduksiTelur, 2),
+                    'telur_butir' => round($totalProduksiTelur, 2),
                     'growth_pct' => $growth['produksi'],
                 ],
                 'kesehatan_hewan' => [
@@ -154,7 +168,8 @@ class DinasAnalyticsService
      */
     public function getCommodityRankings(int $tahun, ?int $triwulan = null, string $komoditasKode = 'SAPI_POTONG', int $limit = 5): array
     {
-        $isAll = in_array(strtoupper($komoditasKode), ['SEMUA', 'ALL', ''], true);
+        $normalizedKode = strtoupper(trim($komoditasKode));
+        $isAll = in_array($normalizedKode, ['SEMUA', 'ALL', ''], true);
 
         $query = DB::table('kecamatan')
             ->join('desa', 'desa.kecamatan_id', '=', 'kecamatan.id')
@@ -162,7 +177,7 @@ class DinasAnalyticsService
 
         if (! $isAll) {
             $query->join('komoditas', 'komoditas.id', '=', 'populasi_ternak.komoditas_id')
-                ->where('komoditas.kode', $komoditasKode);
+                ->where('komoditas.kode', $normalizedKode);
         }
 
         $query->where('populasi_ternak.tahun', $tahun);
@@ -225,6 +240,8 @@ class DinasAnalyticsService
             $query->where('produksi_ternak.triwulan', $triwulan);
         }
 
+        $this->applyCanonicalProductionFilter($query, 'kategori_produksi', 'komoditas');
+
         $rows = $query
             ->select(
                 'kategori_produksi.nama as kategori',
@@ -248,11 +265,7 @@ class DinasAnalyticsService
                 continue;
             }
 
-            // Validasi filter komoditas sesuai aturan bisnis
-            if ($kat === 'Telur' && $row->komoditas_kode !== 'AYAM_TELUR') {
-                continue;
-            }
-            if ($kat === 'Susu' && ! in_array($row->komoditas_kode, ['SAPI_PERAH', 'KAMBING', 'KAMBING_PERAH', 'DOMBA'], true)) {
+            if (! $this->isCanonicalProductionCategory($kat, (string) $row->komoditas_kode)) {
                 continue;
             }
 
@@ -329,7 +342,8 @@ class DinasAnalyticsService
      */
     public function calculateChoroplethIntervals(int $tahun, ?int $triwulan = null, string $komoditasKode = 'SAPI_POTONG'): array
     {
-        $isAll = in_array(strtoupper($komoditasKode), ['SEMUA', 'ALL', ''], true);
+        $normalizedKode = strtoupper(trim($komoditasKode));
+        $isAll = in_array($normalizedKode, ['SEMUA', 'ALL', ''], true);
 
         $query = DB::table('kecamatan')
             ->leftJoin('desa', 'desa.kecamatan_id', '=', 'kecamatan.id')
@@ -342,9 +356,9 @@ class DinasAnalyticsService
             });
 
         if (! $isAll) {
-            $query->leftJoin('komoditas', function ($join) use ($komoditasKode) {
+            $query->leftJoin('komoditas', function ($join) use ($normalizedKode) {
                 $join->on('komoditas.id', '=', 'populasi_ternak.komoditas_id')
-                    ->where('komoditas.kode', '=', $komoditasKode);
+                    ->where('komoditas.kode', '=', $normalizedKode);
             })
                 ->select(
                     'kecamatan.id as kecamatan_id',
@@ -446,23 +460,24 @@ class DinasAnalyticsService
     protected function calculateGrowthRate(int $tahun, ?int $triwulan, int $currPop, float $currProd): array
     {
         $prevTahun = $tahun;
-        $prevTriwulan = $triwulan ? $triwulan - 1 : null;
+        $prevTriwulan = $triwulan !== null ? $triwulan - 1 : null;
 
-        if ($prevTriwulan === 0) {
+        if ($triwulan === null) {
+            $prevTahun = $tahun - 1;
+        } elseif ($prevTriwulan === 0) {
             $prevTahun = $tahun - 1;
             $prevTriwulan = 4;
         }
 
         $prevPopQuery = PopulasiTernak::query()->where('tahun', $prevTahun);
-        $prevProdQuery = ProduksiTernak::query()->where('tahun', $prevTahun);
 
         if ($prevTriwulan !== null) {
             $prevPopQuery->where('triwulan', $prevTriwulan);
-            $prevProdQuery->where('triwulan', $prevTriwulan);
         }
 
         $prevPop = (int) $prevPopQuery->sum('jumlah_total');
-        $prevProd = (float) $prevProdQuery->sum('jumlah_produksi');
+        $prevProdTotals = $this->getCanonicalProductionTotals($prevTahun, $prevTriwulan);
+        $prevProd = $prevProdTotals['daging'] + $prevProdTotals['susu'] + $prevProdTotals['telur'];
 
         $popGrowth = $prevPop > 0 ? round((($currPop - $prevPop) / $prevPop) * 100, 1) : 0.0;
         $prodGrowth = $prevProd > 0 ? round((($currProd - $prevProd) / $prevProd) * 100, 1) : 0.0;
@@ -471,5 +486,148 @@ class DinasAnalyticsService
             'populasi' => $popGrowth,
             'produksi' => $prodGrowth,
         ];
+    }
+
+    /**
+     * Menghitung total produksi kanonis (Daging, Susu, Telur) sesuai aturan komoditas bisnis.
+     *
+     * @return array{daging: float, susu: float, telur: float}
+     */
+    public function getCanonicalProductionTotals(int $tahun, ?int $triwulan = null): array
+    {
+        $query = DB::table('produksi_ternak as pt')
+            ->join('kategori_produksi as kp', 'kp.id', '=', 'pt.kategori_produksi_id')
+            ->join('komoditas as k', 'k.id', '=', 'pt.komoditas_id')
+            ->where('pt.tahun', $tahun)
+            ->when($triwulan !== null, fn ($q) => $q->where('pt.triwulan', $triwulan));
+
+        $this->applyCanonicalProductionFilter($query, 'kp', 'k');
+
+        $row = $query
+            ->select($this->canonicalProductionSumExpressions('pt', 'kp', 'k'))
+            ->first();
+
+        return [
+            'daging' => (float) ($row->total_daging ?? 0),
+            'susu' => (float) ($row->total_susu ?? 0),
+            'telur' => (float) ($row->total_telur ?? 0),
+        ];
+    }
+
+    /**
+     * Menerapkan filter komoditas kanonis untuk kategori Produksi (Daging, Susu, Telur).
+     */
+    public function applyCanonicalProductionFilter(
+        Builder $query,
+        string $kategoriAlias = 'kp',
+        string $komoditasAlias = 'k'
+    ): Builder {
+        $telurCodes = self::TELUR_COMMODITY_CODES;
+        $susuCodes = self::SUSU_COMMODITY_CODES;
+
+        return $query->where(function (Builder $q) use ($kategoriAlias, $komoditasAlias, $telurCodes, $susuCodes) {
+            $q->whereRaw("LOWER({$kategoriAlias}.nama) = 'daging'")
+                ->orWhere(function (Builder $sub) use ($kategoriAlias, $komoditasAlias, $telurCodes) {
+                    $sub->whereRaw("LOWER({$kategoriAlias}.nama) = 'telur'")
+                        ->whereIn("{$komoditasAlias}.kode", $telurCodes);
+                })
+                ->orWhere(function (Builder $sub) use ($kategoriAlias, $komoditasAlias, $susuCodes) {
+                    $sub->whereRaw("LOWER({$kategoriAlias}.nama) = 'susu'")
+                        ->whereIn("{$komoditasAlias}.kode", $susuCodes);
+                });
+        });
+    }
+
+    /**
+     * Menghasilkan ekspresi SUM kanonis untuk Daging, Susu, dan Telur.
+     *
+     * @return list<Expression>
+     */
+    public function canonicalProductionSumExpressions(
+        string $produksiAlias = 'pt',
+        string $kategoriAlias = 'kp',
+        string $komoditasAlias = 'k',
+        string $dagingAlias = 'total_daging',
+        string $susuAlias = 'total_susu',
+        string $telurAlias = 'total_telur'
+    ): array {
+        $telurList = $this->quoteCodeList(self::TELUR_COMMODITY_CODES);
+        $susuList = $this->quoteCodeList(self::SUSU_COMMODITY_CODES);
+
+        return [
+            DB::raw("COALESCE(SUM(CASE WHEN LOWER({$kategoriAlias}.nama) = 'daging' THEN {$produksiAlias}.jumlah_produksi ELSE 0 END), 0) as {$dagingAlias}"),
+            DB::raw("COALESCE(SUM(CASE WHEN LOWER({$kategoriAlias}.nama) = 'susu' AND {$komoditasAlias}.kode IN ({$susuList}) THEN {$produksiAlias}.jumlah_produksi ELSE 0 END), 0) as {$susuAlias}"),
+            DB::raw("COALESCE(SUM(CASE WHEN LOWER({$kategoriAlias}.nama) = 'telur' AND {$komoditasAlias}.kode IN ({$telurList}) THEN {$produksiAlias}.jumlah_produksi ELSE 0 END), 0) as {$telurAlias}"),
+        ];
+    }
+
+    /**
+     * Memvalidasi apakah pasangan kategori dan kode komoditas termasuk dalam agregasi produksi kanonis.
+     */
+    public function isCanonicalProductionCategory(string $kategoriNama, string $komoditasKode): bool
+    {
+        $kat = strtolower(trim($kategoriNama));
+        $kode = strtoupper(trim($komoditasKode));
+
+        return match ($kat) {
+            'daging' => true,
+            'telur' => in_array($kode, self::TELUR_COMMODITY_CODES, true),
+            'susu' => in_array($kode, self::SUSU_COMMODITY_CODES, true),
+            default => false,
+        };
+    }
+
+    /**
+     * Menghapus cache payload dashboard Dinas & WebGIS secara aman untuk driver file/database tanpa Cache::tags().
+     *
+     * @param  list<string>  $komoditasCodes
+     */
+    public static function invalidateDashboardCaches(?int $tahun = null, array $komoditasCodes = []): void
+    {
+        foreach (self::STATIC_CACHE_KEYS as $key) {
+            Cache::forget($key);
+        }
+
+        $years = $tahun !== null
+            ? [$tahun]
+            : range(2023, max(2026, (int) date('Y') + 1));
+
+        $rawCodes = array_merge(
+            ['all', 'ALL', 'SEMUA'],
+            self::DEFAULT_KOMODITAS_CODES,
+            $komoditasCodes
+        );
+
+        $codes = [];
+        foreach ($rawCodes as $code) {
+            $trimmed = trim((string) $code);
+            if ($trimmed === '') {
+                continue;
+            }
+            $codes[] = $trimmed;
+            $codes[] = strtoupper($trimmed);
+            $codes[] = strtolower($trimmed);
+        }
+        $codes = array_values(array_unique($codes));
+
+        foreach ($years as $year) {
+            foreach (['all', '1', '2', '3', '4'] as $twKey) {
+                foreach ($codes as $code) {
+                    Cache::forget("dinas_dashboard_payload_{$year}_{$twKey}_{$code}");
+                    Cache::forget("dinas_dashboard_payload_v2_{$year}_{$twKey}_{$code}");
+                }
+            }
+        }
+    }
+
+    /**
+     * @param  list<string>  $codes
+     */
+    protected function quoteCodeList(array $codes): string
+    {
+        return implode(', ', array_map(
+            static fn (string $code): string => "'".str_replace("'", "''", $code)."'",
+            $codes
+        ));
     }
 }

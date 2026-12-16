@@ -66,20 +66,20 @@ const portalUrls = computed(() => {
 const mainNavItems: NavItem[] = [
     { id: 'dashboard', label: 'Dashboard', group: 'utama', icon: LayoutDashboard },
     { id: 'data', label: 'Data Peternakan', group: 'utama', icon: FolderKanban },
-    { id: 'produksi', label: 'Produksi Komoditas', group: 'utama', icon: TrendingUp },
+    { id: 'produksi', label: 'Produksi Ternak', group: 'utama', icon: TrendingUp },
     { id: 'create', label: 'Input Data Baru', group: 'utama', icon: PlusSquare },
 ];
 
 const allMonitoringNavItems: NavItem[] = [
     { id: 'ews', label: 'Monitoring EWS', group: 'monitoring', icon: ShieldAlert },
     { id: 'rph', label: 'Fasilitas RPH', group: 'monitoring', icon: Building2 },
-    { id: 'uat', label: 'Evaluasi UAT', group: 'monitoring', icon: ClipboardCheck },
-    { id: 'master_data', label: 'Master Data', group: 'monitoring', icon: Database },
-    { id: 'governance', label: 'Tata Kelola & Keamanan', group: 'monitoring', icon: ShieldCheck },
+    { id: 'uat', label: 'Hasil Uji Coba', group: 'monitoring', icon: ClipboardCheck },
+    { id: 'master_data', label: 'Data Referensi', group: 'monitoring', icon: Database },
+    { id: 'governance', label: 'Keamanan Sistem', group: 'monitoring', icon: ShieldCheck },
     { id: 'laporan', label: 'Ekspor Laporan', group: 'monitoring', icon: FileDown },
     { id: 'profile', label: 'Pengaturan Akun', group: 'monitoring', icon: User },
-    { id: 'puskeswan_cs', label: 'CS Puskeswan', group: 'monitoring', icon: PhoneCall },
-    { id: 'users', label: 'Manajemen Akun', group: 'monitoring', icon: Users },
+    { id: 'puskeswan_cs', label: 'Kontak Puskeswan', group: 'monitoring', icon: PhoneCall },
+    { id: 'users', label: 'Kelola Pengguna', group: 'monitoring', icon: Users },
     { id: 'rbac', label: 'Role & Permission', group: 'monitoring', icon: ShieldCheck },
 ];
 
@@ -249,7 +249,7 @@ function handleNavClick(tab: ExtendedAdminTab): void {
                         <span v-if="!props.isSidebarCollapsed" class="truncate">{{ item.label }}</span>
                     </div>
                     <span
-                        v-if="!props.isSidebarCollapsed && (item.id === 'governance' || item.id === 'rbac' || item.id === 'users' || item.id === 'puskeswan_cs')"
+                        v-if="!props.isSidebarCollapsed && (item.id === 'master_data' || item.id === 'governance' || item.id === 'rbac' || item.id === 'users' || item.id === 'puskeswan_cs')"
                         class="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-600 dark:text-[#00D084] border border-emerald-500/20 shrink-0"
                     >
                         SA
@@ -318,23 +318,23 @@ function handleNavClick(tab: ExtendedAdminTab): void {
                 <a
                     v-if="can('audit.view')"
                     :href="portalUrls.audit"
-                    title="Audit Trail Forensik"
+                    title="Riwayat Aktivitas"
                     class="w-full h-8 rounded-lg dark:text-[#B3B3B3] text-[#444C43] hover:text-[#00D084] dark:hover:text-[#00D084] dark:hover:bg-[#1E1E1E] hover:bg-[#EDEFEB] font-medium text-xs flex items-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
                     :class="props.isSidebarCollapsed ? 'justify-center px-0' : 'px-3 gap-2'"
                 >
                     <FileSearch class="w-3.5 h-3.5 text-amber-500 flex-shrink-0" />
-                    <span v-if="!props.isSidebarCollapsed">Audit Trail</span>
+                    <span v-if="!props.isSidebarCollapsed">Riwayat Aktivitas</span>
                 </a>
 
                 <a
                     v-if="can('uat.view')"
                     :href="portalUrls.uat"
-                    title="Halaman Evaluasi UAT"
+                    title="Halaman Hasil Uji Coba"
                     class="w-full h-8 rounded-lg dark:text-[#B3B3B3] text-[#444C43] hover:text-[#00D084] dark:hover:text-[#00D084] dark:hover:bg-[#1E1E1E] hover:bg-[#EDEFEB] font-medium text-xs flex items-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
                     :class="props.isSidebarCollapsed ? 'justify-center px-0' : 'px-3 gap-2'"
                 >
                     <ClipboardCheck class="w-3.5 h-3.5 text-sky-500 flex-shrink-0" />
-                    <span v-if="!props.isSidebarCollapsed">Portal UAT</span>
+                    <span v-if="!props.isSidebarCollapsed">Halaman Uji Coba</span>
                 </a>
 
                 <button
@@ -456,7 +456,7 @@ function handleNavClick(tab: ExtendedAdminTab): void {
                             <span class="truncate">{{ item.label }}</span>
                         </div>
                         <span
-                            v-if="item.id === 'governance' || item.id === 'rbac' || item.id === 'users' || item.id === 'puskeswan_cs'"
+                            v-if="item.id === 'master_data' || item.id === 'governance' || item.id === 'rbac' || item.id === 'users' || item.id === 'puskeswan_cs'"
                             class="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-600 dark:text-[#00D084] border border-emerald-500/20 shrink-0"
                         >
                             SA
@@ -504,7 +504,7 @@ function handleNavClick(tab: ExtendedAdminTab): void {
                         class="w-full h-9 px-3 rounded-lg dark:text-[#B3B3B3] text-[#444C43] hover:text-[#00D084] dark:hover:text-[#00D084] dark:hover:bg-[#1E1E1E] hover:bg-[#EDEFEB] font-medium text-xs flex items-center gap-2 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
                     >
                         <FileSearch class="w-4 h-4 text-amber-500" />
-                        <span>Audit Trail</span>
+                        <span>Riwayat Aktivitas</span>
                     </a>
                     <a
                         v-if="can('uat.view')"
@@ -512,7 +512,7 @@ function handleNavClick(tab: ExtendedAdminTab): void {
                         class="w-full h-9 px-3 rounded-lg dark:text-[#B3B3B3] text-[#444C43] hover:text-[#00D084] dark:hover:text-[#00D084] dark:hover:bg-[#1E1E1E] hover:bg-[#EDEFEB] font-medium text-xs flex items-center gap-2 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
                     >
                         <ClipboardCheck class="w-4 h-4 text-sky-500" />
-                        <span>Portal UAT</span>
+                        <span>Halaman Uji Coba</span>
                     </a>
                     <button
                         type="button"

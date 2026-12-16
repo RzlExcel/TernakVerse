@@ -71,28 +71,77 @@ interface Submission {
 interface Props {
     submission?: Submission | null;
     pdf_download_url?: string | null;
+    pdfDownloadUrl?: string | null;
+    testCases?: Record<string, string>;
+    roleLabel?: string | null;
 }
 
 const props = defineProps<Props>();
 
+const resolvedPdfDownloadUrl = computed<string | null>(() => {
+    return props.pdf_download_url ?? props.pdfDownloadUrl ?? null;
+});
+
+const ROLE_LABELS: Record<string, string> = {
+    publik: 'Publik / Peternak / Masyarakat Umum',
+    staff: 'Staff Dinas (Baca-Saja & Ekspor)',
+    admin: 'Admin Dinas (Operasional Panel Dinas)',
+    superadmin: 'Super Admin (Tata Kelola & RBAC Lengkap)',
+    admin_dinas: 'Admin / Staf Dinas',
+    dinas: 'Perwakilan Dinas Peternakan',
+    petugas_lapangan: 'Petugas Lapangan / Medik Veteriner',
+    dokter_hewan: 'Dokter Hewan / Medik Veteriner',
+    poskeswan: 'Petugas Puskeswan',
+    puskeswan: 'Petugas Puskeswan',
+    peternak: 'Peternak / Kelompok Ternak',
+    stakeholder: 'Stakeholder / Mitra Dinas',
+    umum: 'Masyarakat Umum',
+    qa_pengembang: 'Tim QA / Pengembang',
+    qa: 'Tim QA / Pengembang',
+    developer: 'Tim QA / Pengembang',
+};
+
+const FALLBACK_TEST_CASES: Record<string, string> = {
+    'TC-001': 'Autentikasi Portal Internal, Stealth Login & Kontrol Akses (RBAC)',
+    'TC-002': 'Eksplorasi Peta WebGIS, Basemap & Filter Layer Tematik Peternakan',
+    'TC-003': 'Visualisasi Sebaran Penyakit Hewan (PMK/LSD) & Peringatan Dini (EWS)',
+    'TC-004': 'Rekapitulasi Statistik Populasi, Produksi & Analitik Dinas',
+    'TC-005': 'Interaksi Asisten AI Veteriner (VETA) & Kontak CS Puskeswan',
+    'TC-006': 'Pengelolaan Master Data Komoditas, Fasilitas & Manajemen CS Puskeswan',
+    'TC-007': 'Pencatatan Survei Triwulanan & Pembaruan Data Populasi/Penyakit',
+    'TC-008': 'Ekspor Laporan Resmi & Data Peternakan Sesuai Kewenangan Peran',
+    'TC-009': 'Keamanan Akses, Batasan RBAC, Tata Kelola Sistem & Audit Trail',
+    'TC-010': 'Responsivitas Mobile, Mode Terang/Gelap & Kinerja Lintas Peramban',
+};
+
 // Mapping Nama Peran Penguji
 function formatRole(role?: string): string {
-    if (!role) return '-';
-    switch (role) {
-        case 'admin_dinas':
-        case 'dinas':
-            return 'Perwakilan Pimpinan / Staf Teknis Dinas Pertanian';
-        case 'petugas_lapangan':
-        case 'dokter_hewan':
-            return 'Petugas Medik Veteriner / Mantri Puskeswan Lapangan';
-        case 'peternak':
-            return 'Perwakilan Peternak Rakyat / Mitra Komunitas';
-        case 'admin':
-        case 'superadmin':
-            return 'Tim QA Internal / Pengembang Sistem';
-        default:
-            return role.replace(/_/g, ' ').toUpperCase();
+    const trimmedRole = role?.trim();
+    const submissionRole = props.submission?.tester_role?.trim();
+    const backendLabel = props.roleLabel?.trim();
+
+    if (
+        backendLabel &&
+        backendLabel !== '-' &&
+        (!trimmedRole || !submissionRole || trimmedRole.toLowerCase() === submissionRole.toLowerCase())
+    ) {
+        return backendLabel;
     }
+
+    if (!trimmedRole) return '-';
+
+    const normalized = trimmedRole.toLowerCase();
+    if (ROLE_LABELS[normalized]) {
+        return ROLE_LABELS[normalized];
+    }
+
+    return normalized
+        .replace(/[_-]+/g, ' ')
+        .replace(/\b\w/g, (char) => char.toUpperCase());
+}
+
+function getTestCaseTitle(code: string): string {
+    return props.testCases?.[code] || FALLBACK_TEST_CASES[code] || code;
 }
 
 // Mapping Rekomendasi Go-Live
@@ -160,6 +209,27 @@ const deviceDisplayList = computed<string[]>(() => {
 // Hasil Test Cases
 const testCaseList = computed(() => {
     return props.submission?.testResults || props.submission?.test_results || [];
+});
+
+// Ringkasan Uji Fungsional (memisahkan TC dieksekusi vs Out-of-Scope / N/A)
+const functionalSummary = computed(() => {
+    const passed = Number(props.submission?.passed_count ?? 0);
+    const passedWithNotes = Number(props.submission?.passed_with_notes_count ?? 0);
+    const failed = Number(props.submission?.failed_count ?? 0);
+    const outOfScope = Number(props.submission?.blocked_count ?? 0);
+    const executed = passed + passedWithNotes + failed;
+    const totalPassed = passed + passedWithNotes;
+    const passRate = executed > 0 ? Math.round((totalPassed / executed) * 100) : 0;
+
+    return {
+        passed,
+        passedWithNotes,
+        failed,
+        outOfScope,
+        executed,
+        totalPassed,
+        passRate,
+    };
 });
 
 // Print Receipt
@@ -323,13 +393,31 @@ function printReceipt(): void {
                                 <span class="text-2xs font-bold uppercase tracking-wider text-[#5F675D] dark:text-[#94A3B8]">Uji Fungsional</span>
                                 <FileText class="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                             </div>
-                            <div class="flex items-center gap-1.5 text-xs font-bold">
-                                <span class="text-emerald-600 dark:text-emerald-400">{{ submission.passed_count }} Lulus</span>
-                                <span v-if="submission.passed_with_notes_count > 0" class="text-amber-600 dark:text-amber-400">• {{ submission.passed_with_notes_count }} Catatan</span>
-                                <span v-if="submission.failed_count > 0" class="text-rose-600 dark:text-rose-400">• {{ submission.failed_count }} Gagal</span>
-                                <span v-if="submission.blocked_count > 0" class="text-slate-500">• {{ submission.blocked_count }} Blokir</span>
+                            <div class="flex items-baseline gap-2 mb-1">
+                                <span class="text-lg font-extrabold font-display text-[#171B17] dark:text-white">
+                                    {{ functionalSummary.totalPassed }} / {{ functionalSummary.executed }}
+                                </span>
+                                <span
+                                    v-if="functionalSummary.executed > 0"
+                                    class="px-1.5 py-0.5 rounded text-2xs font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30"
+                                >
+                                    {{ functionalSummary.passRate }}% Lulus
+                                </span>
                             </div>
-                            <div class="text-2xs text-[#5F675D] dark:text-[#94A3B8] mt-1">10 Kasus Uji Fungsional</div>
+                            <div class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-2xs font-semibold">
+                                <span class="text-emerald-600 dark:text-emerald-400">{{ functionalSummary.passed }} Lulus</span>
+                                <span v-if="functionalSummary.passedWithNotes > 0" class="text-amber-600 dark:text-amber-400">• {{ functionalSummary.passedWithNotes }} Catatan</span>
+                                <span v-if="functionalSummary.failed > 0" class="text-rose-600 dark:text-rose-400">• {{ functionalSummary.failed }} Gagal</span>
+                                <span v-if="functionalSummary.outOfScope > 0" class="text-slate-600 dark:text-slate-400">• {{ functionalSummary.outOfScope }} Out-of-Scope / N/A</span>
+                            </div>
+                            <div class="text-2xs text-[#5F675D] dark:text-[#94A3B8] mt-1">
+                                <template v-if="functionalSummary.outOfScope > 0">
+                                    {{ functionalSummary.executed }} skenario dieksekusi • {{ functionalSummary.outOfScope }} Out-of-Scope / N/A
+                                </template>
+                                <template v-else>
+                                    {{ functionalSummary.executed }} skenario dieksekusi
+                                </template>
+                            </div>
                         </div>
                     </div>
 
@@ -373,23 +461,48 @@ function printReceipt(): void {
 
                     <!-- Matriks Skenario Kasus Uji Fungsional -->
                     <div v-if="testCaseList.length > 0" class="mb-6">
-                        <h2 class="text-xs font-bold uppercase tracking-wider text-[#5F675D] dark:text-[#94A3B8] mb-3 flex items-center gap-1.5">
-                            <FileText class="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                            <span>Rincian Hasil Pengujian Skenario Fungsional</span>
-                        </h2>
-                        <div class="border border-[#E0E4DD] dark:border-[#1F2937] rounded-xl overflow-hidden text-xs">
+                        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                            <h2 class="text-xs font-bold uppercase tracking-wider text-[#5F675D] dark:text-[#94A3B8] flex items-center gap-1.5">
+                                <FileText class="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                                <span>Rincian Hasil Pengujian Skenario Fungsional</span>
+                            </h2>
+                            <div class="flex flex-wrap items-center gap-1.5 text-2xs font-semibold">
+                                <span class="px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20">
+                                    {{ functionalSummary.executed }} Dieksekusi
+                                </span>
+                                <span
+                                    v-if="functionalSummary.outOfScope > 0"
+                                    class="px-2 py-0.5 rounded-full bg-slate-500/10 text-slate-600 dark:text-slate-300 border border-slate-500/20"
+                                >
+                                    {{ functionalSummary.outOfScope }} Out-of-Scope / N/A
+                                </span>
+                            </div>
+                        </div>
+                        <div class="border border-[#E0E4DD] dark:border-[#1F2937] rounded-xl overflow-x-auto print:overflow-visible text-xs">
                             <table class="w-full text-left border-collapse">
                                 <thead class="bg-[#F8FAFC] dark:bg-[#0D1117] border-b border-[#E0E4DD] dark:border-[#1F2937] text-2xs uppercase text-[#5F675D] dark:text-[#94A3B8]">
                                     <tr>
                                         <th class="py-2.5 px-3 font-bold w-20">Kode</th>
-                                        <th class="py-2.5 px-3 font-bold w-32">Status</th>
+                                        <th class="py-2.5 px-3 font-bold">Skenario Uji</th>
+                                        <th class="py-2.5 px-3 font-bold w-40">Status</th>
                                         <th class="py-2.5 px-3 font-bold">Catatan Temuan</th>
                                     </tr>
                                 </thead>
                                 <tbody class="divide-y divide-[#E0E4DD] dark:divide-[#1F2937]">
-                                    <tr v-for="item in testCaseList" :key="item.id || item.test_case_code" class="hover:bg-[#F8FAFC] dark:hover:bg-[#0D1117]/50">
-                                        <td class="py-2 px-3 font-mono font-bold">{{ item.test_case_code }}</td>
-                                        <td class="py-2 px-3">
+                                    <tr
+                                        v-for="item in testCaseList"
+                                        :key="item.id || item.test_case_code"
+                                        :class="item.result === 'blocked'
+                                            ? 'bg-slate-50/70 dark:bg-slate-900/30 text-[#64748B] dark:text-[#94A3B8]'
+                                            : 'hover:bg-[#F8FAFC] dark:hover:bg-[#0D1117]/50'"
+                                    >
+                                        <td class="py-2 px-3 font-mono font-bold whitespace-nowrap align-top">{{ item.test_case_code }}</td>
+                                        <td class="py-2 px-3 align-top">
+                                            <span :class="item.result === 'blocked' ? 'text-[#64748B] dark:text-[#94A3B8]' : 'font-medium text-[#171B17] dark:text-[#F1F5F9]'">
+                                                {{ getTestCaseTitle(item.test_case_code) }}
+                                            </span>
+                                        </td>
+                                        <td class="py-2 px-3 whitespace-nowrap align-top">
                                             <span
                                                 v-if="item.result === 'passed'"
                                                 class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
@@ -410,14 +523,14 @@ function printReceipt(): void {
                                             </span>
                                             <span
                                                 v-else-if="item.result === 'blocked'"
-                                                class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs font-bold bg-slate-500/15 text-slate-700 dark:text-slate-400"
+                                                class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs font-semibold bg-slate-500/10 text-slate-600 dark:text-slate-300 border border-slate-500/20"
                                             >
-                                                <HelpCircle class="w-3 h-3" /> Terblokir
+                                                <HelpCircle class="w-3 h-3" /> Out-of-Scope / N/A
                                             </span>
                                             <span v-else class="text-2xs text-[#94A3B8]">-</span>
                                         </td>
-                                        <td class="py-2 px-3 text-[#5F675D] dark:text-[#CBD5E1]">
-                                            {{ item.notes || '-' }}
+                                        <td class="py-2 px-3 align-top text-[#5F675D] dark:text-[#CBD5E1]">
+                                            {{ item.notes || (item.result === 'blocked' ? 'Di luar cakupan peran (N/A)' : '-') }}
                                         </td>
                                     </tr>
                                 </tbody>
@@ -450,8 +563,8 @@ function printReceipt(): void {
                             </button>
 
                             <a
-                                v-if="props.pdf_download_url"
-                                :href="props.pdf_download_url"
+                                v-if="resolvedPdfDownloadUrl"
+                                :href="resolvedPdfDownloadUrl"
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 class="h-10 px-4 text-xs font-bold rounded-xl bg-white dark:bg-[#1E293B] border border-[#E0E4DD] dark:border-[#334155] text-[#171B17] dark:text-white hover:bg-[#F1F5F9] dark:hover:bg-[#283548] transition-colors inline-flex items-center gap-2 shadow-tv-sm"

@@ -15,6 +15,7 @@ use App\Models\ParameterZonasi;
 use App\Models\Penyakit;
 use App\Models\PopulasiTernak;
 use App\Models\User;
+use App\Services\DinasAnalyticsService;
 use App\Services\PermissionService;
 use App\Services\ZoningEngineService;
 use Illuminate\Cache\TaggableStore;
@@ -817,31 +818,283 @@ class MasterDataManagementController extends Controller
     }
 
     /**
-     * Store quarterly survey data for a kecamatan and synchronize to populasi_ternak and kasus_penyakit.
+     * Fetch desa options for a kecamatan and optionally prefill existing quarterly survey values for a selected desa.
+     */
+    public function getSurveyQuarterlyDesa(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'kecamatan_id' => ['nullable', 'integer', 'min:1'],
+            'kode_kec' => ['nullable', 'string', 'max:50'],
+            'nama' => ['nullable', 'string', 'max:150'],
+            'desa_id' => ['nullable', 'integer', 'min:1'],
+            'tahun' => ['nullable', 'integer', 'between:2020,2100'],
+            'triwulan' => ['nullable', 'integer', 'between:1,4'],
+        ]);
+
+        $user = $this->resolveAuthenticatedUser($request);
+        $permissionService = app(PermissionService::class);
+        $canReadPop = $user !== null && (
+            $permissionService->hasPermission($user, 'population.view')
+            || $permissionService->hasPermission($user, 'population.create')
+            || $permissionService->hasPermission($user, 'population.update')
+        );
+        $canReadDisease = $user !== null && (
+            $permissionService->hasPermission($user, 'disease.view')
+            || $permissionService->hasPermission($user, 'disease.create')
+            || $permissionService->hasPermission($user, 'disease.update')
+        );
+
+        if (! $canReadPop && ! $canReadDisease) {
+            abort(Response::HTTP_FORBIDDEN, 'Anda tidak memiliki izin untuk melihat data survei triwulan.');
+        }
+
+        $kecamatan = null;
+        if (! empty($validated['kecamatan_id'])) {
+            $kecamatan = Kecamatan::find((int) $validated['kecamatan_id']);
+        }
+
+        if (! $kecamatan && ! empty($validated['kode_kec'])) {
+            $kecamatan = Kecamatan::where('kode_kecamatan', trim((string) $validated['kode_kec']))->first();
+        }
+
+        if (! $kecamatan && ! empty($validated['nama'])) {
+            $nama = trim((string) $validated['nama']);
+            $cleanNama = trim((string) preg_replace('/^kecamatan\s+/i', '', $nama));
+            $escapedCleanNama = str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $cleanNama);
+
+            $kecamatan = Kecamatan::where(function ($q) use ($cleanNama, $nama, $escapedCleanNama) {
+                $q->whereRaw('LOWER(nama_kecamatan) = ?', [strtolower($cleanNama)])
+                    ->orWhereRaw('LOWER(nama_kecamatan) = ?', [strtolower($nama)]);
+
+                if (strlen($cleanNama) >= 3) {
+                    $q->orWhereRaw("LOWER(nama_kecamatan) LIKE ? ESCAPE '!'", ['%'.strtolower($escapedCleanNama).'%']);
+                }
+            })->first();
+        }
+
+        if (! $kecamatan) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Wilayah/Kecamatan tidak ditemukan dalam basis data.',
+            ], 422);
+        }
+
+        $desaList = DB::table('desa')
+            ->where('kecamatan_id', $kecamatan->id)
+            ->orderBy('nama_desa')
+            ->get(['id', 'kode_desa', 'nama_desa', 'jenis'])
+            ->map(fn ($row): array => [
+                'id' => (int) $row->id,
+                'kode_desa' => (string) ($row->kode_desa ?? ''),
+                'nama_desa' => (string) $row->nama_desa,
+                'jenis' => (string) ($row->jenis ?? 'Desa'),
+            ])
+            ->values()
+            ->all();
+
+        $responseData = [
+            'kecamatan' => [
+                'id' => (int) $kecamatan->id,
+                'kode_kecamatan' => (string) $kecamatan->kode_kecamatan,
+                'nama_kecamatan' => (string) $kecamatan->nama_kecamatan,
+                'luas_hmt_ha' => (float) ($kecamatan->luas_hmt_ha ?? 0),
+            ],
+            'desa_list' => $desaList,
+            'selected_desa' => null,
+            'existing' => null,
+        ];
+
+        if ($request->filled('desa_id')) {
+            $desaId = (int) $validated['desa_id'];
+            $selectedDesa = DB::table('desa')
+                ->where('id', $desaId)
+                ->where('kecamatan_id', $kecamatan->id)
+                ->first(['id', 'kode_desa', 'nama_desa', 'jenis']);
+
+            if (! $selectedDesa) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Desa tidak ditemukan pada kecamatan terpilih.',
+                ], 422);
+            }
+
+            if (! isset($validated['tahun']) || ! isset($validated['triwulan'])) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Parameter tahun dan triwulan wajib diisi saat memilih desa.',
+                ], 422);
+            }
+
+            $tahun = (int) $validated['tahun'];
+            $triwulan = (int) $validated['triwulan'];
+
+            $selectedDesaPayload = [
+                'id' => (int) $selectedDesa->id,
+                'kode_desa' => (string) ($selectedDesa->kode_desa ?? ''),
+                'nama_desa' => (string) $selectedDesa->nama_desa,
+                'jenis' => (string) ($selectedDesa->jenis ?? 'Desa'),
+            ];
+
+            $hasPopRecord = false;
+            $hasDiseaseRecord = false;
+
+            $existing = [
+                'selected_desa' => $selectedDesaPayload,
+                'tahun' => $tahun,
+                'triwulan' => $triwulan,
+                'has_record' => false,
+                'has_population_record' => $canReadPop ? false : null,
+                'has_disease_record' => $canReadDisease ? false : null,
+            ];
+
+            if ($canReadPop) {
+                $populationFieldMap = [
+                    'SAPI_POTONG' => 'sapi_potong',
+                    'SAPI_PERAH' => 'sapi_perah',
+                    'KAMBING' => 'kambing',
+                    'KAMBING_PERAH' => 'kambing_perah',
+                    'DOMBA' => 'domba',
+                    'AYAM_POTONG' => 'ayam_broiler',
+                    'AYAM_TELUR' => 'ayam_petelur',
+                ];
+
+                $popData = [
+                    'sapi_potong' => 0,
+                    'sapi_perah' => 0,
+                    'kambing' => 0,
+                    'kambing_perah' => 0,
+                    'domba' => 0,
+                    'ayam_broiler' => 0,
+                    'ayam_petelur' => 0,
+                ];
+
+                $komoditasKodeById = Komoditas::pluck('kode', 'id')->all();
+                $popRows = PopulasiTernak::where('desa_id', $desaId)
+                    ->where('tahun', $tahun)
+                    ->where('triwulan', $triwulan)
+                    ->get(['komoditas_id', 'jumlah_jantan', 'jumlah_betina']);
+
+                $hasPopRecord = $popRows->isNotEmpty();
+
+                foreach ($popRows as $row) {
+                    $kode = strtoupper((string) ($komoditasKodeById[$row->komoditas_id] ?? ''));
+                    if (isset($populationFieldMap[$kode])) {
+                        $field = $populationFieldMap[$kode];
+                        $popData[$field] += (int) $row->jumlah_jantan + (int) $row->jumlah_betina;
+                    }
+                }
+
+                $existing = array_merge($existing, $popData);
+            }
+
+            if ($canReadDisease) {
+                $diseaseData = [
+                    'pmk' => 0,
+                    'pmk_suspek' => 0,
+                    'pmk_sembuh' => 0,
+                    'pmk_mati' => 0,
+                    'pmk_aktif' => 0,
+                    'lsd' => 0,
+                    'lsd_suspek' => 0,
+                    'lsd_sembuh' => 0,
+                    'lsd_mati' => 0,
+                    'lsd_aktif' => 0,
+                    'total_kasus_aktif' => 0,
+                ];
+
+                $penyakitKodeById = Penyakit::pluck('kode', 'id')->all();
+                $diseaseRows = KasusPenyakit::where('desa_id', $desaId)
+                    ->where('tahun', $tahun)
+                    ->where('triwulan', $triwulan)
+                    ->get([
+                        'penyakit_id',
+                        'kasus_positif',
+                        'kasus_suspek',
+                        'kasus_sembuh',
+                        'kasus_mati',
+                        'potong_bersyarat',
+                        'kasus_aktif',
+                    ]);
+
+                $hasDiseaseRecord = $diseaseRows->isNotEmpty();
+
+                foreach ($diseaseRows as $row) {
+                    $kode = strtoupper((string) ($penyakitKodeById[$row->penyakit_id] ?? ''));
+                    $rowAktif = $row->kasus_aktif !== null
+                        ? (int) $row->kasus_aktif
+                        : max(0, (int) $row->kasus_positif - (int) $row->kasus_sembuh - (int) $row->kasus_mati - (int) ($row->potong_bersyarat ?? 0));
+
+                    if ($kode === 'PMK') {
+                        $diseaseData['pmk'] += (int) $row->kasus_positif;
+                        $diseaseData['pmk_suspek'] += (int) $row->kasus_suspek;
+                        $diseaseData['pmk_sembuh'] += (int) $row->kasus_sembuh;
+                        $diseaseData['pmk_mati'] += (int) $row->kasus_mati;
+                        $diseaseData['pmk_aktif'] += $rowAktif;
+                    } elseif ($kode === 'LSD') {
+                        $diseaseData['lsd'] += (int) $row->kasus_positif;
+                        $diseaseData['lsd_suspek'] += (int) $row->kasus_suspek;
+                        $diseaseData['lsd_sembuh'] += (int) $row->kasus_sembuh;
+                        $diseaseData['lsd_mati'] += (int) $row->kasus_mati;
+                        $diseaseData['lsd_aktif'] += $rowAktif;
+                    }
+                }
+
+                $diseaseData['total_kasus_aktif'] = $diseaseData['pmk_aktif'] + $diseaseData['lsd_aktif'];
+
+                $thresholds = app(ZoningEngineService::class)->getThresholds();
+                $totalAktif = $diseaseData['total_kasus_aktif'];
+                $zona = 'Aman';
+                if ($totalAktif >= $thresholds['ambang_merah_min']) {
+                    $zona = 'Bahaya';
+                } elseif ($totalAktif >= $thresholds['ambang_kuning_min']) {
+                    $zona = 'Waspada';
+                }
+
+                $existing = array_merge($existing, $diseaseData, [
+                    'zona' => $zona,
+                ]);
+            }
+
+            $existing['has_record'] = $hasPopRecord || $hasDiseaseRecord;
+            $existing['has_population_record'] = $canReadPop ? $hasPopRecord : null;
+            $existing['has_disease_record'] = $canReadDisease ? $hasDiseaseRecord : null;
+            $responseData['selected_desa'] = $selectedDesaPayload;
+            $responseData['existing'] = $existing;
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'data' => $responseData,
+        ]);
+    }
+
+    /**
+     * Store quarterly survey data for a kecamatan (or a specific desa) and synchronize to populasi_ternak and kasus_penyakit.
      */
     public function storeSurveyQuarterly(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'nama' => 'required|string',
-            'kode_kec' => 'nullable|string',
+            'nama' => 'required|string|max:150',
+            'kode_kec' => 'nullable|string|max:50',
+            'desa_id' => ['nullable', 'integer', 'exists:desa,id'],
             'tahun' => 'required|integer|between:2020,2035',
             'triwulan' => 'required|integer|between:1,4',
-            'sapi_potong' => 'nullable|numeric|min:0',
-            'sapi_perah' => 'nullable|numeric|min:0',
-            'kambing' => 'nullable|numeric|min:0',
-            'kambing_perah' => 'nullable|numeric|min:0',
-            'domba' => 'nullable|numeric|min:0',
-            'ayam_broiler' => 'nullable|numeric|min:0',
-            'ayam_petelur' => 'nullable|numeric|min:0',
+            'sapi_potong' => 'nullable|numeric|min:0|max:2147483647',
+            'sapi_perah' => 'nullable|numeric|min:0|max:2147483647',
+            'kambing' => 'nullable|numeric|min:0|max:2147483647',
+            'kambing_perah' => 'nullable|numeric|min:0|max:2147483647',
+            'domba' => 'nullable|numeric|min:0|max:2147483647',
+            'ayam_broiler' => 'nullable|numeric|min:0|max:2147483647',
+            'ayam_petelur' => 'nullable|numeric|min:0|max:2147483647',
             'luas_hmt_ha' => 'nullable|numeric|min:0',
-            'pmk' => 'nullable|integer|min:0',
-            'pmk_suspek' => 'nullable|integer|min:0',
-            'pmk_sembuh' => 'nullable|integer|min:0',
-            'pmk_mati' => 'nullable|integer|min:0',
-            'lsd' => 'nullable|integer|min:0',
-            'lsd_suspek' => 'nullable|integer|min:0',
-            'lsd_sembuh' => 'nullable|integer|min:0',
-            'lsd_mati' => 'nullable|integer|min:0',
+            'pmk' => 'nullable|integer|min:0|max:2147483647',
+            'pmk_suspek' => 'nullable|integer|min:0|max:2147483647',
+            'pmk_sembuh' => 'nullable|integer|min:0|max:2147483647',
+            'pmk_mati' => 'nullable|integer|min:0|max:2147483647',
+            'lsd' => 'nullable|integer|min:0|max:2147483647',
+            'lsd_suspek' => 'nullable|integer|min:0|max:2147483647',
+            'lsd_sembuh' => 'nullable|integer|min:0|max:2147483647',
+            'lsd_mati' => 'nullable|integer|min:0|max:2147483647',
         ]);
 
         $nama = trim($validated['nama']);
@@ -888,7 +1141,34 @@ class MasterDataManagementController extends Controller
             ], 422);
         }
 
-        $primaryDesaId = $kecamatanDesaIds[0];
+        $isPerDesaMode = false;
+        $targetDesaId = $kecamatanDesaIds[0];
+        $targetDesaNama = null;
+
+        if ($request->filled('desa_id')) {
+            $selectedDesa = DB::table('desa')
+                ->where('id', (int) $validated['desa_id'])
+                ->where('kecamatan_id', $kecamatan->id)
+                ->first(['id', 'nama_desa']);
+
+            if (! $selectedDesa) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => "Desa yang dipilih tidak termasuk dalam wilayah Kecamatan {$kecamatan->nama_kecamatan}.",
+                ], 422);
+            }
+
+            $isPerDesaMode = true;
+            $targetDesaId = (int) $selectedDesa->id;
+            $targetDesaNama = (string) $selectedDesa->nama_desa;
+        } else {
+            $primaryDesa = DB::table('desa')
+                ->where('id', $targetDesaId)
+                ->first(['nama_desa']);
+            $targetDesaNama = $primaryDesa ? (string) $primaryDesa->nama_desa : null;
+        }
+
+        $rbacComparisonDesaIds = $isPerDesaMode ? [$targetDesaId] : $kecamatanDesaIds;
         $komoditasMap = Komoditas::pluck('id', 'kode')->all();
         $penyakitMap = Penyakit::pluck('id', 'kode')->all();
 
@@ -910,7 +1190,8 @@ class MasterDataManagementController extends Controller
             }
         }
         $hasPopulationPayload = $commodityCounts !== [];
-        $hasHmtPayload = array_key_exists('luas_hmt_ha', $rawInput)
+        $hasHmtPayload = ! $isPerDesaMode
+            && array_key_exists('luas_hmt_ha', $rawInput)
             && array_key_exists('luas_hmt_ha', $validated)
             && $validated['luas_hmt_ha'] !== null;
 
@@ -948,10 +1229,11 @@ class MasterDataManagementController extends Controller
         $canUpdateDisease = $user !== null && $permissionService->hasPermission($user, 'disease.update');
         $canWritePopulation = $canCreatePop || $canUpdatePop;
         $canWriteDisease = $canCreateDisease || $canUpdateDisease;
+        $canUpdateHmt = $canUpdatePop || ($user !== null && $permissionService->hasPermission($user, 'webgis.manage_layers'));
 
         $defaultKomoditasId = (int) ($komoditasMap['SAPI_POTONG'] ?? ($komoditasMap['SAPI_PERAH'] ?? 1));
 
-        // 1. Enforce disease.* permission against kecamatan-wide aggregates BEFORE any DB writes
+        // 1. Enforce disease.* permission against scoped aggregates BEFORE any DB writes
         if (! $canWriteDisease && $hasDiseasePayload) {
             $diseaseMutated = ! $hasPopulationPayload;
 
@@ -960,7 +1242,7 @@ class MasterDataManagementController extends Controller
                     if (! isset($penyakitMap[$kode])) {
                         continue;
                     }
-                    $agg = KasusPenyakit::whereIn('desa_id', $kecamatanDesaIds)
+                    $agg = KasusPenyakit::whereIn('desa_id', $rbacComparisonDesaIds)
                         ->where('penyakit_id', (int) $penyakitMap[$kode])
                         ->where('tahun', $tahun)
                         ->where('triwulan', $triwulan)
@@ -989,23 +1271,24 @@ class MasterDataManagementController extends Controller
             }
         }
 
-        // 2. Enforce population.* permission against kecamatan-wide aggregates BEFORE any DB writes
-        if (! $canWritePopulation && ($hasPopulationPayload || $hasHmtPayload)) {
-            $populationMutated = ! $hasDiseasePayload;
-
-            if (! $populationMutated && $hasHmtPayload) {
-                $currentHmt = (float) ($kecamatan->luas_hmt_ha ?? 0);
-                if (abs((float) $validated['luas_hmt_ha'] - $currentHmt) > 0.0001) {
-                    $populationMutated = true;
-                }
+        // 2a. Enforce population.update or webgis.manage_layers for kecamatan.luas_hmt_ha mutations
+        if ($hasHmtPayload) {
+            $currentHmt = (float) ($kecamatan->luas_hmt_ha ?? 0);
+            if (abs((float) $validated['luas_hmt_ha'] - $currentHmt) > 0.0001 && ! $canUpdateHmt) {
+                abort(Response::HTTP_FORBIDDEN, 'Anda tidak memiliki izin untuk memperbarui luas HMT kecamatan.');
             }
+        }
+
+        // 2b. Enforce population.* permission against scoped aggregates BEFORE any DB writes
+        if (! $canWritePopulation && ($hasPopulationPayload || ($hasHmtPayload && ! $canUpdateHmt))) {
+            $populationMutated = ! $hasDiseasePayload;
 
             if (! $populationMutated) {
                 foreach ($commodityCounts as $code => $count) {
                     if (! isset($komoditasMap[$code])) {
                         continue;
                     }
-                    $currentTotal = (int) (PopulasiTernak::whereIn('desa_id', $kecamatanDesaIds)
+                    $currentTotal = (int) (PopulasiTernak::whereIn('desa_id', $rbacComparisonDesaIds)
                         ->where('komoditas_id', (int) $komoditasMap[$code])
                         ->where('tahun', $tahun)
                         ->where('triwulan', $triwulan)
@@ -1034,7 +1317,7 @@ class MasterDataManagementController extends Controller
                 }
                 $komId = (int) $komoditasMap[$code];
                 $existingPop = PopulasiTernak::where([
-                    'desa_id' => $primaryDesaId,
+                    'desa_id' => $targetDesaId,
                     'komoditas_id' => $komId,
                     'tahun' => $tahun,
                     'triwulan' => $triwulan,
@@ -1063,15 +1346,19 @@ class MasterDataManagementController extends Controller
                     continue;
                 }
                 $penyakitId = (int) $penyakitMap[$kode];
-                $existingDisease = KasusPenyakit::where([
-                    'desa_id' => $primaryDesaId,
+                $existingDiseaseRows = KasusPenyakit::where([
+                    'desa_id' => $targetDesaId,
                     'penyakit_id' => $penyakitId,
-                    'komoditas_id' => $defaultKomoditasId,
                     'tahun' => $tahun,
                     'triwulan' => $triwulan,
-                ])->first();
+                ])
+                    ->orderByRaw('CASE WHEN komoditas_id = ? THEN 0 ELSE 1 END', [$defaultKomoditasId])
+                    ->orderBy('id')
+                    ->get();
 
-                if ($existingDisease !== null) {
+                $primaryDiseaseRow = $existingDiseaseRows->first();
+
+                if ($primaryDiseaseRow !== null) {
                     if (! $canUpdateDisease) {
                         abort(Response::HTTP_FORBIDDEN, 'Anda tidak memiliki izin untuk memperbarui data kasus penyakit.');
                     }
@@ -1079,13 +1366,22 @@ class MasterDataManagementController extends Controller
                     abort(Response::HTTP_FORBIDDEN, 'Anda tidak memiliki izin untuk menambahkan data kasus penyakit.');
                 }
 
+                $extraDiseaseRowIds = $existingDiseaseRows
+                    ->slice(1)
+                    ->pluck('id')
+                    ->map(fn ($id) => (int) $id)
+                    ->values()
+                    ->all();
+
                 $diseaseWrites[] = [
                     'penyakit_id' => $penyakitId,
-                    'kasus_positif' => $incoming['pos'] ?? ($existingDisease ? (int) $existingDisease->kasus_positif : 0),
-                    'kasus_suspek' => $incoming['sus'] ?? ($existingDisease ? (int) $existingDisease->kasus_suspek : 0),
-                    'kasus_sembuh' => $incoming['sem'] ?? ($existingDisease ? (int) $existingDisease->kasus_sembuh : 0),
-                    'kasus_mati' => $incoming['mat'] ?? ($existingDisease ? (int) $existingDisease->kasus_mati : 0),
-                    'potong_bersyarat' => $existingDisease ? (int) $existingDisease->potong_bersyarat : 0,
+                    'primary_row_id' => $primaryDiseaseRow ? (int) $primaryDiseaseRow->id : null,
+                    'extra_row_ids' => $extraDiseaseRowIds,
+                    'kasus_positif' => $incoming['pos'] ?? (int) $existingDiseaseRows->sum('kasus_positif'),
+                    'kasus_suspek' => $incoming['sus'] ?? (int) $existingDiseaseRows->sum('kasus_suspek'),
+                    'kasus_sembuh' => $incoming['sem'] ?? (int) $existingDiseaseRows->sum('kasus_sembuh'),
+                    'kasus_mati' => $incoming['mat'] ?? (int) $existingDiseaseRows->sum('kasus_mati'),
+                    'potong_bersyarat' => (int) $existingDiseaseRows->sum('potong_bersyarat'),
                 ];
             }
         }
@@ -1093,21 +1389,41 @@ class MasterDataManagementController extends Controller
         $month = str_pad((string) ($triwulan * 3), 2, '0', STR_PAD_LEFT);
         $tanggalLaporan = "{$tahun}-{$month}-15";
 
+        $oldValues = [
+            'kecamatan_id' => (int) $kecamatan->id,
+            'desa_id' => $targetDesaId,
+            'nama_desa' => $targetDesaNama,
+            'is_per_desa' => $isPerDesaMode,
+            'tahun' => $tahun,
+            'triwulan' => $triwulan,
+            'luas_hmt_ha' => $kecamatan->luas_hmt_ha !== null ? (float) $kecamatan->luas_hmt_ha : null,
+            'populasi' => PopulasiTernak::where('desa_id', $targetDesaId)
+                ->where('tahun', $tahun)
+                ->where('triwulan', $triwulan)
+                ->get(['id', 'komoditas_id', 'jumlah_jantan', 'jumlah_betina'])
+                ->toArray(),
+            'kasus_penyakit' => KasusPenyakit::where('desa_id', $targetDesaId)
+                ->where('tahun', $tahun)
+                ->where('triwulan', $triwulan)
+                ->get(['id', 'penyakit_id', 'komoditas_id', 'kasus_positif', 'kasus_suspek', 'kasus_sembuh', 'kasus_mati', 'potong_bersyarat'])
+                ->toArray(),
+        ];
+
         // 4. Execute all validated mutations atomically
         DB::transaction(function () use (
             $kecamatan,
             $hasHmtPayload,
-            $canWritePopulation,
+            $canUpdateHmt,
             $validated,
             $populationWrites,
             $diseaseWrites,
-            $primaryDesaId,
+            $targetDesaId,
             $defaultKomoditasId,
             $tahun,
             $triwulan,
             $tanggalLaporan
         ): void {
-            if ($hasHmtPayload && $canWritePopulation) {
+            if ($hasHmtPayload && $canUpdateHmt) {
                 $kecamatan->update([
                     'luas_hmt_ha' => (float) $validated['luas_hmt_ha'],
                 ]);
@@ -1116,7 +1432,7 @@ class MasterDataManagementController extends Controller
             foreach ($populationWrites as $popWrite) {
                 PopulasiTernak::updateOrCreate(
                     [
-                        'desa_id' => $primaryDesaId,
+                        'desa_id' => $targetDesaId,
                         'komoditas_id' => $popWrite['komoditas_id'],
                         'tahun' => $tahun,
                         'triwulan' => $triwulan,
@@ -1129,24 +1445,37 @@ class MasterDataManagementController extends Controller
             }
 
             foreach ($diseaseWrites as $disWrite) {
-                KasusPenyakit::updateOrCreate(
-                    [
-                        'desa_id' => $primaryDesaId,
+                $diseaseAttributes = [
+                    'tanggal_laporan' => $tanggalLaporan,
+                    'kasus_positif' => $disWrite['kasus_positif'],
+                    'kasus_suspek' => $disWrite['kasus_suspek'],
+                    'kasus_sembuh' => $disWrite['kasus_sembuh'],
+                    'kasus_mati' => $disWrite['kasus_mati'],
+                    'potong_bersyarat' => $disWrite['potong_bersyarat'],
+                    'catatan_lapangan' => 'Laporan surveilans lapangan Dinas Pertanian Kabupaten Banyumas',
+                ];
+
+                if ($disWrite['primary_row_id'] !== null) {
+                    KasusPenyakit::whereKey($disWrite['primary_row_id'])->update($diseaseAttributes);
+                } else {
+                    KasusPenyakit::create(array_merge([
+                        'desa_id' => $targetDesaId,
                         'penyakit_id' => $disWrite['penyakit_id'],
                         'komoditas_id' => $defaultKomoditasId,
                         'tahun' => $tahun,
                         'triwulan' => $triwulan,
-                    ],
-                    [
-                        'tanggal_laporan' => $tanggalLaporan,
-                        'kasus_positif' => $disWrite['kasus_positif'],
-                        'kasus_suspek' => $disWrite['kasus_suspek'],
-                        'kasus_sembuh' => $disWrite['kasus_sembuh'],
-                        'kasus_mati' => $disWrite['kasus_mati'],
-                        'potong_bersyarat' => $disWrite['potong_bersyarat'],
-                        'catatan_lapangan' => 'Laporan surveilans lapangan Dinas Pertanian Kabupaten Banyumas',
-                    ]
-                );
+                    ], $diseaseAttributes));
+                }
+
+                if ($disWrite['extra_row_ids'] !== []) {
+                    KasusPenyakit::whereIn('id', $disWrite['extra_row_ids'])->update([
+                        'kasus_positif' => 0,
+                        'kasus_suspek' => 0,
+                        'kasus_sembuh' => 0,
+                        'kasus_mati' => 0,
+                        'potong_bersyarat' => 0,
+                    ]);
+                }
             }
         });
 
@@ -1158,28 +1487,49 @@ class MasterDataManagementController extends Controller
                     'tahun' => $tahun,
                     'triwulan' => $triwulan,
                     'kecamatan_id' => $kecamatan->id,
+                    'desa_id' => $targetDesaId,
                 ]);
             }
         }
 
         $this->invalidateSurveyAnalyticsCaches($tahun, array_keys($komoditasMap));
-        AuditLog::catat('UPDATE', 'populasi_ternak', (int) $kecamatan->id, null, $validated);
+        $auditPayload = array_merge($validated, [
+            'kecamatan_id' => (int) $kecamatan->id,
+            'desa_id' => $targetDesaId,
+            'nama_desa' => $targetDesaNama,
+            'is_per_desa' => $isPerDesaMode,
+        ]);
+        AuditLog::catat('UPDATE', 'populasi_ternak', (int) $kecamatan->id, $oldValues, $auditPayload);
 
         return response()->json([
             'status' => 'success',
             'message' => 'Data triwulan berhasil disimpan dan disinkronisasi ke basis data.',
+            'data' => [
+                'kecamatan_id' => (int) $kecamatan->id,
+                'desa_id' => $targetDesaId,
+                'nama_desa' => $targetDesaNama,
+                'is_per_desa' => $isPerDesaMode,
+            ],
         ]);
     }
 
     /**
-     * Reset quarterly survey data (population and/or disease) for a kecamatan based on delete permissions.
+     * Reset quarterly survey data (population and/or disease) for a kecamatan (or a specific desa) based on delete permissions.
      */
     public function resetSurveyQuarterly(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'kecamatan_id' => ['nullable'],
-            'kode_kec' => ['nullable', 'string'],
-            'nama' => ['nullable', 'string'],
+            'kecamatan_id' => [
+                'nullable',
+                function (string $attribute, mixed $value, \Closure $fail): void {
+                    if ($value !== null && (! is_scalar($value) || mb_strlen((string) $value) > 150)) {
+                        $fail('Format kecamatan_id tidak valid.');
+                    }
+                },
+            ],
+            'kode_kec' => ['nullable', 'string', 'max:50'],
+            'nama' => ['nullable', 'string', 'max:150'],
+            'desa_id' => ['nullable', 'integer', 'exists:desa,id'],
             'tahun' => ['nullable', 'integer', 'between:2020,2035'],
             'triwulan' => ['nullable', 'integer', 'between:1,4'],
         ]);
@@ -1253,12 +1603,60 @@ class MasterDataManagementController extends Controller
             ->map(fn ($id) => (int) $id)
             ->all();
 
+        $isPerDesaMode = false;
+        $targetDesaId = null;
+        $targetDesaNama = null;
+        $targetDesaIds = $kecamatanDesaIds;
+
+        if ($request->filled('desa_id')) {
+            $selectedDesa = DB::table('desa')
+                ->where('id', (int) $validated['desa_id'])
+                ->where('kecamatan_id', $kecamatan->id)
+                ->first(['id', 'nama_desa']);
+
+            if (! $selectedDesa) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => "Desa yang dipilih tidak termasuk dalam wilayah Kecamatan {$kecamatan->nama_kecamatan}.",
+                ], 422);
+            }
+
+            $isPerDesaMode = true;
+            $targetDesaId = (int) $selectedDesa->id;
+            $targetDesaNama = (string) $selectedDesa->nama_desa;
+            $targetDesaIds = [$targetDesaId];
+        }
+
+        $oldValues = [
+            'kecamatan_id' => (int) $kecamatan->id,
+            'desa_id' => $targetDesaId,
+            'nama_desa' => $targetDesaNama,
+            'is_per_desa' => $isPerDesaMode,
+            'tahun' => $tahun,
+            'triwulan' => $triwulan,
+            'luas_hmt_ha' => $kecamatan->luas_hmt_ha !== null ? (float) $kecamatan->luas_hmt_ha : null,
+            'populasi' => ($canDeletePop && $targetDesaIds !== [])
+                ? PopulasiTernak::whereIn('desa_id', $targetDesaIds)
+                    ->where('tahun', $tahun)
+                    ->where('triwulan', $triwulan)
+                    ->get(['id', 'desa_id', 'komoditas_id', 'jumlah_jantan', 'jumlah_betina'])
+                    ->toArray()
+                : [],
+            'kasus_penyakit' => ($canDeleteDisease && $targetDesaIds !== [])
+                ? KasusPenyakit::whereIn('desa_id', $targetDesaIds)
+                    ->where('tahun', $tahun)
+                    ->where('triwulan', $triwulan)
+                    ->get(['id', 'desa_id', 'penyakit_id', 'komoditas_id', 'kasus_positif', 'kasus_suspek', 'kasus_sembuh', 'kasus_mati', 'potong_bersyarat'])
+                    ->toArray()
+                : [],
+        ];
+
         $resetDomains = [];
 
-        DB::transaction(function () use ($kecamatanDesaIds, $tahun, $triwulan, $canDeletePop, $canDeleteDisease, &$resetDomains): void {
+        DB::transaction(function () use ($targetDesaIds, $tahun, $triwulan, $canDeletePop, $canDeleteDisease, &$resetDomains): void {
             if ($canDeletePop) {
-                if ($kecamatanDesaIds !== []) {
-                    PopulasiTernak::whereIn('desa_id', $kecamatanDesaIds)
+                if ($targetDesaIds !== []) {
+                    PopulasiTernak::whereIn('desa_id', $targetDesaIds)
                         ->where('tahun', $tahun)
                         ->where('triwulan', $triwulan)
                         ->update([
@@ -1270,8 +1668,8 @@ class MasterDataManagementController extends Controller
             }
 
             if ($canDeleteDisease) {
-                if ($kecamatanDesaIds !== []) {
-                    KasusPenyakit::whereIn('desa_id', $kecamatanDesaIds)
+                if ($targetDesaIds !== []) {
+                    KasusPenyakit::whereIn('desa_id', $targetDesaIds)
                         ->where('tahun', $tahun)
                         ->where('triwulan', $triwulan)
                         ->update([
@@ -1294,15 +1692,19 @@ class MasterDataManagementController extends Controller
                     'tahun' => $tahun,
                     'triwulan' => $triwulan,
                     'kecamatan_id' => $kecamatan->id,
+                    'desa_id' => $targetDesaId,
                 ]);
             }
         }
 
         $this->invalidateSurveyAnalyticsCaches($tahun, Komoditas::pluck('kode')->all());
-        AuditLog::catat('DELETE', 'populasi_ternak', (int) $kecamatan->id, null, [
+        AuditLog::catat('DELETE', 'populasi_ternak', (int) $kecamatan->id, $oldValues, [
             'action' => 'reset_survey_quarterly',
             'tahun' => $tahun,
             'triwulan' => $triwulan,
+            'desa_id' => $targetDesaId,
+            'nama_desa' => $targetDesaNama,
+            'is_per_desa' => $isPerDesaMode,
             'reset_domains' => $resetDomains,
         ]);
 
@@ -1311,6 +1713,12 @@ class MasterDataManagementController extends Controller
             'success' => true,
             'message' => 'Data survei triwulan berhasil direset.',
             'reset_domains' => $resetDomains,
+            'data' => [
+                'kecamatan_id' => (int) $kecamatan->id,
+                'desa_id' => $targetDesaId,
+                'nama_desa' => $targetDesaNama,
+                'is_per_desa' => $isPerDesaMode,
+            ],
         ]);
     }
 
@@ -1321,30 +1729,7 @@ class MasterDataManagementController extends Controller
      */
     protected function invalidateSurveyAnalyticsCaches(int $tahun, array $komoditasCodes): void
     {
-        $staticKeys = [
-            'gis_geojson_banyumas',
-            'gis_summary',
-            'gis_thematic_intervals',
-            'dinas_analytics_summary',
-            'dinas_carrying_capacity_summary',
-            'carrying_capacity_factors',
-        ];
-
-        foreach ($staticKeys as $key) {
-            Cache::forget($key);
-        }
-
-        $codes = array_values(array_unique(array_merge(
-            ['SEMUA', 'ALL', 'SAPI_POTONG', 'SAPI_PERAH', 'KAMBING', 'KAMBING_PERAH', 'DOMBA', 'AYAM_POTONG', 'AYAM_TELUR'],
-            array_map('strtoupper', $komoditasCodes)
-        )));
-
-        foreach (['all', '1', '2', '3', '4'] as $twKey) {
-            foreach ($codes as $code) {
-                Cache::forget("dinas_dashboard_payload_{$tahun}_{$twKey}_{$code}");
-                Cache::forget("dinas_dashboard_payload_v2_{$tahun}_{$twKey}_{$code}");
-            }
-        }
+        DinasAnalyticsService::invalidateDashboardCaches($tahun, $komoditasCodes);
 
         if (Cache::getStore() instanceof TaggableStore) {
             try {

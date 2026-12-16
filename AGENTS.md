@@ -1,6 +1,6 @@
 # Project facts: TernakVerse
 
-Facts about this repository, checked 2026-12-08.
+Facts about this repository, checked 2026-12-16.
 
 ## Stack
 - Laravel 12 (laravel/framework ^12.0), PHP 8.2+
@@ -40,13 +40,16 @@ Facts about this repository, checked 2026-12-08.
 - Vite on Windows: bind `server.host` to '127.0.0.1' in `vite.config.ts` to avoid IPv6 loopback timeouts
 - Multi-role RBAC: 4 canonical levels (`superadmin`, `admin`, `staff` read-only+export, `publik` guest) seeded via 4 accounts in `UserRoleSeeder`; `EnsureUserRole` handles role hierarchy (+ legacy `admin_dinas`/`stakeholder` aliases) and `EnsurePermission` enforces permission slugs
 - Analytics performance: Dinas aggregations cached 300s via `Cache::remember`; filter updates use Inertia partial reloads (`only: [...]`)
-- Survey sync: `POST /admin/api/survey-quarterly` upserts populasi_ternak and kasus_penyakit; non-negative counts (`$count >= 0`) allow zero resets
+- Survey sync: `POST /admin/api/survey-quarterly` upserts populasi_ternak and kasus_penyakit (optional `desa_id` scoping preserves `luas_hmt_ha`; `$count >= 0` allows zero resets); `GET /admin/api/survey-quarterly/desa` provides per-desa lookup/prefill
 - Governance: /admin/api/governance endpoints require superadmin and CheckIpAccessAndMaintenance; maintenance bypasses Super Admin & auth routes
 - Brand vector scaling: Veta SVG uses viewBox '120 250 840 580' cropped to visible bounds, avoiding shrunken renders in favicons and badges
 - Chatbot tool calls: Gemini formatter propagates thoughtSignature across peer calls; clone query builders before selectRaw aggregates
 - Chatbot domain adaptation: regex word boundaries `\b` isolate root keywords from host words; optional tool parameters omit 'required' in schemas for county queries
 - Inertia CSRF sync: share token via `Inertia::always(fn () => csrf_token())` in `HandleInertiaRequests` and sync to meta in `router.on('navigate')` to prevent 419 errors after login
-- UAT spreadsheet import: `POST /admin/api/uat/import` and CLI `uat:import-google-form` ingest CSV/XLSX/XLS using Bangor et al. (2008) SUS scoring and flexible column matching (L-0038)
+- UAT module & import: `UatService`, `UatController`, `UatAdminController`, `UatForm.vue`, `UatSuccess.vue`, `UatDashboard.vue` support the 1-link 4-role branched Google Form (`publik` 5, `staff` 8, `admin` 9, `superadmin` 10 TCs + legacy aliases, auto-padded `'blocked'` N/A TCs), Bangor et al. (2008) SUS scoring, `POST /admin/api/uat/import` & CLI `uat:import-google-form` (32-TC-column branched import, role-aware dedup, reader-restricted PhpSpreadsheet ingestion)
 - Puskeswan & CS module: `Puskeswan` (renamed from `Poskeswan`) and `PuskeswanCsContact` (`/admin/api/puskeswan-cs` Super Admin CRUD, `/puskeswan-cs` public endpoint) provide live facility CS contacts for VETA chatbot
 - Opaque internal portal: `config/portal.php` (`PORTAL_OPAQUE_PREFIX` default `p/tv-8f4a2c`, `PORTAL_HIDE_LEGACY_PATHS`, `PORTAL_STAFF_SUBDOMAIN`, shared via `portal_urls` Inertia prop), `StealthLoginModal` (`Ctrl+Shift+L` / triple-click VETA logo), and `php artisan ternakverse:rotate-production-passwords`
 - RBAC catalog & Puskeswan seed: `PermissionService` defines 43 permissions across 11 modules (including `UAT Management`: `uat.view`, `uat.export`, `uat.import`, `uat.delete`), and `PuskeswanCsContactSeeder` seeds the 5 active Banyumas Puskeswan CS units
+- DinasAnalyticsService: canonical production KPI uses `telur_butir` (with `daging_kg`, `susu_liter`); `DinasAnalyticsService::invalidateDashboardCaches()` clears static & parameterized dashboard caches without `Cache::tags()`
+- Audit log filtering: `AdminAuditLogController::index` (Inertia, up to 2 `*` wildcards in `action`) and `SystemGovernanceController::indexAuditLogs` (API) validate filter params before queries, accept `module` or `table_name`, and escape `LIKE` patterns (`ESCAPE '!'`); `GET /api/v1/internal/admin/audit-logs` clamps `?per_page` to `1..100` (default `50`) with `user:id,nama,email` eager-loading
+- Admin portal & governance caching: `AdminPortal.vue` caches up to 4 visited tabs with `<KeepAlive :max="4">` (rendering async `AdminCreateTab` outside `KeepAlive`), and `AdminGovernanceTab` lazily loads subtabs via `loadedSubTabs`

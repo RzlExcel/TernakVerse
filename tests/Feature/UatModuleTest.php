@@ -12,6 +12,8 @@ use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\URL;
 use Inertia\Testing\AssertableInertia as Assert;
+use PhpOffice\PhpSpreadsheet\IOFactory;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 final class UatModuleTest extends TestCase
@@ -817,6 +819,395 @@ final class UatModuleTest extends TestCase
     }
 
     // =========================================================================
+    // SECTION 5: CAKUPAN 4 PERAN KANONIK UAT, VALIDASI, PADDING & EKSPOR
+    // =========================================================================
+
+    public function test_public_uat_form_exposes_four_canonical_role_configs_and_portal_prefix(): void
+    {
+        $expectedPrefix = trim((string) config('portal.opaque_prefix', 'p/tv-8f4a2c'), '/');
+
+        $response = $this->get('/uat');
+
+        $response->assertOk();
+        $response->assertInertia(fn (Assert $page) => $page
+            ->component('Public/UatForm', false)
+            ->has('testCases', 10)
+            ->has('susQuestions', 10)
+            ->where('portalPrefix', $expectedPrefix)
+            ->has('roleConfigs', 4)
+            ->where('roleConfigs.0.value', 'publik')
+            ->where('roleConfigs.0.tc_count', 5)
+            ->where('roleConfigs.0.applicable_test_cases', UatService::ROLE_TEST_CASES['publik'])
+            ->where('roleConfigs.1.value', 'staff')
+            ->where('roleConfigs.1.tc_count', 8)
+            ->where('roleConfigs.1.applicable_test_cases', UatService::ROLE_TEST_CASES['staff'])
+            ->where('roleConfigs.2.value', 'admin')
+            ->where('roleConfigs.2.tc_count', 9)
+            ->where('roleConfigs.2.applicable_test_cases', UatService::ROLE_TEST_CASES['admin'])
+            ->where('roleConfigs.3.value', 'superadmin')
+            ->where('roleConfigs.3.tc_count', 10)
+            ->where('roleConfigs.3.applicable_test_cases', UatService::ROLE_TEST_CASES['superadmin'])
+        );
+    }
+
+    /**
+     * @return array<string, array{0: string, 1: list<string>, 2: list<string>}>
+     */
+    public static function canonicalRoleSubmissionProvider(): array
+    {
+        return [
+            'publik (5 applicable, 5 blocked)' => [
+                'publik',
+                ['TC-002', 'TC-003', 'TC-005', 'TC-009', 'TC-010'],
+                ['TC-001', 'TC-004', 'TC-006', 'TC-007', 'TC-008'],
+            ],
+            'staff (8 applicable, 2 blocked)' => [
+                'staff',
+                ['TC-001', 'TC-002', 'TC-003', 'TC-004', 'TC-005', 'TC-008', 'TC-009', 'TC-010'],
+                ['TC-006', 'TC-007'],
+            ],
+            'admin (9 applicable, 1 blocked)' => [
+                'admin',
+                ['TC-001', 'TC-002', 'TC-003', 'TC-004', 'TC-005', 'TC-007', 'TC-008', 'TC-009', 'TC-010'],
+                ['TC-006'],
+            ],
+            'superadmin (10 applicable, 0 blocked)' => [
+                'superadmin',
+                ['TC-001', 'TC-002', 'TC-003', 'TC-004', 'TC-005', 'TC-006', 'TC-007', 'TC-008', 'TC-009', 'TC-010'],
+                [],
+            ],
+        ];
+    }
+
+    /**
+     * @param  list<string>  $applicableCodes
+     * @param  list<string>  $expectedBlockedCodes
+     */
+    #[DataProvider('canonicalRoleSubmissionProvider')]
+    public function test_canonical_role_submission_persists_exact_executed_and_blocked_padding(
+        string $role,
+        array $applicableCodes,
+        array $expectedBlockedCodes
+    ): void {
+        $payload = $this->canonicalUatPayload($role);
+
+        $response = $this->postJson('/uat', $payload);
+
+        $response->assertStatus(201);
+        $response->assertJsonPath('success', true);
+        $response->assertJsonPath('data.tester_role', $role);
+
+        $submissionId = (int) $response->json('data.id');
+        /** @var UatSubmission $submission */
+        $submission = UatSubmission::with('testResults')->findOrFail($submissionId);
+
+        $this->assertSame(10, $submission->testResults->count());
+        $this->assertSame(count($applicableCodes), $submission->passed_count);
+        $this->assertSame(0, $submission->failed_count);
+        $this->assertSame(count($expectedBlockedCodes), $submission->blocked_count);
+
+        $resultsByCode = $submission->testResults->keyBy('test_case_code');
+
+        foreach ($applicableCodes as $code) {
+            $this->assertTrue($resultsByCode->has($code), "Kode {$code} harus tersimpan");
+            $this->assertSame('passed', $resultsByCode->get($code)->result);
+        }
+
+        foreach ($expectedBlockedCodes as $code) {
+            $this->assertTrue($resultsByCode->has($code), "Kode blocked {$code} harus tersimpan");
+            $this->assertSame('blocked', $resultsByCode->get($code)->result);
+            $this->assertSame(
+                'Di luar cakupan skenario peran (Out-of-Scope RBAC)',
+                $resultsByCode->get($code)->notes
+            );
+        }
+    }
+
+    public function test_publik_submission_blocked_padding_is_excluded_from_dashboard_effective_pass_rate(): void
+    {
+        $baselinePassed = (int) UatSubmission::sum('passed_count');
+        $baselinePassedWithNotes = (int) UatSubmission::sum('passed_with_notes_count');
+        $baselineFailed = (int) UatSubmission::sum('failed_count');
+        $baselineBlocked = (int) UatSubmission::sum('blocked_count');
+
+        $payload = $this->canonicalUatPayload('publik');
+        $postResponse = $this->postJson('/uat', $payload);
+        $postResponse->assertStatus(201);
+
+        $dashboardResponse = $this->actingAs($this->superadmin)->getJson('/admin/api/uat/dashboard');
+        $dashboardResponse->assertOk();
+
+        $counts = $dashboardResponse->json('data.functional_counts');
+        $expectedPassed = $baselinePassed + 5;
+        $expectedBlocked = $baselineBlocked + 5;
+        $expectedExecuted = $expectedPassed + $baselinePassedWithNotes + $baselineFailed;
+        $expectedTotal = $expectedExecuted + $expectedBlocked;
+
+        $this->assertSame($expectedPassed, $counts['total_passed']);
+        $this->assertSame($expectedBlocked, $counts['total_blocked']);
+        $this->assertSame($expectedExecuted, $counts['total_executed']);
+        $this->assertSame($expectedTotal, $counts['total_tests']);
+
+        $expectedEffectiveRate = round((($expectedPassed + $baselinePassedWithNotes) / $expectedExecuted) * 100, 2);
+        $expectedRawRate = round((($expectedPassed + $baselinePassedWithNotes) / $expectedTotal) * 100, 2);
+
+        $this->assertSame($expectedEffectiveRate, (float) $counts['effective_pass_rate']);
+        $this->assertSame($expectedRawRate, (float) $counts['raw_pass_rate']);
+        $this->assertGreaterThan($counts['raw_pass_rate'], $counts['effective_pass_rate']);
+    }
+
+    public function test_canonical_role_submission_rejects_missing_required_test_case(): void
+    {
+        // 1. Publik menghilangkan TC-005 (hanya 4 TC)
+        $publikPayload = $this->canonicalUatPayload('publik');
+        $publikPayload['test_results'] = array_values(array_filter(
+            $publikPayload['test_results'],
+            static fn (array $item): bool => $item['code'] !== 'TC-005'
+        ));
+
+        $publikResponse = $this->postJson('/uat', $publikPayload);
+        $publikResponse->assertStatus(422);
+        $publikResponse->assertJsonValidationErrors(['test_results']);
+
+        // 2. Staff menghilangkan TC-008 (7 TC, lolos aturan min:5 sehingga memicu validasi after)
+        $staffPayload = $this->canonicalUatPayload('staff');
+        $staffPayload['test_results'] = array_values(array_filter(
+            $staffPayload['test_results'],
+            static fn (array $item): bool => $item['code'] !== 'TC-008'
+        ));
+
+        $staffResponse = $this->postJson('/uat', $staffPayload);
+        $staffResponse->assertStatus(422);
+        $staffResponse->assertJsonValidationErrors(['test_results']);
+        $staffErrors = implode(' ', (array) $staffResponse->json('errors.test_results'));
+        $this->assertStringContainsString('TC-008', $staffErrors);
+    }
+
+    public function test_canonical_role_submission_rejects_duplicate_test_case_codes(): void
+    {
+        $payload = $this->canonicalUatPayload('publik');
+        // Tambahkan duplikat TC-002 (total 6 entri dengan semua TC wajib hadir)
+        $payload['test_results'][] = [
+            'code' => 'TC-002',
+            'result' => 'passed',
+            'notes' => 'Duplikat TC-002',
+        ];
+
+        $response = $this->postJson('/uat', $payload);
+
+        $response->assertStatus(422);
+        $response->assertJsonValidationErrors(['test_results']);
+        $errors = implode(' ', (array) $response->json('errors.test_results'));
+        $this->assertStringContainsString('duplikat', strtolower($errors));
+    }
+
+    public function test_canonical_role_submission_rejects_unexpected_out_of_scope_test_case_code(): void
+    {
+        $payload = $this->canonicalUatPayload('publik');
+        // Publik menyertakan TC-001 yang berada di luar cakupan peran publik
+        $payload['test_results'][] = [
+            'code' => 'TC-001',
+            'result' => 'passed',
+            'notes' => 'TC di luar cakupan peran publik',
+        ];
+
+        $response = $this->postJson('/uat', $payload);
+
+        $response->assertStatus(422);
+        $response->assertJsonValidationErrors(['test_results']);
+        $errors = implode(' ', (array) $response->json('errors.test_results'));
+        $this->assertStringContainsString('TC-001', $errors);
+    }
+
+    public function test_submission_rejects_excessive_devices_and_deduplicates_valid_devices(): void
+    {
+        // 1. Melebihi batas maksimal 10 perangkat -> HTTP 422 pada devices
+        $excessiveDevicesPayload = $this->canonicalUatPayload('publik', [
+            'devices' => array_fill(0, 11, 'desktop'),
+        ]);
+
+        $rejectedResponse = $this->postJson('/uat', $excessiveDevicesPayload);
+        $rejectedResponse->assertStatus(422);
+        $rejectedResponse->assertJsonValidationErrors(['devices']);
+
+        // 2. Perangkat duplikat yang valid dideduplikasi menjadi 2 baris di uat_submission_devices
+        $dedupePayload = $this->canonicalUatPayload('publik', [
+            'devices' => ['desktop', 'desktop', 'smartphone'],
+        ]);
+
+        $acceptedResponse = $this->postJson('/uat', $dedupePayload);
+        $acceptedResponse->assertStatus(201);
+
+        $submissionId = (int) $acceptedResponse->json('data.id');
+        /** @var UatSubmission $submission */
+        $submission = UatSubmission::with('devices')->findOrFail($submissionId);
+        $storedDevices = $submission->devices->pluck('device_type')->sort()->values()->all();
+
+        $this->assertSame(['desktop', 'smartphone'], $storedDevices);
+        $this->assertSame(2, $submission->devices()->count());
+    }
+
+    public function test_uat_service_store_submission_forces_out_of_scope_tc_to_blocked_for_canonical_role(): void
+    {
+        $payload = $this->canonicalUatPayload('publik');
+        // Tambahkan TC-001 (out-of-scope untuk publik) berstatus failed saat memanggil service langsung
+        $payload['test_results'][] = [
+            'code' => 'TC-001',
+            'result' => 'failed',
+            'notes' => 'Spoofed out-of-scope failure',
+        ];
+
+        $submission = $this->uatService->storeSubmission($payload, '127.0.0.1', 'PHPUnit Service Direct Call');
+
+        $this->assertSame(10, $submission->testResults()->count());
+        $this->assertSame(5, $submission->passed_count);
+        $this->assertSame(0, $submission->failed_count);
+        $this->assertSame(5, $submission->blocked_count);
+
+        $this->assertDatabaseHas('uat_test_results', [
+            'uat_submission_id' => $submission->id,
+            'test_case_code' => 'TC-001',
+            'result' => 'blocked',
+            'notes' => 'Di luar cakupan skenario peran (Out-of-Scope RBAC)',
+        ]);
+    }
+
+    public function test_internal_admin_uat_dashboard_exposes_role_configs_prop(): void
+    {
+        $response = $this->actingAs($this->superadmin)->get('/internal/admin/uat');
+
+        $response->assertOk();
+        $response->assertInertia(fn (Assert $page) => $page
+            ->component('Internal/Admin/UatDashboard', false)
+            ->has('testCases', 10)
+            ->has('susQuestions', 10)
+            ->has('roleConfigs', 4)
+            ->where('roleConfigs.0.value', 'publik')
+            ->where('roleConfigs.0.tc_count', 5)
+            ->where('roleConfigs.1.value', 'staff')
+            ->where('roleConfigs.1.tc_count', 8)
+            ->where('roleConfigs.2.value', 'admin')
+            ->where('roleConfigs.2.tc_count', 9)
+            ->where('roleConfigs.3.value', 'superadmin')
+            ->where('roleConfigs.3.tc_count', 10)
+        );
+    }
+
+    public function test_admin_api_submissions_filters_canonical_roles_with_role_query_param(): void
+    {
+        $uniqueToken = uniqid('canon_filter_', true);
+
+        $publikSub = $this->uatService->storeSubmission(
+            $this->canonicalUatPayload('publik', ['respondent_name' => 'Responden Publik '.$uniqueToken]),
+            '127.0.0.1',
+            'PHPUnit'
+        );
+        $staffSub = $this->uatService->storeSubmission(
+            $this->canonicalUatPayload('staff', ['respondent_name' => 'Responden Staff '.$uniqueToken]),
+            '127.0.0.1',
+            'PHPUnit'
+        );
+        $adminSub = $this->uatService->storeSubmission(
+            $this->canonicalUatPayload('admin', ['respondent_name' => 'Responden Admin '.$uniqueToken]),
+            '127.0.0.1',
+            'PHPUnit'
+        );
+        $superadminSub = $this->uatService->storeSubmission(
+            $this->canonicalUatPayload('superadmin', ['respondent_name' => 'Responden Superadmin '.$uniqueToken]),
+            '127.0.0.1',
+            'PHPUnit'
+        );
+
+        $expectedByRole = [
+            'publik' => $publikSub->id,
+            'staff' => $staffSub->id,
+            'admin' => $adminSub->id,
+            'superadmin' => $superadminSub->id,
+        ];
+
+        foreach ($expectedByRole as $role => $expectedId) {
+            $response = $this->actingAs($this->superadmin)->getJson(
+                '/admin/api/uat/submissions?role='.$role.'&search='.urlencode($uniqueToken)
+            );
+
+            $response->assertOk();
+            $rows = $response->json('data.data');
+            $this->assertCount(1, $rows, "Filter ?role={$role} harus mengembalikan tepat 1 baris untuk token unik");
+            $this->assertSame($expectedId, $rows[0]['id']);
+            $this->assertSame($role, $rows[0]['tester_role']);
+        }
+    }
+
+    public function test_format_role_label_returns_canonical_indonesian_labels(): void
+    {
+        $this->assertSame('Publik / Peternak / Masyarakat Umum', UatService::formatRoleLabel('publik'));
+        $this->assertSame('Staff Dinas (Baca-Saja & Ekspor)', UatService::formatRoleLabel('staff'));
+        $this->assertSame('Admin Dinas (Operasional Panel Dinas)', UatService::formatRoleLabel('admin'));
+        $this->assertSame('Super Admin (Tata Kelola & RBAC Lengkap)', UatService::formatRoleLabel('superadmin'));
+        $this->assertSame('-', UatService::formatRoleLabel(null));
+        $this->assertSame('-', UatService::formatRoleLabel('   '));
+    }
+
+    public function test_exports_succeed_for_canonical_roles_and_embed_formatted_role_labels(): void
+    {
+        $canonicalRoles = ['publik', 'staff', 'admin', 'superadmin'];
+        $submissions = [];
+
+        foreach ($canonicalRoles as $role) {
+            $submissions[$role] = $this->uatService->storeSubmission(
+                $this->canonicalUatPayload($role),
+                '127.0.0.1',
+                'PHPUnit Export Test'
+            );
+        }
+
+        // 1. Single PDF untuk setiap peran kanonik
+        foreach ($submissions as $role => $submission) {
+            $singlePdfResponse = $this->actingAs($this->superadmin)
+                ->get("/admin/api/uat/submissions/{$submission->id}/export/pdf");
+
+            $singlePdfResponse->assertOk();
+            $this->assertStringContainsString(
+                'application/pdf',
+                (string) $singlePdfResponse->headers->get('content-type'),
+                "Single PDF untuk peran {$role} harus bertipe application/pdf"
+            );
+            $pdfPath = $singlePdfResponse->getFile()->getPathname();
+            $this->assertStringStartsWith('%PDF-', (string) file_get_contents($pdfPath));
+        }
+
+        // 2. Executive PDF
+        $execPdfResponse = $this->actingAs($this->superadmin)->get('/admin/api/uat/export/pdf');
+        $execPdfResponse->assertOk();
+        $this->assertStringContainsString('application/pdf', (string) $execPdfResponse->headers->get('content-type'));
+
+        // 3. Excel endpoint download
+        $excelResponse = $this->actingAs($this->superadmin)->get('/admin/api/uat/export/excel');
+        $excelResponse->assertOk();
+        $this->assertStringContainsString('spreadsheetml', (string) $excelResponse->headers->get('content-type'));
+
+        // 4. Verifikasi isi Excel memuat label peran terformat dari UatService::formatRoleLabel()
+        foreach ($submissions as $role => $submission) {
+            $excelPath = $this->uatService->exportExcel($submission->id);
+            $this->assertFileExists($excelPath);
+
+            $spreadsheet = IOFactory::load($excelPath);
+            $respondentsSheet = $spreadsheet->getSheetByName('Respondents');
+            $this->assertNotNull($respondentsSheet);
+
+            $exportedRoleLabel = (string) $respondentsSheet->getCell('E4')->getValue();
+            $this->assertSame(
+                UatService::formatRoleLabel($role),
+                $exportedRoleLabel,
+                "Sel E4 sheet Respondents untuk peran {$role} harus memakai UatService::formatRoleLabel()"
+            );
+
+            $spreadsheet->disconnectWorksheets();
+            unset($spreadsheet);
+        }
+    }
+
+    // =========================================================================
     // TEST DATA FACTORY HELPERS
     // =========================================================================
 
@@ -862,6 +1253,33 @@ final class UatModuleTest extends TestCase
             'technical_findings' => 'Visualisasi peta GeoJSON sangat lancar dan antarmuka sangat responsif.',
             'development_feedback' => 'Dapat ditambahkan ekspor data massal untuk keperluan audit tahunan.',
         ], $overrides);
+    }
+
+    /**
+     * Menghasilkan muatan data formulir UAT valid untuk salah satu dari 4 peran kanonik.
+     *
+     * @param  array<string, mixed>  $overrides
+     * @return array<string, mixed>
+     */
+    protected function canonicalUatPayload(string $role, array $overrides = []): array
+    {
+        $applicableCodes = UatService::getApplicableTestCasesForRole($role);
+        $testResults = [];
+
+        foreach ($applicableCodes as $code) {
+            $testResults[] = [
+                'code' => $code,
+                'result' => 'passed',
+                'notes' => "Pengujian {$role} untuk {$code} berhasil.",
+            ];
+        }
+
+        return $this->validUatPayload(array_merge([
+            'respondent_name' => 'Penguji '.ucfirst($role).' '.uniqid('', true),
+            'organization' => 'Unit Uji '.strtoupper($role).' Banyumas',
+            'tester_role' => $role,
+            'test_results' => $testResults,
+        ], $overrides));
     }
 
     /**

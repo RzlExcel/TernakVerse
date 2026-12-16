@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, watch, onMounted } from 'vue';
 import { Head, Link, router, usePage } from '@inertiajs/vue3';
 import type { SharedData, User } from '../../types';
 import { KECAMATAN_LIST, METRIC_LIST, KecamatanData, MetricDefinition, calculateQuantiles, formatAngka } from '../../data/banyumasData';
@@ -64,6 +64,18 @@ const userRoleTitle = computed(() => {
 
 const activeKategori = ref<'Populasi' | 'Produksi' | 'Penyakit' | 'Fasilitas'>('Populasi');
 const selectedMetric = ref<MetricDefinition>(METRIC_LIST[0]);
+const currentYear = new Date().getFullYear();
+const selectedTahun = ref<number | 'all'>(currentYear);
+const selectedTriwulan = ref<'all' | 1 | 2 | 3 | 4>('all');
+const availableTahunOptions = computed<number[]>(() => {
+    const endYear = Math.max(2026, currentYear);
+    const years: number[] = [];
+    for (let y = 2024; y <= endYear; y++) {
+        years.push(y);
+    }
+    return years;
+});
+let dinasMapFetchSequence = 0;
 const kecamatanList = ref<KecamatanData[]>([...KECAMATAN_LIST]);
 const selectedKecamatanId = ref<string | undefined>(undefined);
 const selectedDesaId = ref<string | null>(null);
@@ -120,6 +132,8 @@ function handleLogout() {
 function resetFilter() {
     selectedMetric.value = METRIC_LIST[0];
     activeKategori.value = 'Populasi';
+    selectedTahun.value = currentYear;
+    selectedTriwulan.value = 'all';
     selectedKecamatanId.value = undefined;
     selectedDesaId.value = null;
     layerStates.value = {
@@ -162,15 +176,21 @@ function normalizeNamaKec(nama?: string | null): string {
 }
 
 async function syncDinasMapFromDb(): Promise<void> {
+    const requestSeq = ++dinasMapFetchSequence;
     try {
-        const res = await fetch('/api/v1/internal/peta/kabupaten', {
+        const params = new URLSearchParams();
+        params.set('tahun', String(selectedTahun.value));
+        if (selectedTriwulan.value !== 'all') {
+            params.set('triwulan', String(selectedTriwulan.value));
+        }
+        const res = await fetch(`/api/v1/internal/peta/kabupaten?${params.toString()}`, {
             credentials: 'include',
             headers: {
                 Accept: 'application/json',
                 'X-Requested-With': 'XMLHttpRequest',
             },
         });
-        if (!res.ok) return;
+        if (!res.ok || requestSeq !== dinasMapFetchSequence) return;
 
         const data = (await res.json().catch(() => null)) as {
             metadata?: { updated_at?: string; tahun?: number | string };
@@ -212,6 +232,8 @@ async function syncDinasMapFromDb(): Promise<void> {
                 };
             }>;
         } | null;
+
+        if (requestSeq !== dinasMapFetchSequence) return;
 
         const features = Array.isArray(data?.features) ? data.features : [];
         if (features.length === 0) return;
@@ -370,6 +392,10 @@ async function syncFacilityKpisFromDb(): Promise<void> {
     }
 }
 
+watch([selectedTahun, selectedTriwulan], () => {
+    void syncDinasMapFromDb();
+});
+
 onMounted(() => {
     void syncDinasMapFromDb();
     void syncFacilityKpisFromDb();
@@ -397,6 +423,34 @@ onMounted(() => {
             <div class="w-full flex items-center justify-between gap-2 text-xs min-w-0">
                 <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar min-w-0 flex-1 py-0.5">
                     <span class="hidden xl:inline text-xs font-semibold tracking-normal text-[#6E776D] dark:text-[#B8C0BC] shrink-0 whitespace-nowrap">Ringkasan eksekutif:</span>
+                    <div class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg dark:bg-[#181818] bg-white border dark:border-[#1E1E1E] border-[#E0E4DD] shrink-0">
+                        <label for="dinas-tahun-filter" class="sr-only">Filter Tahun</label>
+                        <select
+                            id="dinas-tahun-filter"
+                            v-model="selectedTahun"
+                            aria-label="Filter Tahun Peta Dinas"
+                            class="bg-transparent text-xs font-mono font-semibold dark:text-[#F5F5F5] text-[#171B17] focus:outline-none cursor-pointer"
+                        >
+                            <option v-for="yr in availableTahunOptions" :key="yr" :value="yr" class="dark:bg-[#111111] bg-white">
+                                {{ yr }}
+                            </option>
+                            <option value="all" class="dark:bg-[#111111] bg-white">Semua Tahun</option>
+                        </select>
+                        <span class="text-[#6E776D] dark:text-[#555555]">|</span>
+                        <label for="dinas-triwulan-filter" class="sr-only">Filter Triwulan</label>
+                        <select
+                            id="dinas-triwulan-filter"
+                            v-model="selectedTriwulan"
+                            aria-label="Filter Triwulan Peta Dinas"
+                            class="bg-transparent text-xs font-mono font-semibold dark:text-[#00D084] text-emerald-700 focus:outline-none cursor-pointer"
+                        >
+                            <option value="all" class="dark:bg-[#111111] bg-white">Semua TW</option>
+                            <option :value="1" class="dark:bg-[#111111] bg-white">TW 1</option>
+                            <option :value="2" class="dark:bg-[#111111] bg-white">TW 2</option>
+                            <option :value="3" class="dark:bg-[#111111] bg-white">TW 3</option>
+                            <option :value="4" class="dark:bg-[#111111] bg-white">TW 4</option>
+                        </select>
+                    </div>
                     <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg dark:bg-[#181818] bg-white border dark:border-[#1E1E1E] border-[#E0E4DD] dark:text-[#F5F5F5] text-[#171B17] font-mono tabular-nums whitespace-nowrap shrink-0">
                         <span class="w-2 h-2 rounded-sm dark:bg-emerald-500 bg-[#171B17] shrink-0"></span>
                         Populasi Banyumas: <strong class="dark:text-white text-[#171B17] font-mono tabular-nums">{{ formatAngka(totalPopulasiBanyumas) }} ekor</strong>

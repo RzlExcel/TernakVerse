@@ -10,10 +10,12 @@ use App\Http\Requests\Internal\ProduksiTernakRequest;
 use App\Models\AuditLog;
 use App\Models\FasilitasRph;
 use App\Models\KasusPenyakit;
+use App\Models\Komoditas;
 use App\Models\ParameterZonasi;
 use App\Models\PopulasiTernak;
 use App\Models\ProduksiTernak;
 use App\Models\User;
+use App\Services\DinasAnalyticsService;
 use App\Services\IsoMetadataGeneratorService;
 use App\Services\PermissionService;
 use App\Services\ZoningEngineService;
@@ -28,6 +30,10 @@ use Symfony\Component\HttpFoundation\Response;
 
 class AdminDataController extends Controller
 {
+    public function __construct(
+        private readonly DinasAnalyticsService $analyticsService
+    ) {}
+
     /**
      * Per-request cache for PostGIS geometry column checks.
      *
@@ -101,7 +107,9 @@ class AdminDataController extends Controller
             $query->where('triwulan', (int) $filters['triwulan']);
         }
 
-        return response()->json($query->paginate(25));
+        $payload = $query->paginate(25)->toArray();
+
+        return response()->json($payload);
     }
 
     public function storePopulasi(PopulasiTernakRequest $request): JsonResponse
@@ -234,7 +242,33 @@ class AdminDataController extends Controller
             });
         }
 
-        return response()->json($query->paginate(25));
+        $summaryRow = (clone $query)
+            ->toBase()
+            ->reorder()
+            ->join('kategori_produksi as kp', 'kp.id', '=', 'produksi_ternak.kategori_produksi_id')
+            ->join('komoditas as k', 'k.id', '=', 'produksi_ternak.komoditas_id')
+            ->select([
+                DB::raw('COUNT(*) as total_records'),
+                ...$this->analyticsService->canonicalProductionSumExpressions(
+                    'produksi_ternak',
+                    'kp',
+                    'k',
+                    'daging',
+                    'susu',
+                    'telur'
+                ),
+            ])
+            ->first();
+
+        $payload = $query->paginate(25)->toArray();
+        $payload['summary'] = [
+            'daging' => round((float) ($summaryRow->daging ?? 0), 2),
+            'susu' => round((float) ($summaryRow->susu ?? 0), 2),
+            'telur' => round((float) ($summaryRow->telur ?? 0), 2),
+            'total_records' => (int) ($summaryRow->total_records ?? 0),
+        ];
+
+        return response()->json($payload);
     }
 
     public function produksiOptions(): JsonResponse
@@ -278,15 +312,22 @@ class AdminDataController extends Controller
 
         AuditLog::catat('CREATE', 'produksi_ternak', $record->id, null, $record->toArray());
 
+        $record->load([
+            'desa:id,kecamatan_id,nama_desa',
+            'desa.kecamatan:id,kode_kecamatan,nama_kecamatan',
+            'komoditas:id,kode,nama',
+            'kategoriProduksi:id,nama,satuan',
+        ]);
+
+        DinasAnalyticsService::invalidateDashboardCaches(
+            (int) $record->tahun,
+            $record->komoditas?->kode ? [(string) $record->komoditas->kode] : []
+        );
+
         return response()->json([
             'status' => 'success',
             'message' => 'Catatan hasil produksi berhasil disimpan.',
-            'data' => $record->load([
-                'desa:id,kecamatan_id,nama_desa',
-                'desa.kecamatan:id,kode_kecamatan,nama_kecamatan',
-                'komoditas:id,kode,nama',
-                'kategoriProduksi:id,nama,satuan',
-            ]),
+            'data' => $record,
         ], Response::HTTP_CREATED);
     }
 
@@ -309,17 +350,34 @@ class AdminDataController extends Controller
 
         $record->update($request->validated());
 
-        AuditLog::catat('UPDATE', 'produksi_ternak', $record->id, $old, $record->fresh()->toArray());
+        $fresh = $record->fresh([
+            'desa:id,kecamatan_id,nama_desa',
+            'desa.kecamatan:id,kode_kecamatan,nama_kecamatan',
+            'komoditas:id,kode,nama',
+            'kategoriProduksi:id,nama,satuan',
+        ]);
+
+        AuditLog::catat('UPDATE', 'produksi_ternak', $record->id, $old, $fresh->toArray());
+
+        $affectedKomoditasIds = array_values(array_unique(array_filter([
+            (int) ($old['komoditas_id'] ?? 0),
+            (int) $fresh->komoditas_id,
+        ])));
+        $komoditasCodes = $affectedKomoditasIds !== []
+            ? Komoditas::query()->whereIn('id', $affectedKomoditasIds)->pluck('kode')->filter()->values()->all()
+            : [];
+        $affectedYears = array_values(array_unique(array_map(
+            'intval',
+            array_filter([$old['tahun'] ?? null, $fresh->tahun], static fn ($year): bool => $year !== null)
+        )));
+        foreach ($affectedYears as $tahun) {
+            DinasAnalyticsService::invalidateDashboardCaches($tahun, $komoditasCodes);
+        }
 
         return response()->json([
             'status' => 'success',
             'message' => 'Catatan hasil produksi berhasil diperbarui.',
-            'data' => $record->fresh([
-                'desa:id,kecamatan_id,nama_desa',
-                'desa.kecamatan:id,kode_kecamatan,nama_kecamatan',
-                'komoditas:id,kode,nama',
-                'kategoriProduksi:id,nama,satuan',
-            ]),
+            'data' => $fresh,
         ]);
     }
 
@@ -327,9 +385,16 @@ class AdminDataController extends Controller
     {
         $record = ProduksiTernak::findOrFail($id);
         $old = $record->toArray();
+        $tahun = (int) $record->tahun;
+        $komoditasCode = Komoditas::query()->whereKey($record->komoditas_id)->value('kode');
         $record->delete();
 
         AuditLog::catat('DELETE', 'produksi_ternak', $id, $old, null);
+
+        DinasAnalyticsService::invalidateDashboardCaches(
+            $tahun,
+            $komoditasCode ? [(string) $komoditasCode] : []
+        );
 
         return response()->json([
             'status' => 'success',
@@ -379,7 +444,9 @@ class AdminDataController extends Controller
             $query->where('triwulan', (int) $filters['triwulan']);
         }
 
-        return response()->json($query->paginate(25));
+        $payload = $query->paginate(25)->toArray();
+
+        return response()->json($payload);
     }
 
     public function storeKasus(KasusPenyakitRequest $request, ZoningEngineService $engine): JsonResponse

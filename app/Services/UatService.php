@@ -10,6 +10,7 @@ use Dompdf\Options;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
@@ -26,16 +27,29 @@ class UatService
      * @var array<string, string>
      */
     public const TEST_CASES = [
-        'TC-001' => 'Autentikasi Pengguna & Kontrol Akses Berbasis Peran (RBAC)',
-        'TC-002' => 'Eksplorasi Peta WebGIS & Filter Layer Tematik Peternakan',
-        'TC-003' => 'Visualisasi Sebaran Penyakit Hewan & Analisis Radius Zonasi',
-        'TC-004' => 'Rekapitulasi Statistik Populasi & Produksi Peternakan',
-        'TC-005' => 'Interaksi Asisten AI Veteriner Pintar & Handshake RAG Query',
-        'TC-006' => 'Pengelolaan Master Data Komoditas & Fasilitas RPH',
-        'TC-007' => 'Pencatatan Survei Triwulanan & Pembaruan Populasi',
-        'TC-008' => 'Ekspor Laporan Resmi Eksekutif Lintas Modul (PDF & Excel)',
-        'TC-009' => 'Tata Kelola Kebijakan Sistem, Firewall IP & Audit Trail',
-        'TC-010' => 'Responsivitas Mobile, Tata Letak UI & Kinerja Lintas Peramban',
+        'TC-001' => 'Autentikasi Portal Internal, Stealth Login & Kontrol Akses (RBAC)',
+        'TC-002' => 'Eksplorasi Peta WebGIS, Basemap & Filter Layer Tematik Peternakan',
+        'TC-003' => 'Visualisasi Sebaran Penyakit Hewan (PMK/LSD) & Peringatan Dini (EWS)',
+        'TC-004' => 'Rekapitulasi Statistik Populasi, Produksi & Analitik Dinas',
+        'TC-005' => 'Interaksi Asisten AI Veteriner (VETA) & Kontak CS Puskeswan',
+        'TC-006' => 'Pengelolaan Master Data Komoditas, Fasilitas & Manajemen CS Puskeswan',
+        'TC-007' => 'Pencatatan Survei Triwulanan & Pembaruan Data Populasi/Penyakit',
+        'TC-008' => 'Ekspor Laporan Resmi & Data Peternakan Sesuai Kewenangan Peran',
+        'TC-009' => 'Keamanan Akses, Batasan RBAC, Tata Kelola Sistem & Audit Trail',
+        'TC-010' => 'Responsivitas Mobile, Mode Terang/Gelap & Kinerja Lintas Peramban',
+    ];
+
+    /**
+     * Matriks cakupan skenario uji (TC) yang relevan untuk 4 peran kanonik TernakVerse.
+     * Selaras dengan alur cabang Google Form UAT (generate_uat_google_form.gs).
+     *
+     * @var array<string, list<string>>
+     */
+    public const ROLE_TEST_CASES = [
+        'publik' => ['TC-002', 'TC-003', 'TC-005', 'TC-009', 'TC-010'],
+        'staff' => ['TC-001', 'TC-002', 'TC-003', 'TC-004', 'TC-005', 'TC-008', 'TC-009', 'TC-010'],
+        'admin' => ['TC-001', 'TC-002', 'TC-003', 'TC-004', 'TC-005', 'TC-007', 'TC-008', 'TC-009', 'TC-010'],
+        'superadmin' => ['TC-001', 'TC-002', 'TC-003', 'TC-004', 'TC-005', 'TC-006', 'TC-007', 'TC-008', 'TC-009', 'TC-010'],
     ];
 
     /**
@@ -55,6 +69,106 @@ class UatService
         9 => 'Saya merasa sangat percaya diri menggunakan sistem ini.',
         10 => 'Saya perlu mempelajari banyak hal terlebih dahulu sebelum dapat menggunakan sistem ini.',
     ];
+
+    /**
+     * Mengembalikan daftar kode TC yang berlaku untuk peran tertentu.
+     * Peran legacy yang tidak terdaftar dalam 4 peran kanonik menerima seluruh 10 TC.
+     *
+     * @return list<string>
+     */
+    public static function getApplicableTestCasesForRole(string $role): array
+    {
+        $normalized = strtolower(trim($role));
+
+        return self::ROLE_TEST_CASES[$normalized] ?? array_keys(self::TEST_CASES);
+    }
+
+    /**
+     * Mengembalikan konfigurasi terstruktur 4 peran kanonik UAT TernakVerse.
+     *
+     * @return list<array{value: string, label: string, short_label: string, description: string, applicable_test_cases: list<string>, tc_count: int}>
+     */
+    public static function getRoleConfigs(): array
+    {
+        return [
+            [
+                'value' => 'publik',
+                'label' => 'Publik / Peternak / Masyarakat Umum',
+                'short_label' => 'Publik / Peternak',
+                'description' => 'Pengujian Portal Publik (/) tanpa login: WebGIS publik, sebaran penyakit, VETA AI & CS Puskeswan, keamanan akses, dan responsivitas.',
+                'applicable_test_cases' => self::ROLE_TEST_CASES['publik'],
+                'tc_count' => count(self::ROLE_TEST_CASES['publik']),
+            ],
+            [
+                'value' => 'staff',
+                'label' => 'Staff Dinas (Baca-Saja & Ekspor)',
+                'short_label' => 'Staff Dinas',
+                'description' => 'Pengujian akun Staff Dinas (Read-Only + Ekspor): Peta WebGIS Dinas, Dashboard Eksekutif, VETA AI, ekspor CSV analitik, dan batasan baca-saja.',
+                'applicable_test_cases' => self::ROLE_TEST_CASES['staff'],
+                'tc_count' => count(self::ROLE_TEST_CASES['staff']),
+            ],
+            [
+                'value' => 'admin',
+                'label' => 'Admin Dinas (Operasional Panel Dinas)',
+                'short_label' => 'Admin Dinas',
+                'description' => 'Pengujian akun Admin Dinas di Panel Operasional: seluruh skenario operasional, survei triwulanan, fasilitas RPH, ekspor resmi, Evaluasi UAT, dan isolasi menu Super Admin.',
+                'applicable_test_cases' => self::ROLE_TEST_CASES['admin'],
+                'tc_count' => count(self::ROLE_TEST_CASES['admin']),
+            ],
+            [
+                'value' => 'superadmin',
+                'label' => 'Super Admin (Tata Kelola & RBAC Lengkap)',
+                'short_label' => 'Super Admin',
+                'description' => 'Pengujian penuh seluruh 10 skenario sistem: operasional dinas, Master Data, CS Puskeswan, Manajemen Akun, Role & Permission, Tata Kelola & Keamanan, dan Audit Trail.',
+                'applicable_test_cases' => self::ROLE_TEST_CASES['superadmin'],
+                'tc_count' => count(self::ROLE_TEST_CASES['superadmin']),
+            ],
+        ];
+    }
+
+    /**
+     * Memformat kode peran penguji menjadi label Bahasa Indonesia yang mudah dibaca.
+     * Mendukung 4 peran kanonik serta alias peran legacy pada data historis.
+     */
+    public static function formatRoleLabel(?string $role): string
+    {
+        if ($role === null || trim($role) === '') {
+            return '-';
+        }
+
+        $normalized = strtolower(trim($role));
+
+        return match ($normalized) {
+            'publik' => 'Publik / Peternak / Masyarakat Umum',
+            'staff' => 'Staff Dinas (Baca-Saja & Ekspor)',
+            'admin' => 'Admin Dinas (Operasional Panel Dinas)',
+            'superadmin' => 'Super Admin (Tata Kelola & RBAC Lengkap)',
+            'admin_dinas' => 'Admin / Staf Dinas',
+            'dinas' => 'Perwakilan Dinas Peternakan',
+            'petugas_lapangan' => 'Petugas Lapangan / Medik Veteriner',
+            'dokter_hewan' => 'Dokter Hewan / Medik Veteriner',
+            'poskeswan', 'puskeswan' => 'Petugas Puskeswan',
+            'peternak' => 'Peternak / Kelompok Ternak',
+            'stakeholder' => 'Stakeholder / Mitra Dinas',
+            'umum' => 'Masyarakat Umum',
+            'qa_pengembang', 'qa', 'developer' => 'Tim QA / Pengembang',
+            default => Str::title(str_replace(['_', '-'], ' ', $normalized)),
+        };
+    }
+
+    /**
+     * Memformat kode status hasil uji fungsional untuk laporan Excel & PDF.
+     */
+    protected static function formatTestResultLabel(string $result): string
+    {
+        return match (strtolower(trim($result))) {
+            'passed' => 'Passed',
+            'passed_with_notes' => 'Passed with Notes',
+            'failed' => 'Failed',
+            'blocked' => 'Terblokir / N/A',
+            default => Str::title(str_replace('_', ' ', $result)),
+        };
+    }
 
     /**
      * Menghitung skor System Usability Scale (SUS) dan kategorisasinya.
@@ -123,7 +237,58 @@ class UatService
     public function storeSubmission(array $data, ?string $ip = null, ?string $userAgent = null): UatSubmission
     {
         return DB::transaction(function () use ($data, $ip, $userAgent): UatSubmission {
-            $testResults = $data['test_results'] ?? [];
+            $rawTestResults = $data['test_results'] ?? [];
+            $indexedResults = [];
+            $extraResults = [];
+
+            foreach ($rawTestResults as $item) {
+                $code = strtoupper(trim((string) ($item['code'] ?? '')));
+                if ($code === '') {
+                    continue;
+                }
+
+                $normalizedItem = [
+                    'code' => $code,
+                    'result' => (string) ($item['result'] ?? 'blocked'),
+                    'notes' => isset($item['notes']) ? (string) $item['notes'] : null,
+                ];
+
+                if (array_key_exists($code, self::TEST_CASES)) {
+                    $indexedResults[$code] = $normalizedItem;
+                } else {
+                    $extraResults[] = $normalizedItem;
+                }
+            }
+
+            $normalizedRole = strtolower(trim((string) ($data['tester_role'] ?? '')));
+            $applicableCodes = self::getApplicableTestCasesForRole($normalizedRole);
+
+            $testResults = [];
+            foreach (array_keys(self::TEST_CASES) as $tcCode) {
+                if (! in_array($tcCode, $applicableCodes, true)) {
+                    $testResults[] = [
+                        'code' => $tcCode,
+                        'result' => 'blocked',
+                        'notes' => 'Di luar cakupan skenario peran (Out-of-Scope RBAC)',
+                    ];
+
+                    continue;
+                }
+
+                if (isset($indexedResults[$tcCode])) {
+                    $testResults[] = $indexedResults[$tcCode];
+                } else {
+                    $testResults[] = [
+                        'code' => $tcCode,
+                        'result' => 'blocked',
+                        'notes' => 'Di luar cakupan skenario peran (Out-of-Scope RBAC)',
+                    ];
+                }
+            }
+            foreach ($extraResults as $extraItem) {
+                $testResults[] = $extraItem;
+            }
+
             $passedCount = 0;
             $passedWithNotesCount = 0;
             $failedCount = 0;
@@ -166,9 +331,18 @@ class UatService
             ]);
 
             if (! empty($data['devices']) && is_array($data['devices'])) {
-                foreach ($data['devices'] as $device) {
+                $normalizedDevices = array_slice(
+                    array_values(array_unique(array_filter(
+                        array_map(static fn ($d): string => trim((string) $d), $data['devices']),
+                        static fn (string $d): bool => $d !== ''
+                    ))),
+                    0,
+                    10
+                );
+
+                foreach ($normalizedDevices as $device) {
                     $submission->devices()->create([
-                        'device_type' => (string) $device,
+                        'device_type' => $device,
                     ]);
                 }
             }
@@ -423,8 +597,18 @@ class UatService
             throw new \InvalidArgumentException("Berkas spreadsheet tidak ditemukan: {$filePath}");
         }
 
+        $allowedReaders = [
+            IOFactory::READER_XLSX,
+            IOFactory::READER_XLS,
+            IOFactory::READER_CSV,
+        ];
+
         try {
-            $spreadsheet = IOFactory::load($filePath);
+            $reader = IOFactory::createReaderForFile($filePath, $allowedReaders);
+            if (method_exists($reader, 'setReadDataOnly')) {
+                $reader->setReadDataOnly(true);
+            }
+            $spreadsheet = $reader->load($filePath);
             $sheet = $spreadsheet->getActiveSheet();
             $rows = $sheet->toArray(null, false, false, false);
         } catch (\Throwable $e) {
@@ -476,6 +660,7 @@ class UatService
             'devices' => null,
             'browser' => null,
             'go_live_recommendation' => null,
+            'evidence_url' => null,
             'technical_findings' => null,
             'development_feedback' => null,
             'tc' => [],
@@ -492,60 +677,79 @@ class UatService
                 continue;
             }
 
+            $isTcHeader = (bool) preg_match('/\bTC-0{0,2}(?:10|[1-9])\b/i', $h);
+            $isSusHeader = (bool) preg_match('/\b(?:Q|SUS[\s_-]?)0?(?:10|[1-9])\b/i', $h);
+
             // 1. Devices (prioritaskan sebelum TC-010 jika mengandung kata 'perangkat')
-            if (preg_match('/perangkat/i', $h) && ! preg_match('/TC-010/i', $h)) {
+            if (! $isTcHeader && ! $isSusHeader && preg_match('/perangkat/i', $h)) {
                 $headerMap['devices'] = $colIdx;
 
                 continue;
             }
 
             // 2. Browser
-            if (preg_match('/browser|peramban/i', $h) && ! preg_match('/TC-010/i', $h)) {
+            if (! $isTcHeader && ! $isSusHeader && preg_match('/browser|peramban/i', $h)) {
                 $headerMap['browser'] = $colIdx;
 
                 continue;
             }
 
-            // 3. Technical findings / Bug
-            if (preg_match('/temuan|kendala|bug/i', $h)) {
+            // 3. Optional screenshot / evidence upload column (sebelum technical_findings & respondent_name)
+            if (! $isTcHeader && ! $isSusHeader && preg_match('/bukti|screenshot|dokumentasi|lampiran/i', $h)) {
+                $headerMap['evidence_url'] = $colIdx;
+
+                continue;
+            }
+
+            // 4. Technical findings / Bug
+            if (! $isTcHeader && ! $isSusHeader && preg_match('/temuan|kendala|bug/i', $h)) {
                 $headerMap['technical_findings'] = $colIdx;
 
                 continue;
             }
 
-            // 4. Feedback / saran
-            if (preg_match('/kritik|saran|masukan/i', $h)) {
+            // 5. Feedback / saran
+            if (! $isTcHeader && ! $isSusHeader && preg_match('/kritik|saran|masukan/i', $h)) {
                 $headerMap['development_feedback'] = $colIdx;
 
                 continue;
             }
 
-            // 5. Go-live recommendation
-            if (preg_match('/rekomendasi|go-live|peluncuran/i', $h)) {
+            // 6. Go-live recommendation
+            if (! $isTcHeader && ! $isSusHeader && preg_match('/rekomendasi|go-live|peluncuran/i', $h)) {
                 $headerMap['go_live_recommendation'] = $colIdx;
 
                 continue;
             }
 
-            // 6. Role
-            if (preg_match('/peran/i', $h)) {
+            // 7. Role
+            if (! $isTcHeader && ! $isSusHeader && preg_match('/peran/i', $h)) {
                 $headerMap['tester_role'] = $colIdx;
 
                 continue;
             }
 
-            // 7. Organization
-            if (preg_match('/instansi|unit kerja|kelompok/i', $h)) {
+            // 8. Organization
+            if (! $isTcHeader && ! $isSusHeader && preg_match('/instansi|unit kerja|kelompok/i', $h)) {
                 $headerMap['organization'] = $colIdx;
 
                 continue;
             }
 
-            // 8. TC-001 to TC-010
+            // 9. TC-001 to TC-010 (explicit code match dahulu agar cabang 32 kolom bebas tabrakan kata kunci)
+            if (preg_match('/\bTC-0{0,2}(10|[1-9])\b/i', $h, $tcCodeMatch)) {
+                $tcCode = sprintf('TC-%03d', (int) $tcCodeMatch[1]);
+                if (isset(self::TEST_CASES[$tcCode])) {
+                    $headerMap['tc'][$tcCode][] = $colIdx;
+
+                    continue;
+                }
+            }
+
             $matchedTc = false;
             foreach ($tcPatterns as $tcCode => $pattern) {
                 if (preg_match($pattern, $h)) {
-                    $headerMap['tc'][$tcCode] = $colIdx;
+                    $headerMap['tc'][$tcCode][] = $colIdx;
                     $matchedTc = true;
                     break;
                 }
@@ -554,7 +758,7 @@ class UatService
                 continue;
             }
 
-            // 9. SUS Q1 to Q10
+            // 10. SUS Q1 to Q10
             $matchedSus = false;
             foreach ($susPatterns as $qNum => $pattern) {
                 if (preg_match($pattern, $h)) {
@@ -567,7 +771,7 @@ class UatService
                 continue;
             }
 
-            // 10. Respondent name
+            // 11. Respondent name
             if (preg_match('/nama/i', $h)) {
                 $headerMap['respondent_name'] = $colIdx;
 
@@ -575,11 +779,19 @@ class UatService
             }
         }
 
-        $totalRows = count($rows) - 1;
+        $maxImportRows = 5000;
+        $rawDataRowCount = count($rows) - 1;
         $importedCount = 0;
         $skippedCount = 0;
         $errors = [];
         $savedSubmissions = [];
+
+        if ($rawDataRowCount > $maxImportRows) {
+            $rows = array_slice($rows, 0, $maxImportRows + 1);
+            $errors[] = "Jumlah baris data ({$rawDataRowCount}) melebihi batas maksimum impor ({$maxImportRows} baris). Hanya {$maxImportRows} baris pertama yang diproses.";
+        }
+
+        $totalRows = count($rows) - 1;
 
         for ($rowIndex = 1; $rowIndex < count($rows); $rowIndex++) {
             $row = $rows[$rowIndex];
@@ -600,7 +812,7 @@ class UatService
             }
 
             $nameCol = $headerMap['respondent_name'];
-            $rawName = $nameCol !== null ? trim((string) ($row[$nameCol] ?? '')) : '';
+            $rawName = $nameCol !== null ? mb_substr(trim((string) ($row[$nameCol] ?? '')), 0, 255) : '';
 
             if ($rawName === '') {
                 $skippedCount++;
@@ -612,28 +824,34 @@ class UatService
                 // Organisasi
                 $orgCol = $headerMap['organization'];
                 $organization = $orgCol !== null && trim((string) ($row[$orgCol] ?? '')) !== ''
-                    ? trim((string) $row[$orgCol])
+                    ? mb_substr(trim((string) $row[$orgCol]), 0, 255)
                     : 'Dinas Peternakan Banyumas';
 
+                // Peran Penguji (evaluasi 4 peran kanonik sebelum alias legacy)
+                $roleCol = $headerMap['tester_role'];
+                $rawRole = $roleCol !== null ? (string) ($row[$roleCol] ?? '') : '';
+                $testerRole = match (true) {
+                    (bool) preg_match('/super\s*admin/i', $rawRole) => 'superadmin',
+                    (bool) preg_match('/^\s*staff\s*$|staff\s*dinas|mode\s*baca-saja/i', $rawRole) => 'staff',
+                    (bool) preg_match('/admin\s*dinas|operasional\s*panel\s*dinas/i', $rawRole) => 'admin',
+                    (bool) preg_match('/\bpublik\b|masyarakat\s*umum|tanpa\s*login/i', $rawRole) => 'publik',
+                    (bool) preg_match('/pimpinan|staf teknis|dinas|dinpertan|diskanak/i', $rawRole) => 'admin_dinas',
+                    (bool) preg_match('/admin|administrator|qa|pengembang|sistem/i', $rawRole) => 'admin',
+                    (bool) preg_match('/medik|mantri|puskeswan|poskeswan|petugas|lapangan|dokter.*hewan/i', $rawRole) => 'petugas_lapangan',
+                    (bool) preg_match('/peternak|mitra|komunitas|rakyat/i', $rawRole) => 'peternak',
+                    default => 'peternak',
+                };
+
+                // Deduplikasi berdasarkan kombinasi (respondent_name, organization, tester_role)
                 $exists = UatSubmission::where('respondent_name', $rawName)
                     ->where('organization', $organization)
+                    ->where('tester_role', $testerRole)
                     ->exists();
                 if ($exists) {
                     $skippedCount++;
 
                     continue;
                 }
-
-                // Peran Penguji
-                $roleCol = $headerMap['tester_role'];
-                $rawRole = $roleCol !== null ? (string) ($row[$roleCol] ?? '') : '';
-                $testerRole = match (true) {
-                    (bool) preg_match('/pimpinan|staf teknis|dinas|dinpertan|diskanak/i', $rawRole) => 'admin_dinas',
-                    (bool) preg_match('/admin|superadmin|administrator|qa|pengembang|sistem/i', $rawRole) => 'admin',
-                    (bool) preg_match('/medik|mantri|puskeswan|poskeswan|petugas|lapangan|dokter.*hewan/i', $rawRole) => 'petugas_lapangan',
-                    (bool) preg_match('/peternak|mitra|komunitas|rakyat/i', $rawRole) => 'peternak',
-                    default => 'peternak',
-                };
 
                 // Perangkat
                 $devCol = $headerMap['devices'];
@@ -684,33 +902,87 @@ class UatService
                 $rawRec = $recCol !== null ? (string) ($row[$recCol] ?? '') : '';
                 $goLiveRecommendation = match (true) {
                     (bool) preg_match('/lulus penuh|go-live ready/i', $rawRec) => 'go_live_ready',
-                    (bool) preg_match('/lulus bersyarat/i', $rawRec) => 'conditional_pass',
+                    (bool) preg_match('/lulus bersyarat|conditional pass/i', $rawRec) => 'conditional_pass',
                     (bool) preg_match('/hold|belum lulus|tunda/i', $rawRec) => 'hold',
                     default => 'go_live_ready',
                 };
 
-                // Temuan Teknis & Masukan
+                // Temuan Teknis, Lampiran Bukti Opsional & Masukan
                 $findCol = $headerMap['technical_findings'];
                 $findings = $findCol !== null && trim((string) ($row[$findCol] ?? '')) !== ''
                     ? trim((string) $row[$findCol])
                     : null;
 
+                $evidenceCol = $headerMap['evidence_url'];
+                $evidenceVal = $evidenceCol !== null ? trim((string) ($row[$evidenceCol] ?? '')) : '';
+                if ($evidenceVal !== '') {
+                    $rawTokens = preg_split('/[\s,]+/', $evidenceVal, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+                    $validUrls = [];
+                    foreach ($rawTokens as $token) {
+                        $trimmedToken = trim($token);
+                        if (preg_match('/^https?:\/\/\S+$/i', $trimmedToken) === 1) {
+                            $validUrls[] = $trimmedToken;
+                        }
+                    }
+
+                    if ($validUrls !== []) {
+                        $safeEvidence = mb_substr(implode(', ', $validUrls), 0, 2000);
+                        $evidenceLine = "Lampiran Bukti: {$safeEvidence}";
+                        $findings = $findings !== null && $findings !== ''
+                            ? "{$findings}\n\n{$evidenceLine}"
+                            : $evidenceLine;
+                    }
+                }
+
+                if ($findings !== null) {
+                    $findings = mb_substr($findings, 0, 5000);
+                }
+
                 $feedCol = $headerMap['development_feedback'];
                 $feedback = $feedCol !== null && trim((string) ($row[$feedCol] ?? '')) !== ''
-                    ? trim((string) $row[$feedCol])
+                    ? mb_substr(trim((string) $row[$feedCol]), 0, 5000)
                     : null;
 
-                // Hasil 10 Kasus Uji (TC-001 s.d. TC-010)
+                // Hasil 10 Kasus Uji (TC-001 s.d. TC-010) lintas kolom cabang peran
+                $applicableCodes = self::getApplicableTestCasesForRole($testerRole);
                 $testResults = [];
                 foreach (array_keys(self::TEST_CASES) as $tcCode) {
-                    $tcCol = $headerMap['tc'][$tcCode] ?? null;
-                    $rawTc = $tcCol !== null ? (string) ($row[$tcCol] ?? '') : '';
+                    if (! in_array($tcCode, $applicableCodes, true)) {
+                        $testResults[] = [
+                            'code' => $tcCode,
+                            'result' => 'blocked',
+                            'notes' => 'Di luar cakupan skenario peran (Out-of-Scope RBAC)',
+                        ];
+
+                        continue;
+                    }
+
+                    $tcCols = $headerMap['tc'][$tcCode] ?? [];
+                    $rawTc = '';
+                    foreach ($tcCols as $colIdx) {
+                        $cellVal = trim((string) ($row[$colIdx] ?? ''));
+                        if ($cellVal !== '') {
+                            $rawTc = $cellVal;
+                            break;
+                        }
+                    }
+
+                    if ($rawTc === '') {
+                        $testResults[] = [
+                            'code' => $tcCode,
+                            'result' => 'blocked',
+                            'notes' => 'Di luar cakupan skenario peran (Out-of-Scope RBAC)',
+                        ];
+
+                        continue;
+                    }
+
                     $result = match (true) {
                         (bool) preg_match('/passed with notes|catatan/i', $rawTc) => 'passed_with_notes',
                         (bool) preg_match('/passed|berhasil/i', $rawTc) => 'passed',
                         (bool) preg_match('/failed|gagal|error/i', $rawTc) => 'failed',
-                        (bool) preg_match('/blocked|terblokir|tidak dapat/i', $rawTc) => 'blocked',
-                        default => 'passed',
+                        (bool) preg_match('/blocked|terblokir|tidak dapat|n\/a|out-of-scope/i', $rawTc) => 'blocked',
+                        default => 'blocked',
                     };
                     $testResults[] = [
                         'code' => $tcCode,
@@ -751,7 +1023,11 @@ class UatService
             } catch (\Throwable $e) {
                 $skippedCount++;
                 $humanRowNumber = $rowIndex + 1;
-                $errors[] = "Baris {$humanRowNumber} ({$rawName}): {$e->getMessage()}";
+                Log::warning('UAT spreadsheet row import failed', [
+                    'row' => $humanRowNumber,
+                    'error' => $e->getMessage(),
+                ]);
+                $errors[] = "Baris {$humanRowNumber} ({$rawName}): gagal diproses karena format data tidak valid.";
             }
         }
 
@@ -899,7 +1175,7 @@ class UatService
             ['Total Kasus Uji Lulus (Passed)', $metrics['functional_counts']['total_passed'], 'Item', 'Skenario berjalan tanpa kendala'],
             ['Total Kasus Uji Lulus Catatan (Passed w/ Notes)', $metrics['functional_counts']['total_passed_with_notes'], 'Item', 'Fungsionalitas tercapai dengan masukan minor'],
             ['Total Kasus Uji Gagal (Failed)', $metrics['functional_counts']['total_failed'], 'Item', 'Memerlukan perbaikan sebelum produksi'],
-            ['Total Kasus Uji Terhambat (Blocked)', $metrics['functional_counts']['total_blocked'], 'Item', 'Ketergantungan alur kerja / batasan RBAC'],
+            ['Total Kasus Uji Terblokir / N/A', $metrics['functional_counts']['total_blocked'], 'Item', 'Ketergantungan alur kerja / batasan cakupan peran (RBAC)'],
         ];
 
         $r = 7;
@@ -985,7 +1261,7 @@ class UatService
             $sheet->setCellValue("B{$r}", $sub->id);
             $sheet->setCellValue("C{$r}", $this->sanitizeCellValue($sub->respondent_name));
             $sheet->setCellValue("D{$r}", $this->sanitizeCellValue($sub->organization));
-            $sheet->setCellValue("E{$r}", $this->sanitizeCellValue($sub->tester_role));
+            $sheet->setCellValue("E{$r}", $this->sanitizeCellValue(self::formatRoleLabel($sub->tester_role)));
             $sheet->setCellValue("F{$r}", $this->sanitizeCellValue($deviceList));
             $sheet->setCellValue("G{$r}", $this->sanitizeCellValue($sub->browser));
             $sheet->setCellValue("H{$r}", $sub->sus_score ?? 0);
@@ -1028,7 +1304,7 @@ class UatService
                 $sheet->setCellValue("D{$r}", $this->sanitizeCellValue($sub->organization));
                 $sheet->setCellValue("E{$r}", $this->sanitizeCellValue($tr->test_case_code));
                 $sheet->setCellValue("F{$r}", $this->sanitizeCellValue(self::TEST_CASES[$tr->test_case_code] ?? $tr->test_case_code));
-                $sheet->setCellValue("G{$r}", $this->sanitizeCellValue($tr->result));
+                $sheet->setCellValue("G{$r}", $this->sanitizeCellValue(self::formatTestResultLabel((string) $tr->result)));
                 $sheet->setCellValue("H{$r}", $this->sanitizeCellValue($tr->notes ?? '-'));
                 $r++;
             }
@@ -1095,7 +1371,7 @@ class UatService
 
         $headers = [
             'No', 'ID Responden', 'Nama Responden', 'Instansi / Organisasi', 'Peran Penguji',
-            'Rekomendasi Go-Live', 'Passed (TC)', 'Passed w/ Notes', 'Failed', 'Blocked',
+            'Rekomendasi Go-Live', 'Passed (TC)', 'Passed w/ Notes', 'Failed', 'Terblokir / N/A',
             'Skor SUS', 'Grade SUS', 'Tanggal Evaluasi',
         ];
         $sheet->fromArray($headers, null, 'A3');
@@ -1108,7 +1384,7 @@ class UatService
             $sheet->setCellValue("B{$r}", $sub->id);
             $sheet->setCellValue("C{$r}", $this->sanitizeCellValue($sub->respondent_name));
             $sheet->setCellValue("D{$r}", $this->sanitizeCellValue($sub->organization));
-            $sheet->setCellValue("E{$r}", $this->sanitizeCellValue($sub->tester_role));
+            $sheet->setCellValue("E{$r}", $this->sanitizeCellValue(self::formatRoleLabel($sub->tester_role)));
             $sheet->setCellValue("F{$r}", $this->sanitizeCellValue($sub->go_live_recommendation));
             $sheet->setCellValue("G{$r}", $sub->passed_count);
             $sheet->setCellValue("H{$r}", $sub->passed_with_notes_count);
@@ -1150,7 +1426,7 @@ class UatService
             $sheet->setCellValue("B{$r}", $sub->id);
             $sheet->setCellValue("C{$r}", $this->sanitizeCellValue($sub->respondent_name));
             $sheet->setCellValue("D{$r}", $this->sanitizeCellValue($sub->organization));
-            $sheet->setCellValue("E{$r}", $this->sanitizeCellValue($sub->tester_role));
+            $sheet->setCellValue("E{$r}", $this->sanitizeCellValue(self::formatRoleLabel($sub->tester_role)));
             $sheet->setCellValue("F{$r}", $this->sanitizeCellValue($sub->go_live_recommendation));
             $sheet->setCellValue("G{$r}", $this->sanitizeCellValue($sub->technical_findings ?? '-'));
             $sheet->setCellValue("H{$r}", $this->sanitizeCellValue($sub->development_feedback ?? '-'));
@@ -1208,7 +1484,7 @@ class UatService
         foreach ($submissions->take(15) as $sub) {
             $name = e($sub->respondent_name);
             $org = e($sub->organization);
-            $role = e($sub->tester_role);
+            $role = e(self::formatRoleLabel($sub->tester_role));
             $sus = e(number_format((float) ($sub->sus_score ?? 0), 1));
             $grade = e($sub->sus_grade ?? '-');
             $rec = e(strtoupper(str_replace('_', ' ', $sub->go_live_recommendation)));
@@ -1293,7 +1569,7 @@ class UatService
         </div>
     </div>
 
-    <div class="section-title">A. Matriks Evaluasi Pengujian Fungsional 10 Skenario Utama (TC-001 s.d. TC-010) — Catatan: Kasus uji Blocked (N/A) mencerminkan batasan kewenangan peran (RBAC Least Privilege), bukan cacat sistem</div>
+    <div class="section-title">A. Matriks Evaluasi Pengujian Fungsional 10 Skenario Utama (TC-001 s.d. TC-010) — Catatan: Kasus uji Terblokir / N/A mencerminkan batasan kewenangan peran (RBAC Least Privilege), bukan cacat sistem</div>
     <table class="data-table">
         <thead>
             <tr>
@@ -1302,7 +1578,7 @@ class UatService
                 <th style="width: 9%;">Passed</th>
                 <th style="width: 9%;">Notes</th>
                 <th style="width: 9%;">Failed</th>
-                <th style="width: 9%;">Blocked</th>
+                <th style="width: 9%;">Terblokir / N/A</th>
                 <th style="width: 9%;">Pass Rate</th>
             </tr>
         </thead>
@@ -1364,7 +1640,7 @@ HTML;
         $escapedTanggal = e($submission->submitted_at ? $submission->submitted_at->format('d F Y H:i') : date('d F Y'));
         $name = e($submission->respondent_name);
         $org = e($submission->organization);
-        $role = e($submission->tester_role);
+        $role = e(self::formatRoleLabel($submission->tester_role));
         $browser = e($submission->browser);
         $devices = e($submission->devices->pluck('device_type')->implode(', '));
         $susScore = e(number_format((float) ($submission->sus_score ?? 0), 2));
@@ -1378,7 +1654,7 @@ HTML;
         foreach ($submission->testResults as $tr) {
             $code = e($tr->test_case_code);
             $title = e(self::TEST_CASES[$tr->test_case_code] ?? $tr->test_case_code);
-            $res = e(strtoupper(str_replace('_', ' ', $tr->result)));
+            $res = e(self::formatTestResultLabel((string) $tr->result));
             $notes = e($tr->notes ?? '-');
 
             $color = match ($tr->result) {

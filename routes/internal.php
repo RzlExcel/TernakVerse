@@ -147,6 +147,9 @@ Route::middleware([EnsureUserRole::class.':superadmin,admin,admin_dinas,staff,st
                 ->middleware(EnsurePermission::class.':population.create,population.update,disease.create,disease.update');
         });
 
+        Route::get('/survey-quarterly/desa', [MasterDataManagementController::class, 'getSurveyQuarterlyDesa'])
+            ->middleware(EnsurePermission::class.':population.view,population.create,population.update,disease.view,disease.create,disease.update')
+            ->name('survey.quarterly.desa');
         Route::post('/survey-quarterly/reset', [MasterDataManagementController::class, 'resetSurveyQuarterly'])
             ->middleware(EnsurePermission::class.':population.delete,disease.delete')
             ->name('api.internal.admin.survey.quarterly.reset');
@@ -158,11 +161,18 @@ Route::middleware([EnsureUserRole::class.':superadmin,admin,admin_dinas,staff,st
     Route::prefix('admin')->middleware(EnsureUserRole::class.':superadmin')->group(function () {
 
         // Audit Trail Logging Forensik
-        Route::get('/audit-logs', function () {
+        Route::get('/audit-logs', function (Request $request) {
+            $raw = $request->query('per_page');
+            $perPage = (is_scalar($raw) && is_numeric($raw))
+                ? max(1, min(100, (int) $raw))
+                : 50;
+
             return response()->json(
-                AuditLog::with('user:id,nama,email')
+                AuditLog::select(['id', 'user_id', 'action', 'table_name', 'record_id', 'created_at'])
+                    ->with('user:id,nama,email')
                     ->orderByDesc('created_at')
-                    ->paginate(50)
+                    ->orderByDesc('id')
+                    ->paginate($perPage)
             );
         })->middleware(EnsurePermission::class.':audit.view');
 

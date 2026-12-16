@@ -1,4 +1,4 @@
-import { ref } from 'vue';
+import { ref, reactive } from 'vue';
 import { getCsrfToken, refreshCsrfToken } from '@/lib/csrf';
 export { getCsrfToken, refreshCsrfToken };
 
@@ -302,6 +302,7 @@ export function useAdminGovernance() {
         total: 0,
         last_page: 1,
     });
+    const auditError = ref<string | null>(null);
     const systemLogs = ref<SystemLogItem[]>([]);
     const systemHealth = ref<SystemHealth | null>(null);
 
@@ -917,8 +918,12 @@ export function useAdminGovernance() {
     // =========================================================================
     // 5. OBSERVABILITAS & AUDITING METHODS
     // =========================================================================
+    let auditFetchSequence = 0;
+
     async function fetchAuditLogs(filters?: AuditLogFilters): Promise<void> {
+        const seq = ++auditFetchSequence;
         setActionLoading('fetch_audit_logs', true);
+        auditError.value = null;
         try {
             const params = new URLSearchParams();
             if (filters?.search) params.append('search', filters.search);
@@ -933,18 +938,37 @@ export function useAdminGovernance() {
             const queryStr = params.toString() ? `?${params.toString()}` : '';
             const res = await apiRequest<{
                 status: string;
+                message?: string;
                 data: AuditLogItem[];
                 meta: AuditLogMeta;
             }>(`/admin/api/governance/audit-logs${queryStr}`);
+
+            if (seq !== auditFetchSequence) return;
+
+            if (res.status === 'error') {
+                throw new Error(res.message || 'Gagal memuat data audit logs.');
+            }
 
             if (res.data && Array.isArray(res.data)) {
                 auditLogs.value = res.data;
             }
             if (res.meta) {
-                auditLogMeta.value = res.meta;
+                auditLogMeta.value = {
+                    current_page: Number(res.meta.current_page ?? 1),
+                    per_page: Number(res.meta.per_page ?? 25),
+                    total: Number(res.meta.total ?? 0),
+                    last_page: Math.max(1, Number(res.meta.last_page ?? 1)),
+                };
             }
+        } catch (e: unknown) {
+            if (seq !== auditFetchSequence) return;
+            const message = e instanceof Error ? e.message : 'Gagal memuat data audit logs.';
+            auditError.value = message;
+            throw e;
         } finally {
-            setActionLoading('fetch_audit_logs', false);
+            if (seq === auditFetchSequence) {
+                setActionLoading('fetch_audit_logs', false);
+            }
         }
     }
 
@@ -1090,6 +1114,42 @@ export function useAdminGovernance() {
         }
     }
 
+    const loadedSubTabs = reactive(new Set<string>());
+
+    async function loadSubTab(tab: string, force = false): Promise<void> {
+        if (loadedSubTabs.has(tab) && !force) {
+            return;
+        }
+
+        const loaders: Record<string, () => Promise<unknown>[]> = {
+            kebijakan: () => [fetchThematicIntervals(), fetchSystemState()],
+            ketersediaan: () => [fetchSystemState()],
+            ketahanan: () => [fetchBackups(), fetchQueueStatus()],
+            keamanan: () => [fetchSessions(), fetchIpRules(), fetchSecurityPolicies()],
+            observabilitas: () => [
+                fetchAuditLogs(),
+                fetchSystemLogs({ limit: 100 }),
+                fetchSystemHealth(),
+            ],
+            integrasi: () => [fetchIntegrations()],
+        };
+
+        const getTasks = loaders[tab];
+        if (!getTasks) {
+            return;
+        }
+
+        isLoading.value = true;
+        try {
+            const results = await Promise.allSettled(getTasks());
+            if (results.every((r) => r.status === 'fulfilled')) {
+                loadedSubTabs.add(tab);
+            }
+        } finally {
+            isLoading.value = false;
+        }
+    }
+
     // High level initializer to load all essential baseline governance data
     async function initializeAll(): Promise<void> {
         isLoading.value = true;
@@ -1128,6 +1188,7 @@ export function useAdminGovernance() {
         securityPolicies,
         auditLogs,
         auditLogMeta,
+        auditError,
         systemLogs,
         systemHealth,
         integrations,
@@ -1173,7 +1234,9 @@ export function useAdminGovernance() {
         updateIntegrations,
         testIntegration,
 
-        // Batch Init
+        // Batch Init & Lazy Subtab Loader
+        loadedSubTabs,
+        loadSubTab,
         initializeAll,
     };
 }

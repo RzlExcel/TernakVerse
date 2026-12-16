@@ -34,6 +34,7 @@ class UatAdminController extends Controller
             'initialMetrics' => $this->uatService->getDashboardMetrics(),
             'testCases' => UatService::TEST_CASES,
             'susQuestions' => UatService::SUS_QUESTIONS,
+            'roleConfigs' => UatService::getRoleConfigs(),
         ]);
     }
 

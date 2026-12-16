@@ -7,6 +7,7 @@ namespace Tests\Feature;
 use App\Services\DinasAnalyticsService;
 use App\Services\ReportBuilderService;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use ReflectionMethod;
@@ -147,7 +148,7 @@ final class ReportBuilderIntegrityTest extends TestCase
 
             $this->assertSame($metrics2026['kpi']['produksi']['daging_kg'], $ringkasanDaging);
             $this->assertSame($metrics2026['kpi']['produksi']['susu_liter'], $ringkasanSusu);
-            $this->assertSame($metrics2026['kpi']['produksi']['telur_kg'], $ringkasanTelur);
+            $this->assertSame($metrics2026['kpi']['produksi']['telur_butir'], $ringkasanTelur);
 
             // Verify multi-year ($tahun) filtering: Wangon 2024 vs Wangon 2026
             $popSheet2024 = $spreadsheet2024->getSheetByName('Populasi Ternak');
@@ -379,5 +380,54 @@ final class ReportBuilderIntegrityTest extends TestCase
             $sanitized = $sanitizeMethod->invoke($reportService, $safeInput);
             $this->assertSame($safeInput, $sanitized);
         }
+    }
+
+    public function test_canonical_production_aggregation_and_telur_butir_key_are_consistent_across_services(): void
+    {
+        $analyticsService = app(DinasAnalyticsService::class);
+        $reportService = app(ReportBuilderService::class);
+
+        $metrics = $analyticsService->getSummaryMetrics(2026);
+        $breakdown = $analyticsService->getProductionBreakdown(2026);
+        $canonicalTotals = $analyticsService->getCanonicalProductionTotals(2026);
+        $kecProdSummary = $reportService->getKecamatanProductionSummary(2026);
+
+        $this->assertArrayHasKey('telur_butir', $metrics['kpi']['produksi']);
+        $this->assertArrayNotHasKey('telur_kg', $metrics['kpi']['produksi']);
+
+        $this->assertSame(round($canonicalTotals['daging'], 2), $metrics['kpi']['produksi']['daging_kg']);
+        $this->assertSame(round($canonicalTotals['susu'], 2), $metrics['kpi']['produksi']['susu_liter']);
+        $this->assertSame(round($canonicalTotals['telur'], 2), $metrics['kpi']['produksi']['telur_butir']);
+
+        $this->assertSame($metrics['kpi']['produksi']['daging_kg'], $breakdown['Daging']['total']);
+        $this->assertSame($metrics['kpi']['produksi']['susu_liter'], $breakdown['Susu']['total']);
+        $this->assertSame($metrics['kpi']['produksi']['telur_butir'], $breakdown['Telur']['total']);
+
+        $this->assertSame($metrics['kpi']['produksi']['daging_kg'], round((float) $kecProdSummary->sum('prod_daging'), 2));
+        $this->assertSame($metrics['kpi']['produksi']['susu_liter'], round((float) $kecProdSummary->sum('prod_susu'), 2));
+        $this->assertSame($metrics['kpi']['produksi']['telur_butir'], round((float) $kecProdSummary->sum('prod_telur'), 2));
+    }
+
+    public function test_invalidate_dashboard_caches_clears_payload_and_static_keys_without_tags(): void
+    {
+        Cache::put('gis_geojson_banyumas', ['cached' => true], 300);
+        Cache::put('dinas_analytics_summary', ['cached' => true], 300);
+        Cache::put('dinas_dashboard_payload_2026_all_SEMUA', ['cached' => true], 300);
+        Cache::put('dinas_dashboard_payload_2026_1_all', ['cached' => true], 300);
+        Cache::put('dinas_dashboard_payload_v2_2026_2_SAPI_POTONG', ['cached' => true], 300);
+        Cache::put('dinas_dashboard_payload_v2_2026_all_ayam_telur', ['cached' => true], 300);
+        Cache::put('unrelated_app_cache_key', ['keep' => true], 300);
+
+        DinasAnalyticsService::invalidateDashboardCaches(2026, ['SAPI_POTONG', 'AYAM_TELUR']);
+
+        $this->assertFalse(Cache::has('gis_geojson_banyumas'));
+        $this->assertFalse(Cache::has('dinas_analytics_summary'));
+        $this->assertFalse(Cache::has('dinas_dashboard_payload_2026_all_SEMUA'));
+        $this->assertFalse(Cache::has('dinas_dashboard_payload_2026_1_all'));
+        $this->assertFalse(Cache::has('dinas_dashboard_payload_v2_2026_2_SAPI_POTONG'));
+        $this->assertFalse(Cache::has('dinas_dashboard_payload_v2_2026_all_ayam_telur'));
+        $this->assertTrue(Cache::has('unrelated_app_cache_key'));
+
+        Cache::forget('unrelated_app_cache_key');
     }
 }
