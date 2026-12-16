@@ -288,10 +288,10 @@ final class AuditLogRemediationTest extends TestCase
         $superadmin = $this->createSuperadmin();
         $unique = strtoupper(str_replace('.', '', uniqid('', true)));
 
-        $uatLog = AuditLog::create([
+        $configLog = AuditLog::create([
             'user_id' => $superadmin->id,
-            'action' => 'UAT_SUBMIT_'.$unique,
-            'table_name' => 'uat_submissions',
+            'action' => 'CONFIG_CHANGE_'.$unique,
+            'table_name' => 'system_settings',
             'record_id' => 101,
             'ip_address' => '127.0.0.10',
             'created_at' => now(),
@@ -309,26 +309,26 @@ final class AuditLogRemediationTest extends TestCase
         // Exact action + module filter + Inertia props check
         $this->withoutVite()
             ->actingAs($superadmin)
-            ->get('/admin/audit-logs?action='.urlencode('UAT_SUBMIT_'.$unique).'&module=uat_submissions')
+            ->get('/admin/audit-logs?action='.urlencode('CONFIG_CHANGE_'.$unique).'&module=system_settings')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->component('Admin/AuditLogs', false)
-                ->where('filters.action', 'UAT_SUBMIT_'.$unique)
-                ->where('filters.module', 'uat_submissions')
+                ->where('filters.action', 'CONFIG_CHANGE_'.$unique)
+                ->where('filters.module', 'system_settings')
                 ->where('filters.search', '')
                 ->has('logs.data', 1)
-                ->where('logs.data.0.id', $uatLog->id)
+                ->where('logs.data.0.id', $configLog->id)
             );
 
-        // Prefix wildcard UAT_*
+        // Prefix wildcard CONFIG_*
         $this->withoutVite()
             ->actingAs($superadmin)
-            ->get('/admin/audit-logs?action=UAT_*&search='.urlencode($unique))
+            ->get('/admin/audit-logs?action=CONFIG_*&search='.urlencode($unique))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->component('Admin/AuditLogs', false)
                 ->has('logs.data', 1)
-                ->where('logs.data.0.id', $uatLog->id)
+                ->where('logs.data.0.id', $configLog->id)
             );
 
         // Prefix wildcard LOGIN*
@@ -344,7 +344,7 @@ final class AuditLogRemediationTest extends TestCase
 
         // Reject >2 wildcards with 422
         $this->actingAs($superadmin)
-            ->getJson('/admin/audit-logs?action=UAT*A*B*C')
+            ->getJson('/admin/audit-logs?action=CONFIG*A*B*C')
             ->assertStatus(422)
             ->assertJsonValidationErrors(['action']);
     }
@@ -518,26 +518,5 @@ final class AuditLogRemediationTest extends TestCase
         $this->assertIsString($sidebarNav);
         $this->assertStringContainsString("item.id === 'master_data'", $sidebarNav);
         $this->assertStringContainsString('Riwayat Aktivitas', $sidebarNav);
-
-        // UAT docs: plain-Indonesian Skenario labels + Berhasil / Berhasil dengan Catatan / Gagal, no TC-001 in headings
-        $panduanPath = base_path('docs/uat/PANDUAN_UAT_DINAS_TERNAKVERSE.md');
-        $kartuPath = base_path('docs/uat/KARTU_CEPAT_4_ROLE.html');
-        if (! file_exists($panduanPath) || ! file_exists($kartuPath)) {
-            $this->markTestSkipped('UAT docs omitted on clean branch.');
-        }
-
-        $panduanMd = file_get_contents($panduanPath);
-        $kartuHtml = file_get_contents($kartuPath);
-        $this->assertIsString($panduanMd);
-        $this->assertIsString($kartuHtml);
-
-        foreach ([$panduanMd, $kartuHtml] as $docContent) {
-            $this->assertStringContainsString('Skenario', $docContent);
-            $this->assertStringContainsString('Berhasil', $docContent);
-            $this->assertStringContainsString('Berhasil dengan Catatan', $docContent);
-            $this->assertStringContainsString('Gagal', $docContent);
-        }
-        $this->assertDoesNotMatchRegularExpression('/^#{1,6}.*TC-001/m', $panduanMd);
-        $this->assertDoesNotMatchRegularExpression('/<h[1-6][^>]*>.*TC-001/i', $kartuHtml);
     }
 }

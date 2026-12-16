@@ -19,7 +19,6 @@ const AdminMasterDataTab = defineAsyncComponent(() => import('../../components/t
 const AdminGovernanceTab = defineAsyncComponent(() => import('../../components/ternakverse/admin/governance/AdminGovernanceTab.vue'));
 const AdminUsersTab = defineAsyncComponent(() => import('../../components/ternakverse/admin/users/AdminUsersTab.vue'));
 const AdminPuskeswanCsTab = defineAsyncComponent(() => import('../../components/ternakverse/admin/cs/AdminPuskeswanCsTab.vue'));
-const AdminUatDashboardTab = defineAsyncComponent(() => import('./Admin/UatDashboard.vue'));
 import AdminModals from '../../components/ternakverse/admin/AdminModals.vue';
 import ChatbotDrawer from '../../components/ternakverse/ChatbotDrawer.vue';
 import AdminEmergencyBanner from '../../components/ternakverse/admin/governance/AdminEmergencyBanner.vue';
@@ -111,7 +110,6 @@ const FALLBACK_TAB_ORDER: ExtendedAdminTab[] = [
     'ews',
     'rph',
     'laporan',
-    'uat',
     'profile',
 ];
 
@@ -142,9 +140,6 @@ function canAccessTab(tab: ExtendedAdminTab): boolean {
     }
     if (tab === 'laporan') {
         return can('reports.view');
-    }
-    if (tab === 'uat') {
-        return can('uat.view');
     }
     return true;
 }
@@ -392,13 +387,6 @@ function handleDateRangeFilter(range: { startDate: string; endDate: string; labe
                     <AdminMasterDataTab v-else-if="currentTab === 'master_data'" @showToast="showToast" />
                     <AdminGovernanceTab v-else-if="currentTab === 'governance'" @showToast="showToast" />
                     <AdminPuskeswanCsTab v-else-if="currentTab === 'puskeswan_cs'" @showToast="showToast" />
-
-                    <!-- 13. EVALUASI UAT DASHBOARD TAB -->
-                    <AdminUatDashboardTab
-                        v-else-if="currentTab === 'uat'"
-                        :is-embedded="true"
-                        @showToast="showToast"
-                    />
                 </KeepAlive>
 
                 <!-- RESTRICTED ACCESS ALERT FOR DASHBOARD -->

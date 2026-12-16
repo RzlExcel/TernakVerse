@@ -359,30 +359,9 @@ final class ResponsiveLayoutContractsTest extends TestCase
         }
     }
 
-    public function test_theme_toggle_and_uat_form_enforce_touch_friendly_controls_without_fixed_overlap(): void
+    public function test_theme_toggle_enforces_touch_friendly_controls(): void
     {
-        $uatFormContent = $this->readResource('js/Pages/Public/UatForm.vue');
         $themeToggleContent = $this->readResource('js/components/ternakverse/ThemeToggle.vue');
-
-        $this->assertStringNotContainsString(
-            'fixed top-4 right-4 z-50',
-            $uatFormContent,
-            'Public/UatForm.vue must not position ThemeToggle with fixed top-4 right-4 z-50 (R-03).'
-        );
-
-        $uatRequired = [
-            'touch-friendly',
-            'h-11 sm:h-9',
-            'Langkah {{ currentStep }} dari 5',
-        ];
-
-        foreach ($uatRequired as $snippet) {
-            $this->assertStringContainsString(
-                $snippet,
-                $uatFormContent,
-                "Public/UatForm.vue must contain required contract '{$snippet}' (R-03, R-12)."
-            );
-        }
 
         $themeToggleRequired = [
             'touchFriendly',

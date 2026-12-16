@@ -14,7 +14,6 @@ import {
     LogOut,
     X,
     Database,
-    ClipboardCheck,
     Users,
     PhoneCall,
     TrendingUp,
@@ -24,7 +23,7 @@ import VetaLogo from '../VetaLogo.vue';
 import type { AdminTab } from '../../../composables/ternakverse/admin/useAdminPortal';
 import { usePermissions } from '../../../composables/ternakverse/usePermissions';
 
-export type ExtendedAdminTab = AdminTab | 'uat' | 'users' | 'puskeswan_cs' | 'produksi';
+export type ExtendedAdminTab = AdminTab | 'users' | 'puskeswan_cs' | 'produksi';
 
 const props = defineProps<{
     currentTab: ExtendedAdminTab;
@@ -58,7 +57,6 @@ const portalUrls = computed(() => {
     return {
         dinas: raw?.dinas || '/internal/dinas',
         dashboard: raw?.dashboard || '/dinas/dashboard',
-        uat: raw?.uat || '/internal/admin/uat',
         audit: raw?.audit || '/admin/audit-logs',
     };
 });
@@ -73,7 +71,6 @@ const mainNavItems: NavItem[] = [
 const allMonitoringNavItems: NavItem[] = [
     { id: 'ews', label: 'Monitoring EWS', group: 'monitoring', icon: ShieldAlert },
     { id: 'rph', label: 'Fasilitas RPH', group: 'monitoring', icon: Building2 },
-    { id: 'uat', label: 'Hasil Uji Coba', group: 'monitoring', icon: ClipboardCheck },
     { id: 'master_data', label: 'Data Referensi', group: 'monitoring', icon: Database },
     { id: 'governance', label: 'Keamanan Sistem', group: 'monitoring', icon: ShieldCheck },
     { id: 'laporan', label: 'Ekspor Laporan', group: 'monitoring', icon: FileDown },
@@ -118,9 +115,6 @@ function canViewNavItem(tab: ExtendedAdminTab): boolean {
     }
     if (tab === 'laporan') {
         return can('reports.view');
-    }
-    if (tab === 'uat') {
-        return can('uat.view');
     }
     return true;
 }
@@ -326,17 +320,6 @@ function handleNavClick(tab: ExtendedAdminTab): void {
                     <span v-if="!props.isSidebarCollapsed">Riwayat Aktivitas</span>
                 </a>
 
-                <a
-                    v-if="can('uat.view')"
-                    :href="portalUrls.uat"
-                    title="Halaman Hasil Uji Coba"
-                    class="w-full h-8 rounded-lg dark:text-[#B3B3B3] text-[#444C43] hover:text-[#00D084] dark:hover:text-[#00D084] dark:hover:bg-[#1E1E1E] hover:bg-[#EDEFEB] font-medium text-xs flex items-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
-                    :class="props.isSidebarCollapsed ? 'justify-center px-0' : 'px-3 gap-2'"
-                >
-                    <ClipboardCheck class="w-3.5 h-3.5 text-sky-500 flex-shrink-0" />
-                    <span v-if="!props.isSidebarCollapsed">Halaman Uji Coba</span>
-                </a>
-
                 <button
                     type="button"
                     @click="emit('logout')"
@@ -505,14 +488,6 @@ function handleNavClick(tab: ExtendedAdminTab): void {
                     >
                         <FileSearch class="w-4 h-4 text-amber-500" />
                         <span>Riwayat Aktivitas</span>
-                    </a>
-                    <a
-                        v-if="can('uat.view')"
-                        :href="portalUrls.uat"
-                        class="w-full h-9 px-3 rounded-lg dark:text-[#B3B3B3] text-[#444C43] hover:text-[#00D084] dark:hover:text-[#00D084] dark:hover:bg-[#1E1E1E] hover:bg-[#EDEFEB] font-medium text-xs flex items-center gap-2 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
-                    >
-                        <ClipboardCheck class="w-4 h-4 text-sky-500" />
-                        <span>Halaman Uji Coba</span>
                     </a>
                     <button
                         type="button"

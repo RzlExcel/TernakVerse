@@ -17,7 +17,7 @@ use Throwable;
 class PermissionService
 {
     /**
-     * In-memory default catalog of 43 permissions across 11 modules.
+     * In-memory default catalog of 39 permissions across 10 modules.
      *
      * @var list<array{slug: string, name: string, module: string, description: string}>
      */
@@ -275,32 +275,6 @@ class PermissionService
             'module' => 'RBAC Management',
             'description' => 'Menyesuaikan matriks hak akses untuk setiap peran',
         ],
-
-        // 11. UAT Management (4)
-        [
-            'slug' => 'uat.view',
-            'name' => 'Lihat Dashboard & Data UAT',
-            'module' => 'UAT Management',
-            'description' => 'Melihat metrik analitik dan daftar hasil pengujian UAT responden',
-        ],
-        [
-            'slug' => 'uat.export',
-            'name' => 'Ekspor Laporan UAT',
-            'module' => 'UAT Management',
-            'description' => 'Mengunduh laporan hasil UAT eksekutif maupun individu (PDF/Excel)',
-        ],
-        [
-            'slug' => 'uat.import',
-            'name' => 'Impor Data UAT Spreadsheet',
-            'module' => 'UAT Management',
-            'description' => 'Mengimpor rekaman hasil pengujian UAT dari berkas CSV/XLSX',
-        ],
-        [
-            'slug' => 'uat.delete',
-            'name' => 'Hapus Data UAT',
-            'module' => 'UAT Management',
-            'description' => 'Menghapus rekaman hasil pengujian UAT dari sistem',
-        ],
     ];
 
     /**
@@ -364,10 +338,6 @@ class PermissionService
         'reports.export_excel',
         'reports.export_kugi',
         'reports.export_iso_xml',
-        'uat.view',
-        'uat.export',
-        'uat.import',
-        'uat.delete',
     ];
 
     /**
@@ -658,7 +628,6 @@ class PermissionService
             'ews.recalculate',
             'webgis.manage_layers',
             'webgis.manage_points',
-            'uat.import',
         ], true)) {
             return true;
         }

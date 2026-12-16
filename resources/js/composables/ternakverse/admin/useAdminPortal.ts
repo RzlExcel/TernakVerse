@@ -26,7 +26,6 @@ export type AdminTab =
     | 'master_data'
     | 'maintenance'
     | 'governance'
-    | 'uat'
     | 'users'
     | 'puskeswan_cs';
 
@@ -43,7 +42,6 @@ const VALID_ADMIN_TABS: ReadonlySet<string> = new Set<AdminTab>([
     'master_data',
     'maintenance',
     'governance',
-    'uat',
     'users',
     'puskeswan_cs',
 ]);
@@ -253,7 +251,6 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
         dinas: string;
         dashboard: string;
         admin: string;
-        uat: string;
         audit: string;
     }
 
@@ -267,7 +264,6 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
             dinas: raw?.dinas || '/internal/dinas',
             dashboard: raw?.dashboard || '/dinas/dashboard',
             admin: raw?.admin || '/internal/admin',
-            uat: raw?.uat || '/internal/admin/uat',
             audit: raw?.audit || '/admin/audit-logs',
         };
     });

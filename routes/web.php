@@ -6,9 +6,7 @@ use App\Http\Controllers\DinasDashboardController;
 use App\Http\Controllers\Internal\MasterDataManagementController;
 use App\Http\Controllers\Internal\PuskeswanCsContactController;
 use App\Http\Controllers\Internal\SystemGovernanceController;
-use App\Http\Controllers\Internal\UatAdminController;
 use App\Http\Controllers\Internal\UserManagementController;
-use App\Http\Controllers\UatController;
 use App\Http\Middleware\CheckIpAccessAndMaintenance;
 use App\Http\Middleware\EnsurePermission;
 use App\Http\Middleware\EnsureUserRole;
@@ -134,14 +132,6 @@ Route::middleware([CheckIpAccessAndMaintenance::class])->group(function () use (
     Route::get('/design-rule', function () {
         return Inertia::render('DesignRule');
     })->name('design.rule');
-
-    // 1.5 USER ACCEPTANCE TESTING (UAT) FORMULIR & HASIL PUBLIK
-    Route::get('/uat', [UatController::class, 'index'])->name('uat.index');
-    Route::post('/uat', [UatController::class, 'store'])->middleware('throttle:30,1')->name('uat.store');
-    Route::get('/uat/success/{id?}', [UatController::class, 'success'])->name('uat.success');
-    Route::get('/uat/receipt/{token}/pdf', [UatController::class, 'exportSignedReceiptPdf'])
-        ->middleware('signed')
-        ->name('uat.receipt.pdf');
 });
 
 // 2. HANDLER AUTENTIKASI TERPADU (Dipakai bersama oleh rute Opaque & Legacy)
@@ -382,10 +372,6 @@ Route::prefix($opaquePrefix)->group(function () use ($unifiedLoginHandler, $unif
         Route::get('/ruang', function () {
             return Inertia::render('Internal/AdminPortal');
         })->name('portal.opaque.admin');
-
-        Route::get('/evaluasi', [UatAdminController::class, 'dashboard'])
-            ->middleware(EnsurePermission::class.':uat.view')
-            ->name('portal.opaque.uat');
     });
 
     Route::middleware([CheckIpAccessAndMaintenance::class, EnsureUserRole::class.':superadmin', EnsurePermission::class.':audit.view'])->group(function () {
@@ -465,11 +451,6 @@ Route::middleware([CheckIpAccessAndMaintenance::class, EnsureUserRole::class.':s
         return Inertia::render('Internal/AdminPortal');
     })->name('internal.admin');
 
-    // Dasbor UAT Internal
-    Route::get('/internal/admin/uat', [UatAdminController::class, 'dashboard'])
-        ->middleware(EnsurePermission::class.':uat.view')
-        ->name('internal.admin.uat');
-
     // Panel Admin Operasional & Preferensi Profil Pribadi
     Route::prefix('admin')->name('admin.')->group(function () {
         Route::get('/panel', [AdminPanelController::class, 'index'])
@@ -499,34 +480,6 @@ Route::middleware([CheckIpAccessAndMaintenance::class, EnsureUserRole::class.':s
             Route::post('/survey-quarterly/reset', [MasterDataManagementController::class, 'resetSurveyQuarterly'])
                 ->middleware(EnsurePermission::class.':population.delete,disease.delete')
                 ->name('survey.quarterly.reset');
-
-            // UAT Administration API
-            Route::prefix('uat')->name('uat.')->group(function () {
-                Route::get('/dashboard', [UatAdminController::class, 'apiDashboardData'])
-                    ->middleware(EnsurePermission::class.':uat.view')
-                    ->name('dashboard');
-                Route::get('/submissions', [UatAdminController::class, 'apiSubmissions'])
-                    ->middleware(EnsurePermission::class.':uat.view')
-                    ->name('submissions');
-                Route::get('/submissions/{id}', [UatAdminController::class, 'apiSubmissionDetail'])
-                    ->middleware(EnsurePermission::class.':uat.view')
-                    ->name('submissions.detail');
-                Route::delete('/submissions/{id}', [UatAdminController::class, 'destroy'])
-                    ->middleware(EnsurePermission::class.':uat.delete')
-                    ->name('submissions.destroy');
-                Route::get('/export/pdf', [UatAdminController::class, 'exportPdf'])
-                    ->middleware(EnsurePermission::class.':uat.export')
-                    ->name('export.pdf');
-                Route::get('/export/excel', [UatAdminController::class, 'exportExcel'])
-                    ->middleware(EnsurePermission::class.':uat.export')
-                    ->name('export.excel');
-                Route::get('/submissions/{id}/export/pdf', [UatAdminController::class, 'exportSinglePdf'])
-                    ->middleware(EnsurePermission::class.':uat.export')
-                    ->name('submissions.export.pdf');
-                Route::post('/import', [UatAdminController::class, 'importSpreadsheet'])
-                    ->middleware(EnsurePermission::class.':uat.import')
-                    ->name('import');
-            });
         });
     });
 });

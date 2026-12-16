@@ -19,7 +19,6 @@ import {
     PlusSquare,
     ShieldAlert,
     Building2,
-    ClipboardCheck,
     FileDown,
     User,
     Database,
@@ -112,7 +111,6 @@ const portalUrls = computed(() => {
     return {
         dinas: raw?.dinas || '/internal/dinas',
         dashboard: raw?.dashboard || '/dinas/dashboard',
-        uat: raw?.uat || '/internal/admin/uat',
         audit: raw?.audit || '/admin/audit-logs',
     };
 });
@@ -132,7 +130,7 @@ interface CommandPaletteMenuItem {
     keywords: string;
     icon: typeof LayoutDashboard;
     tab?: ExtendedAdminTab;
-    externalAction?: 'dinas_map' | 'public_portal' | 'dinas_dashboard' | 'audit_logs' | 'uat_standalone';
+    externalAction?: 'dinas_map' | 'public_portal' | 'dinas_dashboard' | 'audit_logs';
     badge?: string;
     superAdminOnly?: boolean;
     allowed?: () => boolean;
@@ -221,16 +219,6 @@ const MENU_PALETTE_ITEMS: CommandPaletteMenuItem[] = [
         icon: Building2,
         tab: 'rph',
         allowed: () => can('webgis.view'),
-    },
-    {
-        id: 'menu-uat',
-        kind: 'menu',
-        label: 'Hasil Uji Coba',
-        sublabel: 'Rekapitulasi kepuasan & respons kuesioner pengujian',
-        keywords: 'uat sus kuesioner usability pengujian evaluasi',
-        icon: ClipboardCheck,
-        tab: 'uat',
-        allowed: () => can('uat.view'),
     },
     {
         id: 'menu-laporan',
@@ -338,17 +326,6 @@ const MENU_PALETTE_ITEMS: CommandPaletteMenuItem[] = [
         externalAction: 'audit_logs',
         badge: 'Riwayat',
         allowed: () => can('audit.view'),
-    },
-    {
-        id: 'menu-uat-standalone',
-        kind: 'menu',
-        label: 'Halaman Hasil Uji Coba',
-        sublabel: 'Buka halaman penuh hasil kuesioner uji coba',
-        keywords: 'uat sus halaman penuh evaluasi uji coba',
-        icon: ClipboardCheck,
-        externalAction: 'uat_standalone',
-        badge: 'Uji Coba',
-        allowed: () => can('uat.view'),
     },
     {
         id: 'menu-public-portal',
@@ -537,8 +514,6 @@ function selectPaletteItem(item: CommandPaletteItem): void {
             router.visit(portalUrls.value.dashboard);
         } else if (item.externalAction === 'audit_logs') {
             router.visit(portalUrls.value.audit);
-        } else if (item.externalAction === 'uat_standalone') {
-            router.visit(portalUrls.value.uat);
         } else if (item.externalAction === 'public_portal') {
             emit('goToPublicPortal');
         } else if (item.tab) {

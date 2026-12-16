@@ -72,7 +72,6 @@ const portalUrls = computed(() => {
         dinas: raw?.dinas || '/internal/dinas',
         dashboard: raw?.dashboard || '/dinas/dashboard',
         admin: raw?.admin || '/internal/admin',
-        uat: raw?.uat || '/internal/admin/uat',
         audit: raw?.audit || '/admin/audit-logs',
     };
 });

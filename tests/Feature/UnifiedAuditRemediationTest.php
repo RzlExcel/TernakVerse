@@ -8,26 +8,21 @@ use App\Models\AuditLog;
 use App\Models\ChatbotConversation;
 use App\Models\ChatbotMessage;
 use App\Models\PuskeswanCsContact;
-use App\Models\UatSubmission;
 use App\Models\User;
 use App\Services\Chatbot\ToolExecutionService;
 use App\Services\Chatbot\Tools\GeospatialVeterinaryTools;
 use App\Services\PermissionService;
 use App\Services\SystemGovernanceService;
-use App\Services\UatService;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
-use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
 use ReflectionMethod;
-use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Tests\TestCase;
 
 final class UnifiedAuditRemediationTest extends TestCase
@@ -107,10 +102,6 @@ final class UnifiedAuditRemediationTest extends TestCase
             ->get('/p/tv-8f4a2c/eksekutif')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page->component('Dinas/Dashboard', false));
-
-        $this->actingAs($superadmin)
-            ->get('/p/tv-8f4a2c/evaluasi')
-            ->assertOk();
 
         $this->actingAs($superadmin)
             ->get('/p/tv-8f4a2c/audit')
@@ -315,82 +306,27 @@ final class UnifiedAuditRemediationTest extends TestCase
     }
 
     // =========================================================================
-    // 5. UAT SIGNED RECEIPT PDF WITHOUT IP/UA LEAKAGE & IDOR BLOCK (SEC-03)
+    // 5. REMOVED UAT ENDPOINTS RETURN 404
     // =========================================================================
 
-    public function test_uat_signed_receipt_pdf_returns_pdf_without_ip_or_ua_and_unsigned_success_hides_submission(): void
+    public function test_removed_uat_endpoints_return_404(): void
     {
-        $testCases = [];
-        for ($i = 1; $i <= 10; $i++) {
-            $testCases[] = [
-                'code' => sprintf('TC-%03d', $i),
-                'result' => 'passed',
-                'notes' => 'Terverifikasi otomatis.',
-            ];
-        }
+        $superadmin = $this->createActiveUser('superadmin');
 
-        $uatService = app(UatService::class);
-        $secretIp = '203.0.113.77';
-        $secretUa = 'UniqueAuditAgent/9.9.9-SecretUA';
+        $this->get('/uat')->assertNotFound();
+        $this->get('/uat/success/1')->assertNotFound();
 
-        /** @var UatSubmission $submission */
-        $submission = $uatService->storeSubmission([
-            'respondent_name' => 'drh. Ratna Sari Audit',
-            'organization' => 'Puskeswan Sokaraja',
-            'tester_role' => 'dokter_hewan',
-            'devices' => ['laptop'],
-            'browser' => 'chrome',
-            'test_results' => $testCases,
-            'sus_answers' => [1 => 5, 2 => 1, 3 => 5, 4 => 1, 5 => 5, 6 => 1, 7 => 5, 8 => 1, 9 => 5, 10 => 1],
-            'go_live_recommendation' => 'go_live_ready',
-            'technical_findings' => 'Tidak ada kendala.',
-            'development_feedback' => 'Siap rilis.',
-        ], $secretIp, $secretUa);
+        $this->actingAs($superadmin)
+            ->get('/p/tv-8f4a2c/evaluasi')
+            ->assertNotFound();
 
-        // Unsigned /uat/success/{id} hides submission from unauthenticated guest (IDOR prevented)
-        $this->get("/uat/success/{$submission->id}")
-            ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page
-                ->component('Public/UatSuccess', false)
-                ->where('submission', null)
-                ->where('pdf_download_url', null)
-            );
+        $this->actingAs($superadmin)
+            ->get('/internal/admin/uat')
+            ->assertNotFound();
 
-        // Signed/encrypted receipt PDF download returns 200 application/pdf with no IP/UA leakage
-        $token = Crypt::encryptString((string) $submission->id);
-        $signedPdfUrl = URL::temporarySignedRoute('uat.receipt.pdf', now()->addHours(2), ['token' => $token]);
-
-        // Unsigned receipt PDF route must be rejected with 403
-        $this->get('/uat/receipt/'.urlencode($token).'/pdf')->assertForbidden();
-
-        $pdfResponse = $this->get($signedPdfUrl);
-        $pdfResponse->assertOk();
-        $this->assertStringContainsString(
-            'application/pdf',
-            (string) $pdfResponse->headers->get('Content-Type')
-        );
-
-        $tempPdfPath = null;
-        try {
-            if ($pdfResponse->baseResponse instanceof BinaryFileResponse) {
-                $tempPdfPath = $pdfResponse->baseResponse->getFile()->getPathname();
-                $binary = (string) file_get_contents($tempPdfPath);
-                $this->assertStringStartsWith('%PDF', $binary);
-                $this->assertStringNotContainsString($secretIp, $binary);
-                $this->assertStringNotContainsString($secretUa, $binary);
-            }
-
-            // Also verify rendered HTML for public receipt omits IP/UA PII completely
-            $submission->load(['devices', 'testResults', 'susResponses']);
-            $renderMethod = new ReflectionMethod(UatService::class, 'renderSingleSubmissionPdfHtml');
-            $renderedHtml = (string) $renderMethod->invoke($uatService, $submission, true);
-            $this->assertStringNotContainsString($secretIp, $renderedHtml);
-            $this->assertStringNotContainsString($secretUa, $renderedHtml);
-        } finally {
-            if ($tempPdfPath !== null && is_file($tempPdfPath)) {
-                @unlink($tempPdfPath);
-            }
-        }
+        $this->actingAs($superadmin)
+            ->getJson('/admin/api/uat/dashboard')
+            ->assertNotFound();
     }
 
     // =========================================================================

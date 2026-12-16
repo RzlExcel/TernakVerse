@@ -250,7 +250,6 @@ class EnsureUserRole
             'internal/dinas',
             'dinas/dashboard',
             'internal/admin',
-            'internal/admin/uat',
             'admin/panel',
             'admin/audit-logs'
         );
@@ -268,7 +267,6 @@ class EnsureUserRole
 
         return $request->is(
             'internal/admin',
-            'internal/admin/uat',
             'internal/dinas',
             'dinas/dashboard',
             'admin/panel',
@@ -277,7 +275,6 @@ class EnsureUserRole
             $opaquePrefix.'/peta',
             $opaquePrefix.'/eksekutif',
             $opaquePrefix.'/ruang',
-            $opaquePrefix.'/evaluasi',
             $opaquePrefix.'/audit',
             $opaquePrefix.'/*'
         );

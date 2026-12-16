@@ -129,7 +129,6 @@ class EnsurePermission
 
         return $request->is(
             'internal/admin',
-            'internal/admin/uat',
             'internal/dinas',
             'dinas/dashboard',
             'admin/panel',
@@ -138,7 +137,6 @@ class EnsurePermission
             $opaquePrefix.'/peta',
             $opaquePrefix.'/eksekutif',
             $opaquePrefix.'/ruang',
-            $opaquePrefix.'/evaluasi',
             $opaquePrefix.'/audit',
             $opaquePrefix.'/*'
         );

@@ -94,7 +94,6 @@ class HandleInertiaRequests extends Middleware
                 'dinas' => '/'.$opaquePrefix.'/peta',
                 'dashboard' => '/'.$opaquePrefix.'/eksekutif',
                 'admin' => '/'.$opaquePrefix.'/ruang',
-                'uat' => '/'.$opaquePrefix.'/evaluasi',
                 'audit' => '/'.$opaquePrefix.'/audit',
             ],
             'auth' => [

@@ -415,7 +415,6 @@ const actionFilters = [
   { key: 'UPDATE', label: 'UPDATE' },
   { key: 'DELETE', label: 'DELETE' },
   { key: 'CONFIG_CHANGE', label: 'CONFIG_CHANGE' },
-  { key: 'UAT_*', label: 'UAT_*' },
   { key: 'LOGIN*', label: 'LOGIN*' },
 ] as const
 
@@ -432,7 +431,6 @@ const moduleOptions = [
   'ip_access_rules',
   'sessions',
   'cache',
-  'uat_responses',
 ]
 
 const logRows = computed<any[]>(() => props.logs?.data ?? [])
@@ -547,9 +545,6 @@ onBeforeUnmount(() => {
 })
 
 function getActionBadgeClass(action: string): string {
-  if (action.startsWith('UAT_')) {
-    return 'bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border-indigo-500/30'
-  }
   if (action.startsWith('LOGIN')) {
     return 'bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/30'
   }

@@ -16,7 +16,7 @@ Facts about this repository, checked 2026-12-16.
 - `resources/js/components/ternakverse/` - WebGIS components, ChatbotDrawer, VetaLogo
 - `resources/css/app.css` - Stylesheet with Forest Intelligence GIS tokens & dark mode
 - `config/chatbot.php` - Multi-engine LLM provider, embedding, and vector search
-- `routes/` - `web.php` (views, UAT, admin), `public.php` (WebGIS public, Puskeswan CS), `internal.php` (internal API & RBAC), `api.php` (chatbot), `auth.php`, `settings.php`
+- `routes/` - `web.php` (views, admin), `public.php` (WebGIS public, Puskeswan CS), `internal.php` (internal API & RBAC), `api.php` (chatbot), `auth.php`, `settings.php`
 - `tests/` - Feature tests (`UiUxTransformationVerificationTest.php`, `Chatbot/`)
 - `storage/`, `vendor/`, `node_modules/`, `.agents/` - Runtime, dependencies, kit
 
@@ -26,7 +26,6 @@ Facts about this repository, checked 2026-12-16.
 - Build: `npm run build`
 - Typecheck: `npm run types:check`
 - Ingest knowledge: `php artisan ternakverse:ingest-knowledge {path?}`
-- UAT import: `php artisan uat:import-google-form {file}`
 - Test: `php artisan test`
 - Everything: `node .agents/scripts/verify.mjs`
 
@@ -46,10 +45,9 @@ Facts about this repository, checked 2026-12-16.
 - Chatbot tool calls: Gemini formatter propagates thoughtSignature across peer calls; clone query builders before selectRaw aggregates
 - Chatbot domain adaptation: regex word boundaries `\b` isolate root keywords from host words; optional tool parameters omit 'required' in schemas for county queries
 - Inertia CSRF sync: share token via `Inertia::always(fn () => csrf_token())` in `HandleInertiaRequests` and sync to meta in `router.on('navigate')` to prevent 419 errors after login
-- UAT module & import: `UatService`, `UatController`, `UatAdminController`, `UatForm.vue`, `UatSuccess.vue`, `UatDashboard.vue` support the 1-link 4-role branched Google Form (`publik` 5, `staff` 8, `admin` 9, `superadmin` 10 TCs + legacy aliases, auto-padded `'blocked'` N/A TCs), Bangor et al. (2008) SUS scoring, `POST /admin/api/uat/import` & CLI `uat:import-google-form` (32-TC-column branched import, role-aware dedup, reader-restricted PhpSpreadsheet ingestion)
 - Puskeswan & CS module: `Puskeswan` (renamed from `Poskeswan`) and `PuskeswanCsContact` (`/admin/api/puskeswan-cs` Super Admin CRUD, `/puskeswan-cs` public endpoint) provide live facility CS contacts for VETA chatbot
 - Opaque internal portal: `config/portal.php` (`PORTAL_OPAQUE_PREFIX` default `p/tv-8f4a2c`, `PORTAL_HIDE_LEGACY_PATHS`, `PORTAL_STAFF_SUBDOMAIN`, shared via `portal_urls` Inertia prop), `StealthLoginModal` (`Ctrl+Shift+L` / triple-click VETA logo), and `php artisan ternakverse:rotate-production-passwords`
-- RBAC catalog & Puskeswan seed: `PermissionService` defines 43 permissions across 11 modules (including `UAT Management`: `uat.view`, `uat.export`, `uat.import`, `uat.delete`), and `PuskeswanCsContactSeeder` seeds the 5 active Banyumas Puskeswan CS units
+- RBAC catalog & Puskeswan seed: `PermissionService` defines 39 permissions across 10 modules, and `PuskeswanCsContactSeeder` seeds the 5 active Banyumas Puskeswan CS units
 - DinasAnalyticsService: canonical production KPI uses `telur_butir` (with `daging_kg`, `susu_liter`); `DinasAnalyticsService::invalidateDashboardCaches()` clears static & parameterized dashboard caches without `Cache::tags()`
 - Audit log filtering: `AdminAuditLogController::index` (Inertia, up to 2 `*` wildcards in `action`) and `SystemGovernanceController::indexAuditLogs` (API) validate filter params before queries, accept `module` or `table_name`, and escape `LIKE` patterns (`ESCAPE '!'`); `GET /api/v1/internal/admin/audit-logs` clamps `?per_page` to `1..100` (default `50`) with `user:id,nama,email` eager-loading
 - Admin portal & governance caching: `AdminPortal.vue` caches up to 4 visited tabs with `<KeepAlive :max="4">` (rendering async `AdminCreateTab` outside `KeepAlive`), and `AdminGovernanceTab` lazily loads subtabs via `loadedSubTabs`
