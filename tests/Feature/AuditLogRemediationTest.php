@@ -519,4 +519,51 @@ final class AuditLogRemediationTest extends TestCase
         $this->assertStringContainsString("item.id === 'master_data'", $sidebarNav);
         $this->assertStringContainsString('Riwayat Aktivitas', $sidebarNav);
     }
+
+    public function test_use_admin_portal_defaults_dashboard_map_fetch_to_all_while_keeping_survey_triwulan_tw2(): void
+    {
+        $composablePath = base_path('resources/js/composables/ternakverse/admin/useAdminPortal.ts');
+        $source = file_get_contents($composablePath);
+        $this->assertIsString($source);
+
+        // Dashboard map triwulan defaults to 'all' while survey creation keeps 'TW2'
+        $this->assertMatchesRegularExpression(
+            "/const\s+dashboardTriwulan\s*=\s*ref<[^>]+>\('all'\);/",
+            $source,
+            'dashboardTriwulan must default to "all" for dashboard map fetches.'
+        );
+        $this->assertMatchesRegularExpression(
+            "/const\s+selectedTriwulan\s*=\s*ref<string>\('TW2'\);/",
+            $source,
+            'selectedTriwulan must remain "TW2" for survey creation.'
+        );
+
+        // fetchKecamatanByYear defaults to dashboardTriwulan.value and omits triwulan param for 'all'
+        $this->assertStringContainsString(
+            'triwulan: string | number = dashboardTriwulan.value',
+            $source
+        );
+        $this->assertStringContainsString(
+            "trimmedTriwulan !== '' && trimmedTriwulan !== 'all' && trimmedTriwulan !== 'semua'",
+            $source
+        );
+
+        // Mounted and reactive map fetches use dashboardTriwulan; survey form creation uses selectedTriwulan
+        $this->assertStringContainsString(
+            'watch([activeYearFilter, dashboardTriwulan, dataVersion]',
+            $source
+        );
+        $this->assertStringContainsString(
+            'fetchKecamatanByYear(activeYearFilter.value, dashboardTriwulan.value)',
+            $source
+        );
+        $this->assertStringContainsString(
+            'triwulan: parseTriwulanNumber(selectedTriwulan.value)',
+            $source
+        );
+        $this->assertStringContainsString(
+            'dashboardTriwulan,',
+            $source
+        );
+    }
 }

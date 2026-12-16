@@ -331,6 +331,7 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
     }
 
     const activeYearFilter = ref<number | 'all'>(2026);
+    const dashboardTriwulan = ref<'all' | 1 | 2 | 3 | 4>('all');
     const yearGeoFeatures = ref<PetaKecamatanFeature[] | null>(null);
     const yearGeoMetadata = ref<{ tahun?: number | string } | null>(null);
     const isFetchingYearGeo = ref(false);
@@ -343,7 +344,7 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
 
     async function fetchKecamatanByYear(
         year: number | 'all',
-        triwulan: string = selectedTriwulan.value
+        triwulan: string | number = dashboardTriwulan.value
     ): Promise<void> {
         const requestSeq = ++yearFetchSequence;
         isFetchingYearGeo.value = true;
@@ -399,7 +400,7 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
         }
     }
 
-    watch([activeYearFilter, selectedTriwulan, dataVersion], ([year, tw], [, , prevVersion]) => {
+    watch([activeYearFilter, dashboardTriwulan, dataVersion], ([year, tw], [, , prevVersion]) => {
         void fetchKecamatanByYear(year, tw);
         if (dataVersion.value !== prevVersion) {
             void loadRphFacilities();
@@ -408,7 +409,7 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
     });
 
     onMounted(() => {
-        void fetchKecamatanByYear(activeYearFilter.value, selectedTriwulan.value);
+        void fetchKecamatanByYear(activeYearFilter.value, dashboardTriwulan.value);
         void loadRphFacilities();
         void loadAuditLogs();
     });
@@ -2098,6 +2099,7 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
         // Analytical Context
         selectedTahun,
         selectedTriwulan,
+        dashboardTriwulan,
         selectedMetric,
         activeKategori,
         selectedKecamatanId,
