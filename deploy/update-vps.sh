@@ -7,6 +7,12 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 
 APP_DIR="/var/www/ternakverse"
+export PATH="/usr/bin:$PATH"
+if [ -x "/usr/bin/php8.4" ]; then
+    PHP_BIN="/usr/bin/php8.4"
+else
+    PHP_BIN="php"
+fi
 
 if [ ! -d "${APP_DIR}/.git" ]; then
     echo "Error: ${APP_DIR} is not a git repository. Run setup-vps.sh first." >&2
@@ -21,20 +27,20 @@ git checkout -f main
 git reset --hard origin/main
 
 echo "==> [2/6] Installing PHP & Node dependencies..."
-composer install --no-dev --optimize-autoloader --no-interaction
+"$PHP_BIN" /usr/local/bin/composer install --no-dev --optimize-autoloader --no-interaction
 npm ci
 
 echo "==> [3/6] Building Vite production assets..."
 npm run build
 
 echo "==> [4/6] Running database migrations..."
-php artisan migrate --force
+"$PHP_BIN" artisan migrate --force
 
 echo "==> [5/6] Refreshing Laravel caches & permissions..."
-php artisan optimize:clear
-php artisan config:cache
-php artisan route:cache
-php artisan view:cache
+"$PHP_BIN" artisan optimize:clear
+"$PHP_BIN" artisan config:cache
+"$PHP_BIN" artisan route:cache
+"$PHP_BIN" artisan view:cache
 chown -R www-data:www-data "${APP_DIR}/storage" "${APP_DIR}/bootstrap/cache"
 
 echo "==> [6/6] Reloading PHP 8.4 FPM & Nginx..."

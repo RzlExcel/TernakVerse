@@ -14,12 +14,32 @@ DOMAIN="ternakverse.site"
 DB_NAME="ternakverse_db"
 DB_USER="ternakverse_user"
 
-# Generate runtime-only random passwords (never hardcoded)
+# Generate runtime-only random passwords (never hardcoded), preserving existing .env values on re-run
+get_env() {
+    local key="$1"
+    local file="$2"
+    grep -E "^${key}=" "$file" | head -n1 | cut -d'=' -f2- | sed 's/^["'\'']//;s/["'\'']$//' || true
+}
+
 DB_PASS="$(openssl rand -hex 20)"
 PASS_SUPERADMIN="$(openssl rand -base64 18 | tr -dc 'A-Za-z0-9' | head -c 20)"
 PASS_ADMIN="$(openssl rand -base64 18 | tr -dc 'A-Za-z0-9' | head -c 20)"
 PASS_STAFF_KUSBIONO="$(openssl rand -base64 18 | tr -dc 'A-Za-z0-9' | head -c 20)"
 PASS_STAFF_UTAMI="$(openssl rand -base64 18 | tr -dc 'A-Za-z0-9' | head -c 20)"
+
+if [ -f "${APP_DIR}/.env" ]; then
+    echo "==> Existing ${APP_DIR}/.env detected; preserving DB_PASSWORD, APP_KEY, and SEED_*_PASSWORD..."
+    EXISTING_VAL="$(get_env "DB_PASSWORD" "${APP_DIR}/.env")"
+    if [ -n "${EXISTING_VAL}" ]; then DB_PASS="${EXISTING_VAL}"; fi
+    EXISTING_VAL="$(get_env "SEED_SUPERADMIN_PASSWORD" "${APP_DIR}/.env")"
+    if [ -n "${EXISTING_VAL}" ]; then PASS_SUPERADMIN="${EXISTING_VAL}"; fi
+    EXISTING_VAL="$(get_env "SEED_ADMIN_PASSWORD" "${APP_DIR}/.env")"
+    if [ -n "${EXISTING_VAL}" ]; then PASS_ADMIN="${EXISTING_VAL}"; fi
+    EXISTING_VAL="$(get_env "SEED_STAFF_KUSBIONO_PASSWORD" "${APP_DIR}/.env")"
+    if [ -n "${EXISTING_VAL}" ]; then PASS_STAFF_KUSBIONO="${EXISTING_VAL}"; fi
+    EXISTING_VAL="$(get_env "SEED_STAFF_UTAMI_PASSWORD" "${APP_DIR}/.env")"
+    if [ -n "${EXISTING_VAL}" ]; then PASS_STAFF_UTAMI="${EXISTING_VAL}"; fi
+fi
 
 echo "==> [1/8] Installing base packages & PHP 8.4 PPA..."
 apt-get update -y
@@ -54,14 +74,18 @@ apt-get install -y \
     php8.4-intl \
     php8.4-opcache
 
+PHP_BIN="/usr/bin/php8.4"
+update-alternatives --set php /usr/bin/php8.4 2>/dev/null || true
+export PATH="/usr/bin:$PATH"
+
 echo "==> [3/8] Installing Node.js 22 LTS & Composer..."
 if ! command -v node >/dev/null 2>&1 || ! node -v | grep -q '^v22\.'; then
     curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
     apt-get install -y nodejs
 fi
 
-if ! command -v composer >/dev/null 2>&1; then
-    curl -sS https://getcomposer.org/installer | php -- --install-dir=/usr/local/bin --filename=composer
+if [ ! -f /usr/local/bin/composer ]; then
+    curl -sS https://getcomposer.org/installer | "$PHP_BIN" -- --install-dir=/usr/local/bin --filename=composer
 fi
 
 echo "==> [4/8] Disabling Apache2 if present..."
@@ -99,7 +123,9 @@ fi
 cd "${APP_DIR}"
 
 echo "==> [7/8] Generating .env, installing dependencies, building, and migrating..."
-cp .env.example .env
+if [ ! -f .env ]; then
+    cp .env.example .env
+fi
 
 set_env() {
     local key="$1"
@@ -129,21 +155,25 @@ set_env "SEED_SUPERADMIN_PASSWORD" "${PASS_SUPERADMIN}"
 set_env "SEED_ADMIN_PASSWORD" "${PASS_ADMIN}"
 set_env "SEED_STAFF_KUSBIONO_PASSWORD" "${PASS_STAFF_KUSBIONO}"
 set_env "SEED_STAFF_UTAMI_PASSWORD" "${PASS_STAFF_UTAMI}"
-set_env "GEMINI_API_KEY" ""
+if ! grep -q "^GEMINI_API_KEY=" .env; then
+    set_env "GEMINI_API_KEY" ""
+fi
 
-composer install --no-dev --optimize-autoloader --no-interaction
+"$PHP_BIN" /usr/local/bin/composer install --no-dev --optimize-autoloader --no-interaction
 npm ci
 npm run build
 
-php artisan key:generate --force
-php artisan migrate --force
-php artisan db:seed --force
-php artisan ternakverse:ingest-knowledge || true
+if ! grep -q "^APP_KEY=" .env || grep -q "^APP_KEY=$" .env; then
+    "$PHP_BIN" artisan key:generate --force
+fi
+"$PHP_BIN" artisan migrate --force
+"$PHP_BIN" artisan db:seed --force
+"$PHP_BIN" artisan ternakverse:ingest-knowledge || true
 
-php artisan optimize:clear
-php artisan config:cache
-php artisan route:cache
-php artisan view:cache
+"$PHP_BIN" artisan optimize:clear
+"$PHP_BIN" artisan config:cache
+"$PHP_BIN" artisan route:cache
+"$PHP_BIN" artisan view:cache
 
 chown -R www-data:www-data "${APP_DIR}/storage" "${APP_DIR}/bootstrap/cache"
 chmod -R ug+rwx "${APP_DIR}/storage" "${APP_DIR}/bootstrap/cache"
@@ -224,5 +254,5 @@ echo " Staff 2       : utami.staff@banyumaskab.go.id / ${PASS_STAFF_UTAMI}"
 echo ""
 echo " [IMPORTANT NEXT STEP]"
 echo " Set GEMINI_API_KEY in ${APP_DIR}/.env, then run:"
-echo "   cd ${APP_DIR} && php artisan config:cache"
+echo "   cd ${APP_DIR} && ${PHP_BIN} artisan config:cache"
 echo "========================================================================"
