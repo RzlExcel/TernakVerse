@@ -520,22 +520,22 @@ final class AuditLogRemediationTest extends TestCase
         $this->assertStringContainsString('Riwayat Aktivitas', $sidebarNav);
     }
 
-    public function test_use_admin_portal_defaults_dashboard_map_fetch_to_all_while_keeping_survey_triwulan_tw2(): void
+    public function test_use_admin_portal_defaults_dashboard_map_fetch_to_all_while_initializing_survey_triwulan_dynamically(): void
     {
         $composablePath = base_path('resources/js/composables/ternakverse/admin/useAdminPortal.ts');
         $source = file_get_contents($composablePath);
         $this->assertIsString($source);
 
-        // Dashboard map triwulan defaults to 'all' while survey creation keeps 'TW2'
+        // Dashboard map triwulan defaults to 'all' while survey creation initializes dynamically to the current quarter
         $this->assertMatchesRegularExpression(
             "/const\s+dashboardTriwulan\s*=\s*ref<[^>]+>\('all'\);/",
             $source,
             'dashboardTriwulan must default to "all" for dashboard map fetches.'
         );
         $this->assertMatchesRegularExpression(
-            "/const\s+selectedTriwulan\s*=\s*ref<string>\('TW2'\);/",
+            '/const\s+selectedTriwulan\s*=\s*ref<string>\(`TW\$\{Math\.floor\(new\s+Date\(\)\.getMonth\(\)\s*\/\s*3\)\s*\+\s*1\}`\);/',
             $source,
-            'selectedTriwulan must remain "TW2" for survey creation.'
+            'selectedTriwulan must initialize dynamically to the current quarter (TW${Math.floor(new Date().getMonth() / 3) + 1}) for survey creation.'
         );
 
         // fetchKecamatanByYear defaults to dashboardTriwulan.value and omits triwulan param for 'all'
