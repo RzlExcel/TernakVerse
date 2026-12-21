@@ -23,6 +23,7 @@ Promoted from `.agents/memory/lessons.md` (helpful >= 2 and harmful 0, or a veri
 ## Tooling (this machine)
 - Explicitly bind server.host to '127.0.0.1' in vite.config.ts on Windows, because default IPv6 loopback ([::1]) causes connection timeouts and asset loading freezes. (L-0049)
 - Isolate heavy vendor libraries (Leaflet, Lucide, Inertia) using manualChunks and dynamic imports in Vite to avoid bundle size warnings and keep reactive sync intact. (L-0074)
+- Start Laragon PostgreSQL via detached Node pg_ctl (stdio ignore) and poll pg_isready.exe, because postgres.exe inherits PowerShell pipes and pg_ctl status returns 0 in recovery. (L-0153)
 
 ## User preferences
 - None recorded yet.

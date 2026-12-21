@@ -367,6 +367,255 @@ final class SystemGovernanceModuleTest extends TestCase
         $this->assertCount(4, $response->json('data.breaks'));
     }
 
+    public function test_submodule1_recalculate_thematic_intervals_aggregates_per_kecamatan_on_latest_period(): void
+    {
+        if (
+            ! Schema::hasTable('desa')
+            || ! Schema::hasTable('komoditas')
+            || ! Schema::hasTable('penyakit')
+            || ! Schema::hasTable('populasi_ternak')
+            || ! Schema::hasTable('kasus_penyakit')
+        ) {
+            $this->markTestSkipped('Required livestock GIS tables are not available.');
+        }
+
+        $desaByKec = DB::table('desa')
+            ->select('id', 'kecamatan_id')
+            ->orderBy('kecamatan_id')
+            ->orderBy('id')
+            ->get()
+            ->groupBy('kecamatan_id');
+
+        if ($desaByKec->count() < 2) {
+            $this->markTestSkipped('At least two kecamatan with desa records are required.');
+        }
+
+        $kecGroups = $desaByKec->values();
+        $kecADesas = $kecGroups->get(0);
+        $kecBDesas = $kecGroups->get(1);
+
+        $kecADesa1 = (int) $kecADesas->first()->id;
+        $kecADesa2 = (int) ($kecADesas->count() >= 2 ? $kecADesas->get(1)->id : $kecADesa1);
+        $kecBDesa = (int) $kecBDesas->first()->id;
+
+        $komoditasIds = DB::table('komoditas')->orderBy('id')->limit(2)->pluck('id');
+        $penyakitId = DB::table('penyakit')->orderBy('id')->value('id');
+
+        if ($komoditasIds->isEmpty() || $penyakitId === null) {
+            $this->markTestSkipped('Required master komoditas/penyakit records are not available.');
+        }
+
+        $komoditas1 = (int) $komoditasIds->get(0);
+        $komoditas2 = (int) ($komoditasIds->count() >= 2 ? $komoditasIds->get(1) : $komoditas1);
+
+        if ($kecADesa2 === $kecADesa1 && $komoditas2 === $komoditas1) {
+            $this->markTestSkipped('Two desa in one kecamatan or two komoditas are required.');
+        }
+
+        $latestYear = 2035;
+        $latestQuarter = 4;
+        $olderQuarter = 3;
+
+        DB::table('populasi_ternak')->where('tahun', $latestYear)->delete();
+        DB::table('populasi_ternak')->insert([
+            [
+                'desa_id' => $kecADesa1,
+                'komoditas_id' => $komoditas1,
+                'tahun' => $latestYear,
+                'triwulan' => $latestQuarter,
+                'jumlah_jantan' => 1000,
+                'jumlah_betina' => 500,
+            ],
+            [
+                'desa_id' => $kecADesa2,
+                'komoditas_id' => $komoditas2,
+                'tahun' => $latestYear,
+                'triwulan' => $latestQuarter,
+                'jumlah_jantan' => 2000,
+                'jumlah_betina' => 1000,
+            ],
+            [
+                'desa_id' => $kecBDesa,
+                'komoditas_id' => $komoditas1,
+                'tahun' => $latestYear,
+                'triwulan' => $latestQuarter,
+                'jumlah_jantan' => 6000,
+                'jumlah_betina' => 4000,
+            ],
+            [
+                'desa_id' => $kecADesa1,
+                'komoditas_id' => $komoditas1,
+                'tahun' => $latestYear,
+                'triwulan' => $olderQuarter,
+                'jumlah_jantan' => 99999,
+                'jumlah_betina' => 0,
+            ],
+        ]);
+
+        $popResponse = $this->actingAs($this->superadmin)->postJson('/admin/api/governance/thematic-intervals/recalculate', [
+            'kategori' => 'populasi',
+            'method' => 'quantile',
+            'classes' => 3,
+            'apply' => false,
+        ]);
+
+        $popResponse->assertOk()
+            ->assertJsonPath('data.sample_size', 2);
+
+        $popBreaks = $popResponse->json('data.breaks');
+        $this->assertEquals(4500.0, $popBreaks[0]);
+        $this->assertEquals(10000.0, end($popBreaks));
+
+        DB::table('kasus_penyakit')->where('tahun', $latestYear)->delete();
+        DB::table('kasus_penyakit')->insert([
+            [
+                'desa_id' => $kecADesa1,
+                'penyakit_id' => (int) $penyakitId,
+                'komoditas_id' => $komoditas1,
+                'tanggal_laporan' => '2035-11-15',
+                'tahun' => $latestYear,
+                'triwulan' => $latestQuarter,
+                'kasus_suspek' => 4,
+                'kasus_positif' => 1,
+                'kasus_sembuh' => 0,
+                'kasus_mati' => 0,
+                'potong_bersyarat' => 0,
+            ],
+            [
+                'desa_id' => $kecADesa2,
+                'penyakit_id' => (int) $penyakitId,
+                'komoditas_id' => $komoditas2,
+                'tanggal_laporan' => '2035-12-01',
+                'tahun' => $latestYear,
+                'triwulan' => $latestQuarter,
+                'kasus_suspek' => 6,
+                'kasus_positif' => 1,
+                'kasus_sembuh' => 0,
+                'kasus_mati' => 0,
+                'potong_bersyarat' => 0,
+            ],
+            [
+                'desa_id' => $kecBDesa,
+                'penyakit_id' => (int) $penyakitId,
+                'komoditas_id' => $komoditas1,
+                'tanggal_laporan' => '2035-12-10',
+                'tahun' => $latestYear,
+                'triwulan' => $latestQuarter,
+                'kasus_suspek' => 20,
+                'kasus_positif' => 5,
+                'kasus_sembuh' => 0,
+                'kasus_mati' => 0,
+                'potong_bersyarat' => 0,
+            ],
+            [
+                'desa_id' => $kecADesa1,
+                'penyakit_id' => (int) $penyakitId,
+                'komoditas_id' => $komoditas1,
+                'tanggal_laporan' => '2035-08-15',
+                'tahun' => $latestYear,
+                'triwulan' => $olderQuarter,
+                'kasus_suspek' => 500,
+                'kasus_positif' => 0,
+                'kasus_sembuh' => 0,
+                'kasus_mati' => 0,
+                'potong_bersyarat' => 0,
+            ],
+        ]);
+
+        $penyakitResponse = $this->actingAs($this->superadmin)->postJson('/admin/api/governance/thematic-intervals/recalculate', [
+            'kategori' => 'penyakit',
+            'method' => 'quantile',
+            'classes' => 3,
+            'apply' => false,
+        ]);
+
+        $penyakitResponse->assertOk()
+            ->assertJsonPath('data.sample_size', 2);
+
+        $penyakitBreaks = $penyakitResponse->json('data.breaks');
+        $this->assertEquals(12.0, $penyakitBreaks[0]);
+        $this->assertEquals(25.0, end($penyakitBreaks));
+
+        if (Schema::hasTable('produksi_ternak') && Schema::hasTable('kategori_produksi')) {
+            $dagingKategoriId = DB::table('kategori_produksi')
+                ->whereRaw("LOWER(nama) = 'daging'")
+                ->value('id');
+
+            if ($dagingKategoriId !== null) {
+                DB::table('produksi_ternak')->where('tahun', $latestYear)->delete();
+
+                $produksiRows = [
+                    [
+                        'desa_id' => $kecADesa1,
+                        'komoditas_id' => $komoditas1,
+                        'kategori_produksi_id' => (int) $dagingKategoriId,
+                        'tahun' => $latestYear,
+                        'triwulan' => $latestQuarter,
+                        'jumlah_produksi' => 120.00,
+                    ],
+                    [
+                        'desa_id' => $kecADesa2,
+                        'komoditas_id' => $komoditas2,
+                        'kategori_produksi_id' => (int) $dagingKategoriId,
+                        'tahun' => $latestYear,
+                        'triwulan' => $latestQuarter,
+                        'jumlah_produksi' => 80.00,
+                    ],
+                    [
+                        'desa_id' => $kecBDesa,
+                        'komoditas_id' => $komoditas1,
+                        'kategori_produksi_id' => (int) $dagingKategoriId,
+                        'tahun' => $latestYear,
+                        'triwulan' => $latestQuarter,
+                        'jumlah_produksi' => 500.00,
+                    ],
+                    [
+                        'desa_id' => $kecADesa1,
+                        'komoditas_id' => $komoditas1,
+                        'kategori_produksi_id' => (int) $dagingKategoriId,
+                        'tahun' => $latestYear,
+                        'triwulan' => $olderQuarter,
+                        'jumlah_produksi' => 99999.00,
+                    ],
+                ];
+
+                $telurKategoriId = DB::table('kategori_produksi')
+                    ->whereRaw("LOWER(nama) = 'telur'")
+                    ->value('id');
+                $nonTelurKomoditasId = DB::table('komoditas')
+                    ->whereNotIn('kode', ['AYAM_TELUR'])
+                    ->value('id');
+
+                if ($telurKategoriId !== null && $nonTelurKomoditasId !== null) {
+                    $produksiRows[] = [
+                        'desa_id' => $kecBDesa,
+                        'komoditas_id' => (int) $nonTelurKomoditasId,
+                        'kategori_produksi_id' => (int) $telurKategoriId,
+                        'tahun' => $latestYear,
+                        'triwulan' => $latestQuarter,
+                        'jumlah_produksi' => 88888.00,
+                    ];
+                }
+
+                DB::table('produksi_ternak')->insert($produksiRows);
+
+                $prodResponse = $this->actingAs($this->superadmin)->postJson('/admin/api/governance/thematic-intervals/recalculate', [
+                    'kategori' => 'produksi',
+                    'method' => 'quantile',
+                    'classes' => 3,
+                    'apply' => false,
+                ]);
+
+                $prodResponse->assertOk()
+                    ->assertJsonPath('data.sample_size', 2);
+
+                $prodBreaks = $prodResponse->json('data.breaks');
+                $this->assertEquals(200.0, $prodBreaks[0]);
+                $this->assertEquals(500.0, end($prodBreaks));
+            }
+        }
+    }
+
     public function test_submodule1_update_conversion_factors_updates_settings_and_caches(): void
     {
         $payload = [

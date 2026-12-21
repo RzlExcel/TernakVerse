@@ -235,27 +235,111 @@ class SystemGovernanceController extends Controller
 
         try {
             if ($kategori === 'populasi' && Schema::hasTable('populasi_ternak')) {
-                $values = DB::table('populasi_ternak')
-                    ->select(DB::raw('COALESCE(jumlah_jantan, 0) + COALESCE(jumlah_betina, 0) as total'))
-                    ->pluck('total')
-                    ->map(fn ($v) => (float) $v)
-                    ->filter(fn ($v) => $v >= 0)
-                    ->values()
-                    ->all();
+                if (Schema::hasTable('desa')) {
+                    $latestPeriod = DB::table('populasi_ternak')
+                        ->select('tahun', 'triwulan')
+                        ->orderByDesc('tahun')
+                        ->orderByDesc('triwulan')
+                        ->first();
+
+                    if ($latestPeriod) {
+                        $tahun = (int) $latestPeriod->tahun;
+                        $triwulan = $latestPeriod->triwulan !== null ? (int) $latestPeriod->triwulan : null;
+
+                        $values = DB::table('populasi_ternak as pt')
+                            ->join('desa as d', 'd.id', '=', 'pt.desa_id')
+                            ->where('pt.tahun', $tahun)
+                            ->when($triwulan !== null, fn ($q) => $q->where('pt.triwulan', $triwulan))
+                            ->groupBy('d.kecamatan_id')
+                            ->selectRaw('COALESCE(SUM(pt.jumlah_total), 0) as total')
+                            ->pluck('total')
+                            ->map(fn ($v) => (float) $v)
+                            ->filter(fn ($v) => $v >= 0)
+                            ->values()
+                            ->all();
+                    }
+                } else {
+                    $values = DB::table('populasi_ternak')
+                        ->select(DB::raw('COALESCE(jumlah_jantan, 0) + COALESCE(jumlah_betina, 0) as total'))
+                        ->pluck('total')
+                        ->map(fn ($v) => (float) $v)
+                        ->filter(fn ($v) => $v >= 0)
+                        ->values()
+                        ->all();
+                }
             } elseif ($kategori === 'produksi' && Schema::hasTable('produksi_ternak')) {
-                $values = DB::table('produksi_ternak')
-                    ->pluck('jumlah_produksi')
-                    ->map(fn ($v) => (float) $v)
-                    ->filter(fn ($v) => $v >= 0)
-                    ->values()
-                    ->all();
+                if (Schema::hasTable('desa')) {
+                    $latestPeriod = DB::table('produksi_ternak')
+                        ->select('tahun', 'triwulan')
+                        ->orderByDesc('tahun')
+                        ->orderByDesc('triwulan')
+                        ->first();
+
+                    if ($latestPeriod) {
+                        $tahun = (int) $latestPeriod->tahun;
+                        $triwulan = $latestPeriod->triwulan !== null ? (int) $latestPeriod->triwulan : null;
+
+                        $prodQuery = DB::table('produksi_ternak as pt')
+                            ->join('desa as d', 'd.id', '=', 'pt.desa_id')
+                            ->where('pt.tahun', $tahun)
+                            ->when($triwulan !== null, fn ($q) => $q->where('pt.triwulan', $triwulan));
+
+                        if (Schema::hasTable('kategori_produksi') && Schema::hasTable('komoditas')) {
+                            $prodQuery
+                                ->join('kategori_produksi as kp', 'kp.id', '=', 'pt.kategori_produksi_id')
+                                ->join('komoditas as k', 'k.id', '=', 'pt.komoditas_id');
+                            app(DinasAnalyticsService::class)->applyCanonicalProductionFilter($prodQuery, 'kp', 'k');
+                        }
+
+                        $values = $prodQuery
+                            ->groupBy('d.kecamatan_id')
+                            ->selectRaw('COALESCE(SUM(pt.jumlah_produksi), 0) as total')
+                            ->pluck('total')
+                            ->map(fn ($v) => (float) $v)
+                            ->filter(fn ($v) => $v >= 0)
+                            ->values()
+                            ->all();
+                    }
+                } else {
+                    $values = DB::table('produksi_ternak')
+                        ->pluck('jumlah_produksi')
+                        ->map(fn ($v) => (float) $v)
+                        ->filter(fn ($v) => $v >= 0)
+                        ->values()
+                        ->all();
+                }
             } elseif ($kategori === 'penyakit' && Schema::hasTable('kasus_penyakit')) {
-                $values = DB::table('kasus_penyakit')
-                    ->pluck('kasus_aktif')
-                    ->map(fn ($v) => (float) $v)
-                    ->filter(fn ($v) => $v >= 0)
-                    ->values()
-                    ->all();
+                if (Schema::hasTable('desa')) {
+                    $latestPeriod = DB::table('kasus_penyakit')
+                        ->select('tahun', 'triwulan')
+                        ->orderByDesc('tahun')
+                        ->orderByDesc('triwulan')
+                        ->first();
+
+                    if ($latestPeriod) {
+                        $tahun = (int) $latestPeriod->tahun;
+                        $triwulan = $latestPeriod->triwulan !== null ? (int) $latestPeriod->triwulan : null;
+
+                        $values = DB::table('kasus_penyakit as kp')
+                            ->join('desa as d', 'd.id', '=', 'kp.desa_id')
+                            ->where('kp.tahun', $tahun)
+                            ->when($triwulan !== null, fn ($q) => $q->where('kp.triwulan', $triwulan))
+                            ->groupBy('d.kecamatan_id')
+                            ->selectRaw('COALESCE(SUM(kp.kasus_aktif), 0) as total')
+                            ->pluck('total')
+                            ->map(fn ($v) => (float) $v)
+                            ->filter(fn ($v) => $v >= 0)
+                            ->values()
+                            ->all();
+                    }
+                } else {
+                    $values = DB::table('kasus_penyakit')
+                        ->pluck('kasus_aktif')
+                        ->map(fn ($v) => (float) $v)
+                        ->filter(fn ($v) => $v >= 0)
+                        ->values()
+                        ->all();
+                }
             } elseif ($kategori === 'fasilitas' && Schema::hasTable('fasilitas_rph')) {
                 if (Schema::hasTable('kecamatan')) {
                     $values = DB::table('kecamatan')
