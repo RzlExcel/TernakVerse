@@ -6,45 +6,202 @@ use App\Models\Kecamatan;
 use App\Models\Penyakit;
 use App\Models\ZonaSnapshotKecamatan;
 use Illuminate\Support\Facades\DB;
+use Throwable;
 
 class ZoningEngineService
 {
+    public const DEFAULT_AMBANG_KUNING_MIN = 1;
+
+    public const DEFAULT_AMBANG_KUNING_MAKS = 5;
+
+    public const DEFAULT_AMBANG_MERAH_MIN = 6;
+
+    public const DEFAULT_JENDELA_HARI_AKTIF = 14;
+
+    public const DEFAULT_PENYAKIT_KODE = 'ALL';
+
     /**
-     * Mengambil ambang batas EWS terpadu dari tabel parameter_zonasi dengan fallback aman.
+     * Mengambil ambang batas EWS terpadu dari tabel parameter_zonasi (opsional per penyakit)
+     * beserta override kebijakan SystemGovernanceService saat tidak difilter.
+     *
+     * @return array{
+     *     ambang_kuning_min: int,
+     *     ambang_kuning_maks: int,
+     *     ambang_merah_min: int,
+     *     jendela_hari_aktif: int,
+     *     penyakit_kode: string
+     * }
+     */
+    public function getThresholds(int|string|null $penyakitFilter = null): array
+    {
+        $penyakitId = null;
+        $penyakitKodeFilter = null;
+
+        if (is_int($penyakitFilter)) {
+            $penyakitId = $penyakitFilter;
+        } elseif (is_string($penyakitFilter)) {
+            $trimmed = trim($penyakitFilter);
+            $upper = strtoupper($trimmed);
+            if ($trimmed !== '' && ! in_array($upper, ['ALL', 'SEMUA'], true)) {
+                if (ctype_digit($trimmed)) {
+                    $penyakitId = (int) $trimmed;
+                } else {
+                    $penyakitKodeFilter = $upper;
+                }
+            }
+        }
+
+        $isUnfiltered = $penyakitId === null && $penyakitKodeFilter === null;
+        $param = null;
+        $resolvedPenyakitKode = $penyakitKodeFilter ?? self::DEFAULT_PENYAKIT_KODE;
+
+        try {
+            if ($isUnfiltered) {
+                $param = DB::table('parameter_zonasi')
+                    ->orderBy('id')
+                    ->first();
+            } elseif ($penyakitId !== null) {
+                $param = DB::table('parameter_zonasi as pz')
+                    ->leftJoin('penyakit as p', 'p.id', '=', 'pz.penyakit_id')
+                    ->where('pz.penyakit_id', $penyakitId)
+                    ->select('pz.*', 'p.kode as penyakit_kode')
+                    ->orderBy('pz.id')
+                    ->first();
+
+                if ($param && ! empty($param->penyakit_kode)) {
+                    $resolvedPenyakitKode = strtoupper((string) $param->penyakit_kode);
+                } else {
+                    $kode = DB::table('penyakit')->where('id', $penyakitId)->value('kode');
+                    if (is_string($kode) && trim($kode) !== '') {
+                        $resolvedPenyakitKode = strtoupper(trim($kode));
+                    }
+                }
+            } else {
+                $param = DB::table('parameter_zonasi as pz')
+                    ->join('penyakit as p', 'p.id', '=', 'pz.penyakit_id')
+                    ->whereRaw('UPPER(p.kode) = ?', [$penyakitKodeFilter])
+                    ->select('pz.*', 'p.kode as penyakit_kode')
+                    ->orderBy('pz.id')
+                    ->first();
+
+                if ($param && ! empty($param->penyakit_kode)) {
+                    $resolvedPenyakitKode = strtoupper((string) $param->penyakit_kode);
+                }
+            }
+        } catch (Throwable) {
+            $param = null;
+        }
+
+        $raw = $this->extractRawThresholds($param);
+        $rawKuningMin = $raw['ambang_kuning_min'];
+        $rawKuningMaks = $raw['ambang_kuning_maks'];
+        $rawMerahMin = $raw['ambang_merah_min'];
+        $jendelaHariAktif = $raw['jendela_hari_aktif'];
+
+        if ($isUnfiltered) {
+            try {
+                if (function_exists('app')) {
+                    $governance = app()->make(SystemGovernanceService::class);
+                    $kuningMin = $governance->get('policy.ews_kuning_min');
+                    $kuningMaks = $governance->get('policy.ews_kuning_maks');
+                    $merahMin = $governance->get('policy.ews_merah_min');
+
+                    if (is_numeric($kuningMin)) {
+                        $rawKuningMin = (int) $kuningMin;
+                    }
+                    if (is_numeric($kuningMaks)) {
+                        $rawKuningMaks = (int) $kuningMaks;
+                    }
+                    if (is_numeric($merahMin)) {
+                        $rawMerahMin = (int) $merahMin;
+                    }
+                }
+            } catch (Throwable) {
+                // Fallback ke nilai parameter_zonasi / default aman jika SystemGovernanceService tidak tersedia
+            }
+        }
+
+        $clamped = $this->clampThresholds($rawKuningMin, $rawKuningMaks, $rawMerahMin);
+
+        return [
+            'ambang_kuning_min' => $clamped['ambang_kuning_min'],
+            'ambang_kuning_maks' => $clamped['ambang_kuning_maks'],
+            'ambang_merah_min' => $clamped['ambang_merah_min'],
+            'jendela_hari_aktif' => $jendelaHariAktif,
+            'penyakit_kode' => $resolvedPenyakitKode,
+        ];
+    }
+
+    /**
+     * Mengekstrak nilai mentah ambang batas dari record atau model parameter_zonasi.
+     *
+     * @return array{ambang_kuning_min: int, ambang_kuning_maks: int, ambang_merah_min: int|null, jendela_hari_aktif: int}
+     */
+    protected function extractRawThresholds(?object $param): array
+    {
+        $kuningMin = ($param !== null && isset($param->ambang_kuning_min) && is_numeric($param->ambang_kuning_min))
+            ? (int) $param->ambang_kuning_min
+            : self::DEFAULT_AMBANG_KUNING_MIN;
+
+        $kuningMaks = ($param !== null && isset($param->ambang_kuning_maks) && is_numeric($param->ambang_kuning_maks))
+            ? (int) $param->ambang_kuning_maks
+            : self::DEFAULT_AMBANG_KUNING_MAKS;
+
+        $merahMin = ($param !== null && isset($param->ambang_merah_min) && is_numeric($param->ambang_merah_min))
+            ? (int) $param->ambang_merah_min
+            : null;
+
+        $jendelaHariAktif = ($param !== null && isset($param->jendela_hari_aktif) && is_numeric($param->jendela_hari_aktif) && (int) $param->jendela_hari_aktif > 0)
+            ? (int) $param->jendela_hari_aktif
+            : self::DEFAULT_JENDELA_HARI_AKTIF;
+
+        return [
+            'ambang_kuning_min' => $kuningMin,
+            'ambang_kuning_maks' => $kuningMaks,
+            'ambang_merah_min' => $merahMin,
+            'jendela_hari_aktif' => $jendelaHariAktif,
+        ];
+    }
+
+    /**
+     * Meng-clamp ambang batas agar selalu konsisten:
+     * ambang_kuning_min >= 1, ambang_kuning_maks >= ambang_kuning_min, dan ambang_merah_min >= ambang_kuning_maks + 1.
      *
      * @return array{ambang_kuning_min: int, ambang_kuning_maks: int, ambang_merah_min: int}
      */
-    public function getThresholds(?int $penyakitId = null): array
+    protected function clampThresholds(int $kuningMin, int $kuningMaks, ?int $merahMin): array
     {
-        $default = [
-            'ambang_kuning_min' => 1,
-            'ambang_kuning_maks' => 5,
-            'ambang_merah_min' => 6,
+        $ambangKuningMin = max(1, $kuningMin);
+        $ambangKuningMaks = max($ambangKuningMin, $kuningMaks);
+        $ambangMerahMin = max($ambangKuningMaks + 1, $merahMin ?? ($ambangKuningMaks + 1));
+
+        return [
+            'ambang_kuning_min' => $ambangKuningMin,
+            'ambang_kuning_maks' => $ambangKuningMaks,
+            'ambang_merah_min' => $ambangMerahMin,
         ];
+    }
 
-        try {
-            $query = DB::table('parameter_zonasi');
-            if ($penyakitId !== null) {
-                $query->where('penyakit_id', $penyakitId);
-            }
-            $param = $query->orderBy('id')->first();
+    /**
+     * Mengekstrak dan meng-clamp nilai ambang batas dari satu record/model parameter_zonasi.
+     *
+     * @return array{ambang_kuning_min: int, ambang_kuning_maks: int, ambang_merah_min: int, jendela_hari_aktif: int}
+     */
+    protected function resolveThresholdsFromParam(?object $param): array
+    {
+        $raw = $this->extractRawThresholds($param);
+        $clamped = $this->clampThresholds(
+            $raw['ambang_kuning_min'],
+            $raw['ambang_kuning_maks'],
+            $raw['ambang_merah_min']
+        );
 
-            if (! $param) {
-                return $default;
-            }
-
-            $ambangKuningMin = isset($param->ambang_kuning_min) ? max(1, (int) $param->ambang_kuning_min) : 1;
-            $ambangKuningMaks = isset($param->ambang_kuning_maks) ? max($ambangKuningMin, (int) $param->ambang_kuning_maks) : 5;
-            $ambangMerahMin = max($ambangKuningMaks + 1, (int) ($param->ambang_merah_min ?? ($ambangKuningMaks + 1)));
-
-            return [
-                'ambang_kuning_min' => $ambangKuningMin,
-                'ambang_kuning_maks' => $ambangKuningMaks,
-                'ambang_merah_min' => $ambangMerahMin,
-            ];
-        } catch (\Throwable) {
-            return $default;
-        }
+        return [
+            'ambang_kuning_min' => $clamped['ambang_kuning_min'],
+            'ambang_kuning_maks' => $clamped['ambang_kuning_maks'],
+            'ambang_merah_min' => $clamped['ambang_merah_min'],
+            'jendela_hari_aktif' => $raw['jendela_hari_aktif'],
+        ];
     }
 
     /**
@@ -69,12 +226,14 @@ class ZoningEngineService
             'kecamatan_detail' => [],
         ];
 
+        $thresholdsByPenyakit = [];
         foreach ($penyakitList as $penyakit) {
             $summary['per_penyakit'][$penyakit->kode] = [
                 'HIJAU' => 0,
                 'KUNING' => 0,
                 'MERAH' => 0,
             ];
+            $thresholdsByPenyakit[$penyakit->id] = $this->resolveThresholdsFromParam($penyakit->parameterZonasi);
         }
 
         // Batch load seluruh kasus aktif per kecamatan dan penyakit dalam 1 kueri JOIN + GROUP BY
@@ -100,10 +259,9 @@ class ZoningEngineService
             $statusPerPenyakit = [];
 
             foreach ($penyakitList as $penyakit) {
-                $param = $penyakit->parameterZonasi;
-                $ambangKuningMin = $param && isset($param->ambang_kuning_min) ? max(1, (int) $param->ambang_kuning_min) : 1;
-                $ambangKuningMaks = $param ? max($ambangKuningMin, (int) $param->ambang_kuning_maks) : 5;
-                $ambangMerahMin = $param ? max($ambangKuningMaks + 1, (int) ($param->ambang_merah_min ?? ($ambangKuningMaks + 1))) : 6;
+                $thresholds = $thresholdsByPenyakit[$penyakit->id];
+                $ambangKuningMin = $thresholds['ambang_kuning_min'];
+                $ambangMerahMin = $thresholds['ambang_merah_min'];
 
                 // Ambil total kasus aktif dari lookup in-memory O(1)
                 $totalAktif = (int) ($kasusLookup[$kec->id][$penyakit->id] ?? 0);

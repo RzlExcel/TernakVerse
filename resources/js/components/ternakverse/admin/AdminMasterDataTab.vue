@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, onMounted, onActivated } from 'vue';
 import { getCsrfToken, refreshCsrfToken } from '@/lib/csrf';
+import { DEFAULT_CONVERSION_FACTORS } from '@/data/banyumasData';
 import {
     Database,
     Layers,
@@ -226,6 +227,7 @@ const facilities = ref<FasilitasItem[]>([]);
 const kecamatanList = ref<KecamatanHmtItem[]>([]);
 const diseases = ref<DiseaseItem[]>([...defaultDiseases]);
 const productionCategories = ref<ProductionCategoryItem[]>([...defaultProductionCategories]);
+const hmtMultiplier = ref<number>(DEFAULT_CONVERSION_FACTORS.hmt_multiplier);
 
 // -----------------------------------------------------------------------------
 // SEARCH & FILTER STATE
@@ -473,6 +475,30 @@ async function fetchProductionCategories(): Promise<void> {
     }
 }
 
+async function fetchGovernancePolicy(): Promise<void> {
+    try {
+        const response = await fetch('/admin/api/governance/state', {
+            method: 'GET',
+            credentials: 'include',
+            headers: {
+                'Accept': 'application/json',
+                'X-Requested-With': 'XMLHttpRequest',
+            },
+        });
+        if (!response.ok) {
+            return;
+        }
+        const res = await response.json();
+        const rawMultiplier = res?.data?.conversion_factors?.hmt_multiplier ?? res?.conversion_factors?.hmt_multiplier;
+        const parsed = Number(rawMultiplier);
+        if (Number.isFinite(parsed) && parsed > 0) {
+            hmtMultiplier.value = parsed;
+        }
+    } catch {
+        // Fallback to DEFAULT_CONVERSION_FACTORS.hmt_multiplier maintained
+    }
+}
+
 async function fetchMasterData(): Promise<void> {
     isLoading.value = true;
     fetchError.value = null;
@@ -488,6 +514,7 @@ async function fetchMasterData(): Promise<void> {
             }),
             fetchDiseases(),
             fetchProductionCategories(),
+            fetchGovernancePolicy(),
         ]);
 
         if (!masterRes.ok) {
@@ -613,7 +640,7 @@ const totalLuasHmtKabupaten = computed<number>(() => {
 });
 
 const totalKapasitasTampungSt = computed<number>(() => {
-    return totalLuasHmtKabupaten.value * 6; // Standard 6 ST / ha
+    return totalLuasHmtKabupaten.value * hmtMultiplier.value;
 });
 
 // -----------------------------------------------------------------------------
@@ -1290,6 +1317,10 @@ function getHmtCapacityBadge(luasHa: number): { label: string; class: string } {
 onMounted(() => {
     fetchMasterData();
 });
+
+onActivated(() => {
+    void fetchGovernancePolicy();
+});
 </script>
 
 <template>
@@ -1814,7 +1845,7 @@ onMounted(() => {
 
                 <div class="text-xs text-[#737B71] dark:text-[#858585] flex items-center gap-2">
                     <Shield class="w-4 h-4 text-[#00D084]" />
-                    <span>Daya Dukung: <b>1 Hektar HMT = 6.0 Satuan Ternak (ST)</b> (Standar Kementan)</span>
+                    <span>Daya Dukung: <b>1 Hektar HMT = {{ hmtMultiplier.toFixed(1) }} Satuan Ternak (ST)</b> (Standar Kementan)</span>
                 </div>
             </div>
 
@@ -1865,7 +1896,7 @@ onMounted(() => {
                                     {{ Number(item.luas_hmt_ha).toLocaleString('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 2 }) }} ha
                                 </td>
                                 <td class="py-3 px-4 text-right font-mono font-bold text-emerald-600 dark:text-[#00D084]">
-                                    {{ Math.round(Number(item.luas_hmt_ha) * 6).toLocaleString('id-ID') }} ST
+                                    {{ Math.round(Number(item.luas_hmt_ha) * hmtMultiplier).toLocaleString('id-ID') }} ST
                                 </td>
                                 <td class="py-3 px-4">
                                     <span
@@ -2624,7 +2655,7 @@ onMounted(() => {
                             Estimasi Daya Dukung Hijauan (Carrying Capacity):
                         </div>
                         <div class="font-display font-extrabold text-xl text-emerald-600 dark:text-[#00D084]">
-                            {{ Math.round((Number(hmtForm.luas_hmt_ha) || 0) * 6).toLocaleString('id-ID') }}
+                            {{ Math.round((Number(hmtForm.luas_hmt_ha) || 0) * hmtMultiplier).toLocaleString('id-ID') }}
                             <span class="text-xs font-normal text-[#171B17] dark:text-[#F5F5F5]">Satuan Ternak (ST)</span>
                         </div>
                         <div class="text-[10px] text-[#737B71] dark:text-[#858585]">

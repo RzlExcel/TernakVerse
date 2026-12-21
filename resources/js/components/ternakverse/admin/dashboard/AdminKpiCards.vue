@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue';
+import { ref, computed, watch, inject, type Ref, type ComputedRef } from 'vue';
 import {
     Check,
     AlertTriangle,
@@ -37,6 +37,11 @@ export interface KpiCardItem {
  * - 'Kasus Aktif LSD' (kini disatukan dalam Kesehatan Hewan & Kasus Wabah)
  * - 'Fasilitas RPH' (kini mencakup Fasilitas Peternakan: RPH & Poskeswan)
  */
+export interface KpiGrowthData {
+    populasi?: number | null;
+    produksi?: number | null;
+}
+
 interface Props {
     cards?: KpiCardItem[];
     selectedCardId?: string;
@@ -44,15 +49,48 @@ interface Props {
     rphList?: RphItem[];
     selectedYear?: number | 'all';
     dateRangeLabel?: string;
+    kpiGrowth?: KpiGrowthData | null;
 }
 
 const props = withDefaults(defineProps<Props>(), {
     selectedCardId: 'card-populasi',
     kecamatanList: () => [],
     rphList: () => [],
-    selectedYear: 2026,
-    dateRangeLabel: 'Tahun 2026 (Terbaru)',
+    selectedYear: undefined,
+    dateRangeLabel: '',
+    kpiGrowth: null,
 });
+
+const injectedAvailableYears = inject<Ref<number[]> | ComputedRef<number[]> | null>('adminAvailableYears', null);
+const availableYears = computed<number[]>(() => {
+    const raw = injectedAvailableYears?.value;
+    if (Array.isArray(raw) && raw.length > 0) {
+        const parsed = Array.from(
+            new Set(
+                raw
+                    .map((y) => Number(y))
+                    .filter((y) => Number.isInteger(y) && y >= 2000 && y <= 2100)
+            )
+        ).sort((a, b) => b - a);
+        if (parsed.length > 0) {
+            return parsed;
+        }
+    }
+    const currentYear = new Date().getFullYear();
+    return [currentYear, currentYear - 1, currentYear - 2];
+});
+const latestAvailableYear = computed<number>(() => availableYears.value[0] ?? new Date().getFullYear());
+const earliestAvailableYear = computed<number>(
+    () => availableYears.value[availableYears.value.length - 1] ?? latestAvailableYear.value
+);
+const archiveRangeLabel = computed<string>(() =>
+    earliestAvailableYear.value === latestAvailableYear.value
+        ? String(latestAvailableYear.value)
+        : `${earliestAvailableYear.value}-${latestAvailableYear.value}`
+);
+
+const injectedKpiGrowth = inject<Ref<KpiGrowthData | null> | ComputedRef<KpiGrowthData | null> | null>('adminKpiGrowth', null);
+const resolvedKpiGrowth = computed<KpiGrowthData | null>(() => props.kpiGrowth ?? injectedKpiGrowth?.value ?? null);
 
 const emit = defineEmits<{
     (e: 'selectCard', id: string): void;
@@ -102,6 +140,7 @@ const totalPopulasi = computed(() => {
             (k.sapi_potong || 0) +
             (k.sapi_perah || 0) +
             (k.kambing || 0) +
+            (k.kambing_perah || 0) +
             (k.domba || 0) +
             (k.ayam_potong || 0) +
             (k.ayam_petelur || 0)
@@ -141,48 +180,77 @@ const totalPenyakit = computed(() => totalPmk.value + totalLsd.value);
 
 // Card 4: Fasilitas Peternakan
 const rphCount = computed(() => {
-    return props.rphList && props.rphList.length > 0 ? props.rphList.length : 5;
+    if (props.rphList && props.rphList.length > 0) {
+        return props.rphList.filter((r) => (r.tipe ?? 'RPH') === 'RPH').length;
+    }
+    return activeList.value.reduce((acc, k) => acc + (k.rph || 0), 0);
 });
 
-const poskeswanCount = computed(() => activeList.value.reduce((acc, k) => acc + (k.poskeswan || 0), 0) || 12);
-const totalFasilitas = computed(() => rphCount.value + poskeswanCount.value);
+const puskeswanCount = computed(() => {
+    if (props.rphList && props.rphList.length > 0) {
+        return props.rphList.filter((r) => r.tipe === 'Puskeswan').length;
+    }
+    return activeList.value.reduce((acc, k) => acc + (k.puskeswan ?? k.poskeswan ?? 0), 0);
+});
+
+const totalFasilitas = computed(() => rphCount.value + puskeswanCount.value);
 
 const dynamicCards = computed<KpiCardItem[]>(() => {
-    let popTrend = '↑ 2,4%';
-    let popSuffix = 'vs periode 2025';
-    if (props.selectedYear === 2024) {
-        popTrend = 'Basis 2024';
-        popSuffix = 'vs periode 2023';
-    } else if (props.selectedYear === 2025) {
-        popTrend = '↑ 2,1%';
-        popSuffix = 'vs periode 2024';
-    } else if (props.selectedYear === 'all') {
+    const isAllPeriod = props.selectedYear === 'all';
+    const resolvedYear = typeof props.selectedYear === 'number' && Number.isFinite(props.selectedYear)
+        ? props.selectedYear
+        : latestAvailableYear.value;
+    const isHistoricalYear = !isAllPeriod && resolvedYear !== latestAvailableYear.value;
+
+    let popTrend = '—';
+    let popSuffix = 'Data periode sebelumnya belum tersedia';
+    let popTrendColorClass = 'dark:text-[#8A948E] text-[#6E776D]';
+
+    if (isAllPeriod) {
         popTrend = 'Kumulatif';
-        popSuffix = 'Rentang Arsip 3 Tahun';
+        popSuffix = `Rentang Arsip ${availableYears.value.length} Tahun`;
+        popTrendColorClass = 'text-[#00D084]';
+    } else {
+        const popGrowth = resolvedKpiGrowth.value?.populasi;
+        if (typeof popGrowth === 'number' && Number.isFinite(popGrowth)) {
+            const absFormatted = Math.abs(popGrowth).toFixed(1).replace('.', ',');
+            if (popGrowth > 0) {
+                popTrend = `↑ ${absFormatted}%`;
+                popTrendColorClass = 'text-[#00D084]';
+            } else if (popGrowth < 0) {
+                popTrend = `↓ ${absFormatted}%`;
+                popTrendColorClass = 'text-[#DC625F]';
+            } else {
+                popTrend = '0,0%';
+                popTrendColorClass = 'dark:text-[#8A948E] text-[#6E776D]';
+            }
+            const prevYear = resolvedYear - 1;
+            popSuffix = Number.isFinite(prevYear) ? `vs periode ${prevYear}` : 'vs periode sebelumnya';
+        }
     }
 
     let prodSuffix = `• ${formatAngka(totalSusu.value)} L susu`;
-    if (props.selectedYear === 2024) {
-        prodSuffix = `• ${formatAngka(totalSusu.value)} L susu (2024)`;
-    } else if (props.selectedYear === 'all') {
+    if (isAllPeriod) {
         prodSuffix = `• ${formatAngka(totalSusu.value)} L susu (Arsip)`;
+    } else if (isHistoricalYear) {
+        prodSuffix = `• ${formatAngka(totalSusu.value)} L susu (${resolvedYear})`;
     }
 
     let diseaseTrend = 'Waspada EWS';
     let diseaseSuffix = `• ${totalPmk.value} PMK • ${totalLsd.value} LSD aktif`;
-    if (props.selectedYear === 2024) {
-        diseaseTrend = 'Waspada EWS (2024)';
-        diseaseSuffix = `• ${totalPmk.value} PMK • ${totalLsd.value} LSD aktif`;
-    } else if (props.selectedYear === 'all') {
+    if (isAllPeriod) {
         diseaseTrend = 'Akumulasi Kasus';
-        diseaseSuffix = `• ${totalPmk.value} PMK • ${totalLsd.value} LSD (2024-2026)`;
+        diseaseSuffix = `• ${totalPmk.value} PMK • ${totalLsd.value} LSD (${archiveRangeLabel.value})`;
+    } else if (isHistoricalYear) {
+        diseaseTrend = `Waspada EWS (${resolvedYear})`;
+        diseaseSuffix = `• ${totalPmk.value} PMK • ${totalLsd.value} LSD aktif`;
     }
 
-    let facilitySuffix = `• ${poskeswanCount.value} Puskeswan`;
-    if (props.selectedYear === 2024) {
-        facilitySuffix = `• ${poskeswanCount.value} Puskeswan (2024)`;
-    } else if (props.selectedYear === 'all') {
-        facilitySuffix = `• ${poskeswanCount.value} Puskeswan (Arsip)`;
+    let facilitySuffix = `• ${puskeswanCount.value} Puskeswan`;
+    if (isAllPeriod) {
+        facilitySuffix = `• ${puskeswanCount.value} Puskeswan (Arsip)`;
+    } else if (isHistoricalYear) {
+        facilitySuffix = `• ${puskeswanCount.value} Puskeswan (${resolvedYear})`;
     }
 
     return [
@@ -193,7 +261,7 @@ const dynamicCards = computed<KpiCardItem[]>(() => {
             unit: 'ekor',
             trend: popTrend,
             trendSuffix: popSuffix,
-            trendColorClass: 'text-[#00D084]',
+            trendColorClass: popTrendColorClass,
             iconBoxClass: 'dark:bg-[#00D084]/10 bg-[#00D084]/10 text-[#00D084] rounded-lg p-2',
             iconType: 'populasi',
         },

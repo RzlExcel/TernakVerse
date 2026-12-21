@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed, inject, type ComputedRef, type Ref } from 'vue';
 import {
     Plus,
     Search,
@@ -47,6 +48,37 @@ const emit = defineEmits<{
     (e: 'editKecamatan', kec: KecamatanData): void;
     (e: 'deleteKecamatan', kec: KecamatanData): void;
 }>();
+
+const injectedAvailableYears = inject<Ref<number[]> | ComputedRef<number[]> | null>('adminAvailableYears', null);
+const availableYears = computed<number[]>(() => {
+    const raw = injectedAvailableYears?.value;
+    if (Array.isArray(raw) && raw.length > 0) {
+        const parsed = Array.from(
+            new Set(
+                raw
+                    .map((y) => Number(y))
+                    .filter((y) => Number.isInteger(y) && y >= 2000 && y <= 2100)
+            )
+        ).sort((a, b) => b - a);
+        if (parsed.length > 0) {
+            return parsed;
+        }
+    }
+    const currentYear = new Date().getFullYear();
+    return [currentYear, currentYear - 1, currentYear - 2];
+});
+const latestAvailableYear = computed<number>(() => availableYears.value[0] ?? new Date().getFullYear());
+const earliestAvailableYear = computed<number>(
+    () => availableYears.value[availableYears.value.length - 1] ?? latestAvailableYear.value
+);
+const fallbackYearDisplay = computed<string>(() => {
+    if (props.selectedYear === 'all') {
+        return earliestAvailableYear.value === latestAvailableYear.value
+            ? String(latestAvailableYear.value)
+            : `${earliestAvailableYear.value} - ${latestAvailableYear.value}`;
+    }
+    return String(props.selectedYear || latestAvailableYear.value);
+});
 
 function getCommodityCategoryLabel(kec: KecamatanData, filter: string): string {
     if (filter === 'unggas' || filter === 'ayam_broiler' || filter === 'ayam_potong') {
@@ -390,7 +422,7 @@ function getCommoditySubDetails(kec: KecamatanData): string {
                                 class="py-3.5 px-4 font-mono tabular-nums"
                                 :class="props.selectedRowIds.includes(kec.id) ? 'text-white/70' : 'text-[#6E776D] dark:text-[#858585]'"
                             >
-                                {{ kec.tahun ? `${kec.tahun} TW ${kec.triwulan || 1}` : (props.selectedYear === 'all' ? '2024 - 2026' : (props.selectedYear || 2026)) }}
+                                {{ kec.tahun ? `${kec.tahun} TW ${kec.triwulan || 1}` : fallbackYearDisplay }}
                             </td>
 
                             <!-- Status Risiko Penyakit -->

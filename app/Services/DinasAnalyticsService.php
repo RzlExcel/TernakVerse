@@ -4,10 +4,13 @@ namespace App\Services;
 
 use App\Models\KasusPenyakit;
 use App\Models\PopulasiTernak;
+use App\Models\ThematicInterval;
 use Illuminate\Contracts\Database\Query\Expression;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Throwable;
 
 class DinasAnalyticsService
 {
@@ -25,13 +28,17 @@ class DinasAnalyticsService
         'AYAM_TELUR',
     ];
 
+    public const CACHE_KEY_AVAILABLE_YEARS = 'dinas_available_years_v1';
+
     public const STATIC_CACHE_KEYS = [
         'gis_geojson_banyumas',
         'gis_summary',
         'gis_thematic_intervals',
+        'public_peta_kualitatif_v1',
         'dinas_analytics_summary',
         'dinas_carrying_capacity_summary',
         'carrying_capacity_factors',
+        self::CACHE_KEY_AVAILABLE_YEARS,
     ];
 
     /**
@@ -105,6 +112,7 @@ class DinasAnalyticsService
 
         // 4. Rumah Potong Hewan (RPH)
         $rphAgg = DB::table('fasilitas_rph')
+            ->where('tipe_fasilitas', 'RPH')
             ->where('status_operasional', 'Aktif')
             ->select(
                 DB::raw('COUNT(*) as total_aktif'),
@@ -383,7 +391,57 @@ class DinasAnalyticsService
         $minVal = ! empty($values) ? min($values) : 0;
         $maxVal = ! empty($values) ? max($values) : 0;
 
-        // Tentukan batas 5 kelas interval kuantil
+        $activeIntervals = $this->getActiveThematicIntervals('populasi');
+
+        if (! empty($activeIntervals)) {
+            usort($activeIntervals, static fn (array $a, array $b): int => (int) $a['tier'] <=> (int) $b['tier']);
+
+            $intervals = [];
+            $legend = [];
+            foreach ($activeIntervals as $tierItem) {
+                $tierNum = (int) $tierItem['tier'];
+                if ($tierItem['max_value'] !== null) {
+                    $intervals[] = (float) $tierItem['max_value'];
+                }
+                $legend[$tierNum] = [
+                    'label' => (string) $tierItem['label'],
+                    'hex' => (string) $tierItem['color_hex'],
+                    'class' => self::CHOROPLETH_PALETTE[$tierNum]['class'] ?? "choro-q{$tierNum}",
+                    'min_value' => (float) $tierItem['min_value'],
+                    'max_value' => $tierItem['max_value'] !== null ? (float) $tierItem['max_value'] : null,
+                ];
+            }
+
+            $classified = $query->map(function ($item) use ($activeIntervals) {
+                $val = (float) $item->nilai;
+                $matched = $this->matchThematicTier($val, $activeIntervals);
+                $tierNum = (int) $matched['tier'];
+
+                return [
+                    'kecamatan_id' => $item->kecamatan_id,
+                    'kode_kecamatan' => $item->kode_kecamatan,
+                    'nama_kecamatan' => $item->nama_kecamatan,
+                    'nilai' => (int) $val,
+                    'class_tier' => $tierNum,
+                    'color_hex' => (string) $matched['color_hex'],
+                    'color_class' => self::CHOROPLETH_PALETTE[$tierNum]['class'] ?? "choro-q{$tierNum}",
+                    'label' => (string) $matched['label'],
+                ];
+            });
+
+            return [
+                'komoditas' => $komoditasKode,
+                'tahun' => $tahun,
+                'triwulan' => $triwulan,
+                'min' => (int) $minVal,
+                'max' => (int) $maxVal,
+                'intervals' => $intervals,
+                'legend' => $legend,
+                'data' => $classified,
+            ];
+        }
+
+        // Fallback: tentukan batas 5 kelas interval kuantil apabila interval kategori kosong
         $intervals = $this->computeQuintileThresholds($values, $minVal, $maxVal);
 
         $classified = $query->map(function ($item) use ($intervals) {
@@ -426,6 +484,125 @@ class DinasAnalyticsService
             'legend' => self::CHOROPLETH_PALETTE,
             'data' => $classified,
         ];
+    }
+
+    /**
+     * Ambil interval tematik GIS aktif dari cache/DB dengan fallback 5-tier Forest Intelligence.
+     *
+     * @return list<array{id: int, kategori: string, tier: int, label: string, min_value: float, max_value: float|null, color_hex: string, satuan: string, calculation_mode: string, is_active: bool}>
+     */
+    public function getActiveThematicIntervals(?string $kategori = null): array
+    {
+        $all = Cache::remember('gis_thematic_intervals', 300, function (): array {
+            $defaults = self::getDefaultThematicIntervals();
+
+            try {
+                if (Schema::hasTable('thematic_intervals')) {
+                    $rows = ThematicInterval::query()
+                        ->where('is_active', true)
+                        ->orderBy('kategori')
+                        ->orderBy('tier')
+                        ->get();
+
+                    if ($rows->isNotEmpty()) {
+                        $dbIntervals = $rows->map(static fn (ThematicInterval $row): array => [
+                            'id' => (int) $row->id,
+                            'kategori' => (string) $row->kategori,
+                            'tier' => (int) $row->tier,
+                            'label' => (string) $row->label,
+                            'min_value' => (float) $row->min_value,
+                            'max_value' => $row->max_value !== null ? (float) $row->max_value : null,
+                            'color_hex' => (string) $row->color_hex,
+                            'satuan' => (string) $row->satuan,
+                            'calculation_mode' => (string) ($row->calculation_mode ?? 'manual'),
+                            'is_active' => (bool) $row->is_active,
+                        ])->values()->all();
+
+                        $presentCategories = array_flip(array_unique(array_column($dbIntervals, 'kategori')));
+                        $missingDefaults = array_values(array_filter(
+                            $defaults,
+                            static fn (array $item): bool => ! isset($presentCategories[$item['kategori']])
+                        ));
+
+                        return array_merge($dbIntervals, $missingDefaults);
+                    }
+                }
+            } catch (Throwable) {
+                // Fallback ke default 5-tier bila query gagal atau tabel belum tersedia
+            }
+
+            return $defaults;
+        });
+
+        if ($kategori !== null) {
+            return array_values(array_filter(
+                $all,
+                static fn (array $item): bool => $item['kategori'] === $kategori
+            ));
+        }
+
+        return $all;
+    }
+
+    /**
+     * Baseline 5-tier Forest Intelligence thematic intervals matching SystemGovernanceSeeder.
+     *
+     * @return list<array{id: int, kategori: string, tier: int, label: string, min_value: float, max_value: float|null, color_hex: string, satuan: string, calculation_mode: string, is_active: bool}>
+     */
+    public static function getDefaultThematicIntervals(): array
+    {
+        return [
+            ['id' => 1, 'kategori' => 'populasi', 'tier' => 1, 'label' => 'Sangat Rendah', 'min_value' => 0.0, 'max_value' => 500.0, 'color_hex' => '#064B50', 'satuan' => 'ekor', 'calculation_mode' => 'manual', 'is_active' => true],
+            ['id' => 2, 'kategori' => 'populasi', 'tier' => 2, 'label' => 'Rendah', 'min_value' => 501.0, 'max_value' => 2000.0, 'color_hex' => '#08736B', 'satuan' => 'ekor', 'calculation_mode' => 'manual', 'is_active' => true],
+            ['id' => 3, 'kategori' => 'populasi', 'tier' => 3, 'label' => 'Sedang', 'min_value' => 2001.0, 'max_value' => 5000.0, 'color_hex' => '#159B78', 'satuan' => 'ekor', 'calculation_mode' => 'manual', 'is_active' => true],
+            ['id' => 4, 'kategori' => 'populasi', 'tier' => 4, 'label' => 'Tinggi', 'min_value' => 5001.0, 'max_value' => 15000.0, 'color_hex' => '#36C99B', 'satuan' => 'ekor', 'calculation_mode' => 'manual', 'is_active' => true],
+            ['id' => 5, 'kategori' => 'populasi', 'tier' => 5, 'label' => 'Sangat Tinggi', 'min_value' => 15001.0, 'max_value' => null, 'color_hex' => '#75E6C5', 'satuan' => 'ekor', 'calculation_mode' => 'manual', 'is_active' => true],
+
+            ['id' => 6, 'kategori' => 'produksi', 'tier' => 1, 'label' => 'Sangat Rendah', 'min_value' => 0.0, 'max_value' => 1000.0, 'color_hex' => '#064B50', 'satuan' => 'kg', 'calculation_mode' => 'manual', 'is_active' => true],
+            ['id' => 7, 'kategori' => 'produksi', 'tier' => 2, 'label' => 'Rendah', 'min_value' => 1001.0, 'max_value' => 5000.0, 'color_hex' => '#08736B', 'satuan' => 'kg', 'calculation_mode' => 'manual', 'is_active' => true],
+            ['id' => 8, 'kategori' => 'produksi', 'tier' => 3, 'label' => 'Sedang', 'min_value' => 5001.0, 'max_value' => 20000.0, 'color_hex' => '#159B78', 'satuan' => 'kg', 'calculation_mode' => 'manual', 'is_active' => true],
+            ['id' => 9, 'kategori' => 'produksi', 'tier' => 4, 'label' => 'Tinggi', 'min_value' => 20001.0, 'max_value' => 50000.0, 'color_hex' => '#36C99B', 'satuan' => 'kg', 'calculation_mode' => 'manual', 'is_active' => true],
+            ['id' => 10, 'kategori' => 'produksi', 'tier' => 5, 'label' => 'Sangat Tinggi', 'min_value' => 50001.0, 'max_value' => null, 'color_hex' => '#75E6C5', 'satuan' => 'kg', 'calculation_mode' => 'manual', 'is_active' => true],
+
+            ['id' => 11, 'kategori' => 'penyakit', 'tier' => 1, 'label' => 'Terkendali / Bebas', 'min_value' => 0.0, 'max_value' => 0.0, 'color_hex' => '#20B88A', 'satuan' => 'kasus', 'calculation_mode' => 'manual', 'is_active' => true],
+            ['id' => 12, 'kategori' => 'penyakit', 'tier' => 2, 'label' => 'Rendah', 'min_value' => 1.0, 'max_value' => 5.0, 'color_hex' => '#86A65A', 'satuan' => 'kasus', 'calculation_mode' => 'manual', 'is_active' => true],
+            ['id' => 13, 'kategori' => 'penyakit', 'tier' => 3, 'label' => 'Waspada / Sedang', 'min_value' => 6.0, 'max_value' => 15.0, 'color_hex' => '#E8B84C', 'satuan' => 'kasus', 'calculation_mode' => 'manual', 'is_active' => true],
+            ['id' => 14, 'kategori' => 'penyakit', 'tier' => 4, 'label' => 'Tinggi', 'min_value' => 16.0, 'max_value' => 30.0, 'color_hex' => '#F07845', 'satuan' => 'kasus', 'calculation_mode' => 'manual', 'is_active' => true],
+            ['id' => 15, 'kategori' => 'penyakit', 'tier' => 5, 'label' => 'Wabah / Bahaya', 'min_value' => 31.0, 'max_value' => null, 'color_hex' => '#DC625F', 'satuan' => 'kasus', 'calculation_mode' => 'manual', 'is_active' => true],
+
+            ['id' => 16, 'kategori' => 'fasilitas', 'tier' => 1, 'label' => 'Sangat Rendah', 'min_value' => 0.0, 'max_value' => 1.0, 'color_hex' => '#064B50', 'satuan' => 'unit', 'calculation_mode' => 'manual', 'is_active' => true],
+            ['id' => 17, 'kategori' => 'fasilitas', 'tier' => 2, 'label' => 'Rendah', 'min_value' => 2.0, 'max_value' => 3.0, 'color_hex' => '#08736B', 'satuan' => 'unit', 'calculation_mode' => 'manual', 'is_active' => true],
+            ['id' => 18, 'kategori' => 'fasilitas', 'tier' => 3, 'label' => 'Sedang', 'min_value' => 4.0, 'max_value' => 6.0, 'color_hex' => '#159B78', 'satuan' => 'unit', 'calculation_mode' => 'manual', 'is_active' => true],
+            ['id' => 19, 'kategori' => 'fasilitas', 'tier' => 4, 'label' => 'Tinggi', 'min_value' => 7.0, 'max_value' => 10.0, 'color_hex' => '#36C99B', 'satuan' => 'unit', 'calculation_mode' => 'manual', 'is_active' => true],
+            ['id' => 20, 'kategori' => 'fasilitas', 'tier' => 5, 'label' => 'Sangat Tinggi', 'min_value' => 11.0, 'max_value' => null, 'color_hex' => '#75E6C5', 'satuan' => 'unit', 'calculation_mode' => 'manual', 'is_active' => true],
+        ];
+    }
+
+    /**
+     * Cocokkan nilai numerik terhadap daftar interval tematik aktif yang sudah diurutkan.
+     *
+     * @param  list<array<string, mixed>>  $sortedIntervals
+     * @return array<string, mixed>
+     */
+    protected function matchThematicTier(float $val, array $sortedIntervals): array
+    {
+        foreach ($sortedIntervals as $tier) {
+            $min = (float) $tier['min_value'];
+            $max = $tier['max_value'] !== null ? (float) $tier['max_value'] : null;
+
+            if ($val >= $min && ($max === null || $val <= $max)) {
+                return $tier;
+            }
+        }
+
+        $matched = $sortedIntervals[0];
+        foreach ($sortedIntervals as $tier) {
+            if ($val >= (float) $tier['min_value']) {
+                $matched = $tier;
+            }
+        }
+
+        return $matched;
     }
 
     /**
@@ -575,6 +752,55 @@ class DinasAnalyticsService
             'susu' => in_array($kode, self::SUSU_COMMODITY_CODES, true),
             default => false,
         };
+    }
+
+    /**
+     * Mengambil daftar tahun tersedia dari data populasi, produksi, dan kasus penyakit (terurut menurun).
+     *
+     * @return list<int>
+     */
+    public function getAvailableYears(): array
+    {
+        return Cache::remember(self::CACHE_KEY_AVAILABLE_YEARS, 300, function (): array {
+            $years = [];
+
+            foreach (['populasi_ternak', 'produksi_ternak', 'kasus_penyakit'] as $table) {
+                try {
+                    if (! Schema::hasTable($table)) {
+                        continue;
+                    }
+
+                    $rows = DB::table($table)
+                        ->whereNotNull('tahun')
+                        ->distinct()
+                        ->pluck('tahun');
+
+                    foreach ($rows as $value) {
+                        $year = filter_var($value, FILTER_VALIDATE_INT);
+                        if ($year !== false && $year >= 2020 && $year <= 2100) {
+                            $years[] = $year;
+                        }
+                    }
+                } catch (Throwable) {
+                    // Abaikan tabel yang belum tersedia atau gagal diakses pada lingkungan minimal
+                }
+            }
+
+            $currentYear = (int) date('Y');
+
+            if (count($years) < 1) {
+                $years = range(2024, max(2024, $currentYear));
+            }
+
+            if ($currentYear >= 2020 && $currentYear <= 2100) {
+                $years[] = $currentYear;
+            }
+
+            $years = array_values(array_unique($years));
+            rsort($years, SORT_NUMERIC);
+
+            return array_values($years);
+        });
     }
 
     /**

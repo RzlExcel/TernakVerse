@@ -2,7 +2,7 @@
 import { ref, watch, nextTick, onMounted, onUnmounted, computed } from 'vue';
 import { usePage } from '@inertiajs/vue3';
 import VetaLogo from './VetaLogo.vue';
-import { KECAMATAN_LIST, type KecamatanData, formatAngka } from '../../data/banyumasData';
+import type { KecamatanData } from '../../data/banyumasData';
 import type { ChatMessage, Citation, SsePayload, QuickPrompt } from '../../types/chatbot';
 import {
     X,
@@ -113,6 +113,7 @@ const conversationId = ref<string | number | null>(null);
 const sessionToken = ref<string | null>(null);
 const currentAbortController = ref<AbortController | null>(null);
 const expandedCitations = ref<Record<string, boolean>>({});
+const failedMessagePrompts = ref<Record<string, string>>({});
 const isCsDirectoryOpen = ref<boolean>(false);
 const csContacts = ref<PublicPuskeswanCsContact[]>([]);
 const isLoadingCsContacts = ref<boolean>(false);
@@ -141,6 +142,13 @@ async function fetchPublicCsContacts(): Promise<void> {
 function toggleCsDirectory(): void {
     isCsDirectoryOpen.value = !isCsDirectoryOpen.value;
     if (isCsDirectoryOpen.value && !hasLoadedCsContacts.value) {
+        void fetchPublicCsContacts();
+    }
+}
+
+function openCsDirectory(): void {
+    isCsDirectoryOpen.value = true;
+    if (!hasLoadedCsContacts.value) {
         void fetchPublicCsContacts();
     }
 }
@@ -392,6 +400,7 @@ function resetChat() {
     isGenerating.value = false;
     conversationId.value = null;
     sessionToken.value = null;
+    failedMessagePrompts.value = {};
     try {
         localStorage.removeItem(STORAGE_CONV_ID);
         localStorage.removeItem(STORAGE_SESSION_TOKEN);
@@ -589,178 +598,26 @@ function handleSsePayload(payload: SsePayload, assistantMsg: ChatMessage) {
     }
 }
 
-// Local simulation fallback
-async function runLocalSimulation(question: string, assistantMsg: ChatMessage) {
-    const lowerQ = question.toLowerCase();
-    const activeList = (props.kecamatanList && props.kecamatanList.length > 0) ? props.kecamatanList : KECAMATAN_LIST;
+// Honest offline/error fallback (zero simulated/hardcoded livestock figures or fabricated citations)
+function applyOfflineFallback(question: string, assistantMsg: ChatMessage, reason?: string): void {
+    void fetchPublicCsContacts();
+    failedMessagePrompts.value[String(assistantMsg.id)] = question;
+    const detail = reason ? ` (${reason})` : '';
+    const csHint = csContacts.value.length > 0
+        ? `Anda juga dapat langsung menghubungi **${csContacts.value.length} kontak CS Petugas Puskeswan** melalui tombol di bawah.`
+        : 'Anda juga dapat membuka direktori **CS Petugas Puskeswan** melalui tombol di bawah untuk bantuan langsung petugas.';
+    assistantMsg.content =
+        `Layanan asisten AI **Veta** sedang tidak dapat dijangkau saat ini${detail}. ` +
+        'Sistem tidak menampilkan angka simulasi offline agar informasi tetap akurat.\n\n' +
+        `Silakan coba kirim ulang pertanyaan Anda beberapa saat lagi. ${csHint}`;
+    assistantMsg.citations = [];
+}
 
-    let toolName = 'getStatusZonasi';
-    let toolLabel = 'Memeriksa status zonasi PostGIS...';
-    if (lowerQ.includes('populasi') || lowerQ.includes('banyak') || lowerQ.includes('total')) {
-        toolName = 'getPopulasiTernak';
-        toolLabel = 'Menghitung statistik populasi ternak...';
-    } else if (lowerQ.includes('rph') || lowerQ.includes('potong') || lowerQ.includes('jagal')) {
-        toolName = 'getFasilitasRph';
-        toolLabel = 'Mencari basis data fasilitas RPH resmi...';
-    } else if (lowerQ.includes('kasus') || lowerQ.includes('pmk') || lowerQ.includes('penyakit') || lowerQ.includes('gejala') || lowerQ.includes('demam')) {
-        toolName = 'getStatistikKasus';
-        toolLabel = 'Menganalisis data kasus epidemiologi PMK & klinis...';
-    }
-
-    assistantMsg.toolStatuses = [{
-        tool: toolName,
-        status: 'running',
-        label: toolLabel,
-    }];
-    scrollToBottom();
-
-    await new Promise((r) => setTimeout(r, 350));
-    if (currentAbortController.value?.signal.aborted) return;
-
-    if (assistantMsg.toolStatuses[0]) {
-        assistantMsg.toolStatuses[0].status = 'completed';
-    }
-
-    let answer = '';
-    let citations: Citation[] = [];
-
-    if (lowerQ.includes('terbanyak') || lowerQ.includes('paling banyak')) {
-        if (isPublicMode.value) {
-            answer = 'Layanan analisis data langsung VETA sedang tidak tersedia sementara. Pada portal publik, rincian angka populasi ternak per kecamatan dibatasi sesuai kebijakan privasi data.\n\n' +
-                'Anda tetap dapat mengamati kategori persebaran sentra peternakan secara visual melalui peta WebGIS publik atau menghubungi petugas Puskeswan terdekat untuk layanan informasi.';
-        } else {
-            const top = activeList.length ? [...activeList].sort((a, b) => b.sapi_potong - a.sapi_potong)[0] : null;
-            if (!top) {
-                answer = 'Data kecamatan belum tersedia saat ini.';
-            } else {
-                answer = `Kecamatan dengan populasi sapi potong terbanyak di Banyumas adalah **${top.nama}** dengan total **${formatAngka(top.sapi_potong)} ekor**.\n\nBerikut ringkasan wilayah sentra populasi:\n- **${top.nama}**: ${formatAngka(top.sapi_potong)} ekor\n- **Cilongok**: 2.890 ekor\n- **Ajibarang**: 2.450 ekor`;
-                citations = [{
-                    chunk_id: 101,
-                    document_title: 'Sensus Data Populasi Ternak Banyumas 2026',
-                    source: 'Dinas Pertanian Kabupaten Banyumas',
-                    category: 'Statistik',
-                    published_year: 2026,
-                    excerpt: 'Rekapitulasi populasi sapi potong dan perah per kecamatan se-Kabupaten Banyumas.',
-                }];
-            }
-        }
-    } else if (lowerQ.includes('total') || lowerQ.includes('populasi')) {
-        if (isPublicMode.value) {
-            answer = 'Layanan sinkronisasi statistik VETA sedang tidak tersedia sementara. Pada mode publik, angka agregat dan rincian populasi ternak tidak ditampilkan secara langsung.\n\n' +
-                'Sentra pemeliharaan ternak Kabupaten Banyumas tersebar dari kawasan lereng Gunung Slamet hingga dataran Banyumas. Silakan jelajahi indikator kategori wilayah di peta WebGIS atau coba kembali beberapa saat lagi.';
-        } else {
-            const total = activeList.reduce((acc, k) => acc + k.sapi_potong, 0);
-            answer = `Total populasi sapi potong di seluruh **27 kecamatan** Kabupaten Banyumas mencapai **${formatAngka(total || 38450)} ekor**.\n\n| Komoditas Ternak | Populasi (Ekor) | Status |\n|---|---|---|\n| Sapi Potong | ${formatAngka(total || 38450)} | Stabil |\n| Sapi Perah | 3.740 | Sentra Baturraden |\n| Kambing / Domba | 59.870 | Tersebar |\n\nSentra pemeliharaan terbesar berada di lereng Gunung Slamet hingga dataran Banyumas.`;
-            citations = [{
-                chunk_id: 102,
-                document_title: 'Laporan Agregat Populasi Peternakan 2026',
-                source: 'Bidang Peternakan Dinas Pertanian Kabupaten Banyumas',
-                category: 'Laporan',
-                published_year: 2026,
-            }];
-        }
-    } else if (lowerQ.includes('pmk') || lowerQ.includes('zona') || lowerQ.includes('merah') || lowerQ.includes('gejala') || lowerQ.includes('demam')) {
-        const bahayaKec = activeList.filter((k) => k.zona === 'bahaya');
-        const names = bahayaKec.map((k) => k.nama).join(', ');
-        const zonaSummary = isPublicMode.value
-            ? 'Layanan pembaruan status zonasi langsung sedang tidak tersedia sementara. Silakan pantau indikator warna zonasi terkini langsung pada peta WebGIS publik.\n\n'
-            : 'Berdasarkan snapshot zonasi epidemiologi PostGIS terkini:\n\n' +
-              (bahayaKec.length > 0
-                  ? `Terdapat **${bahayaKec.length} kecamatan** dalam **Zona Merah (Wabah Aktif PMK)**: **${names}**.\n\n`
-                  : 'Saat ini tidak ada kecamatan dalam status zona merah aktif PMK.\n\n');
-        answer = zonaSummary +
-            '> **Protokol Tanggap Darurat & Triage Klinis:**\n' +
-            'Jika ternak menunjukkan gejala **demam tinggi (>40°C), hipersalivasi (air liur berbusa/menggantung), dan luka erosi pada kuku atau mulut**:\n' +
-            '1. **Isolasi Ternak Segera:** Pisahkan dari kawanan ternak sehat.\n' +
-            '2. **Batasi Mobilisasi:** Jangan memindahkan ternak ke luar kandang.\n' +
-            '3. **Disinfeksi Kandang:** Gunakan larutan asam sitrat atau pemutih berkala.\n' +
-            '4. **Hubungi Puskeswan:** Laporkan segera ke Puskeswan terdekat untuk penanganan resmi.\n\n' +
-            '*Peringatan: Analisis ini merupakan sistem pendukung keputusan awal dan tidak menggantikan pemeriksaan langsung oleh dokter hewan berwenang.*';
-        citations = [
-            {
-                chunk_id: 201,
-                document_title: 'Pedoman Teknis Pengendalian dan Penanggulangan PMK',
-                source: 'Kementerian Pertanian Republik Indonesia',
-                category: 'Pedoman Medis',
-                published_year: 2024,
-                excerpt: 'Tindakan karantina, biosekuriti ketat, dan penanganan lesi mukosa pada hewan rentan PMK.',
-            },
-            {
-                chunk_id: 202,
-                document_title: 'SOP Tanggap Darurat Kesehatan Hewan Banyumas',
-                source: 'Puskeswan & Dinas Pertanian Kabupaten Banyumas',
-                category: 'SOP Kedinasan',
-                published_year: 2025,
-            },
-        ];
-    } else if (lowerQ.includes('rph') || lowerQ.includes('potong') || lowerQ.includes('jagal')) {
-        answer = isPublicMode.value
-            ? 'Rumah Potong Hewan (RPH) resmi berizin dan tersertifikasi halal/NKV di Banyumas antara lain:\n\n' +
-              '- **RPH Purwokerto Barat**: Dilengkapi fasilitas rantai dingin terstandar.\n' +
-              '- **RPH Sokaraja**: Layanan pemotongan sapi dan kambing bersertifikat ASUH.\n' +
-              '- **RPH Wangon**: Melayani wilayah Banyumas bagian barat.\n\n' +
-              'Seluruh RPH resmi diawasi oleh dokter hewan berwenang melalui inspeksi *ante-mortem* dan *post-mortem*.'
-            : 'Rumah Potong Hewan (RPH) resmi berizin dan tersertifikasi halal/NKVD di Banyumas antara lain:\n\n' +
-              '- **RPH Purwokerto Barat**: Kapasitas potong 30 ekor/hari, fasilitas rantai dingin terstandar.\n' +
-              '- **RPH Sokaraja**: Layanan pemotongan sapi dan kambing bersertifikat ASUH.\n' +
-              '- **RPH Wangon**: Melayani wilayah Banyumas bagian barat.\n\n' +
-              'Seluruh RPH resmi diawasi oleh dokter hewan berwenang melalui inspeksi *ante-mortem* dan *post-mortem*.';
-        citations = [{
-            chunk_id: 301,
-            document_title: 'Direktori Fasilitas Rumah Potong Hewan Kabupaten Banyumas',
-            source: 'Dinas Pertanian Kabupaten Banyumas',
-            category: 'Fasilitas',
-            published_year: 2025,
-        }];
-    } else if (lowerQ.includes('perah') || lowerQ.includes('susu')) {
-        answer = isPublicMode.value
-            ? 'Sentra utama produksi sapi perah dan susu segar Kabupaten Banyumas terkonsentrasi di kawasan lereng Gunung Slamet yang bersuhu sejuk, khususnya wilayah Baturraden dan Cilongok.\n\n' +
-              'Layanan analisis statistik langsung VETA sedang tidak tersedia sementara. Untuk pendampingan mutu pakan, sanitasi pemerahan, atau layanan teknis peternak, silakan hubungi Puskeswan terdekat.'
-            : 'Sentra utama produksi sapi perah dan susu segar Kabupaten Banyumas terkonsentrasi di lereng Gunung Slamet yang bersuhu sejuk:\n\n' +
-              '- **Kecamatan Baturraden**: ~2.850 ekor sapi perah produktif.\n' +
-              '- **Kecamatan Cilongok**: ~890 ekor sapi perah rakyat.\n\n' +
-              'Produktivitas rata-rata mencapai 12 - 15 liter/ekor/hari dengan pembinaan mutu pakan dan sanitasi pemerahan.';
-        citations = [{
-            chunk_id: 401,
-            document_title: 'Profil Komoditas Sapi Perah Lereng Slamet',
-            source: 'Dinas Pertanian Kabupaten Banyumas & BBPTU-HPT Baturraden',
-            category: 'Profil Peternakan',
-            published_year: 2026,
-        }];
-    } else {
-        if (isPublicMode.value) {
-            answer = 'Layanan asisten AI VETA sedang mengalami gangguan koneksi sementara. Anda tetap dapat memantau indikator wilayah, lokasi fasilitas layanan, dan panduan kesehatan ternak melalui peta WebGIS publik.\n\n' +
-                'Setelah layanan kembali normal, Anda dapat menanyakan hal-hal berikut:\n' +
-                '- *"SOP penanganan sapi demam dan liur berbusa"*\n' +
-                '- *"Lokasi RPH resmi dan Puskeswan terdekat"*\n' +
-                '- *"Panduan biosekuriti kandang ternak"*';
-        } else {
-            answer = 'Berdasarkan integrasi basis data WebGIS TernakVerse dan SIG Dinas Pertanian Kabupaten Banyumas:\n\n' +
-                'Data populasi 27 kecamatan, komoditas ternak, dan fasilitas peternakan aktif dapat dipantau langsung melalui peta GIS.\n\n' +
-                'Anda dapat menanyakan hal-hal berikut:\n' +
-                '- *"Cek status zonasi PMK Cilongok"*\n' +
-                '- *"Kecamatan apa dengan populasi sapi potong terbanyak?"*\n' +
-                '- *"SOP penanganan sapi demam dan liur berbusa"*\n' +
-                '- *"Lokasi RPH resmi terdekat"*';
-            citations = [{
-                chunk_id: 501,
-                document_title: 'Buku Saku Statistik & Geospasial Peternakan Banyumas',
-                source: 'Dinas Pertanian Kabupaten Banyumas',
-                category: 'Publikasi',
-                published_year: 2026,
-            }];
-        }
-    }
-
-    assistantMsg.citations = citations;
-
-    const words = answer.split(' ');
-    for (let i = 0; i < words.length; i++) {
-        if (currentAbortController.value?.signal.aborted) break;
-        assistantMsg.content += (i === 0 ? '' : ' ') + words[i];
-        scrollToBottom();
-        await new Promise((r) => setTimeout(r, 18));
-    }
+function retryFailedMessage(msg: ChatMessage): void {
+    const prompt = failedMessagePrompts.value[String(msg.id)];
+    if (!prompt || isGenerating.value) return;
+    delete failedMessagePrompts.value[String(msg.id)];
+    void handleSend(prompt);
 }
 
 async function handleSend(questionText?: string) {
@@ -818,20 +675,24 @@ async function handleSend(questionText?: string) {
         });
 
         if (!response.ok || !response.body) {
-            await runLocalSimulation(q, assistantMsg);
+            applyOfflineFallback(q, assistantMsg, response.status ? `HTTP ${response.status}` : 'layanan tidak merespons');
         } else {
             await readSseStream(response, (payload) => {
                 handleSsePayload(payload, assistantMsg);
             });
+            if (!assistantMsg.content.trim()) {
+                applyOfflineFallback(q, assistantMsg, 'respons server kosong');
+            }
         }
     } catch (err: any) {
-        if (err.name === 'AbortError') {
+        if (err?.name === 'AbortError') {
             assistantMsg.content += '\n\n*(Generasi dihentikan oleh pengguna)*';
         } else {
-            if (!assistantMsg.content) {
-                await runLocalSimulation(q, assistantMsg);
+            if (!assistantMsg.content.trim()) {
+                applyOfflineFallback(q, assistantMsg, 'gangguan koneksi');
             } else {
-                assistantMsg.content += '\n\n*(Koneksi stream terputus)*';
+                failedMessagePrompts.value[String(assistantMsg.id)] = q;
+                assistantMsg.content += '\n\n*(Koneksi stream terputus — silakan coba lagi untuk jawaban lengkap)*';
             }
         }
     } finally {
@@ -1172,6 +1033,30 @@ onUnmounted(() => {
                             <!-- Rendered Content -->
                             <div v-if="msg.role === 'assistant'" class="prose-chat" v-html="renderMarkdown(msg.content)"></div>
                             <div v-else class="whitespace-pre-wrap leading-relaxed">{{ msg.content }}</div>
+
+                            <!-- Offline/Error Recovery Actions -->
+                            <div
+                                v-if="msg.role === 'assistant' && !msg.isStreaming && failedMessagePrompts[String(msg.id)]"
+                                class="mt-2.5 pt-2 border-t border-slate-100 dark:border-[#1E2620] flex flex-wrap items-center gap-1.5"
+                            >
+                                <button
+                                    type="button"
+                                    @click="retryFailedMessage(msg)"
+                                    :disabled="isGenerating"
+                                    class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white dark:bg-[#00D084] dark:hover:bg-[#00F0A0] dark:text-[#062117] text-[10px] font-bold transition-colors cursor-pointer disabled:opacity-50"
+                                >
+                                    <RotateCcw class="w-3 h-3 shrink-0" />
+                                    <span>Coba Lagi</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    @click="openCsDirectory"
+                                    class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-slate-100 hover:bg-slate-200 dark:bg-[#1B251F] dark:hover:bg-[#233129] border border-slate-200 dark:border-[#2A3931] text-slate-700 dark:text-[#DCE2DF] text-[10px] font-semibold transition-colors cursor-pointer"
+                                >
+                                    <PhoneCall class="w-3 h-3 text-emerald-600 dark:text-[#00D084] shrink-0" />
+                                    <span>Hubungi CS Puskeswan</span>
+                                </button>
+                            </div>
 
                             <!-- Streaming Indicator: 3-Dot Jumping Wave -->
                             <div v-if="msg.isStreaming" class="inline-flex items-center gap-1.5 text-xs text-emerald-600 dark:text-emerald-400 mt-2 font-medium">

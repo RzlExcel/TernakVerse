@@ -8,6 +8,11 @@ import {
     KECAMATAN_LIST,
     KecamatanData,
     MetricDefinition,
+    ThematicIntervalItem,
+    PublicDesaItem,
+    DEFAULT_5TIER_INTERVALS,
+    getIntervalsByCategory,
+    resolveThematicTier,
     getClassLevel,
     COLOR_CLASSES,
     CHOROPLETH_DARK_CLASSES,
@@ -44,6 +49,18 @@ interface FacilityItem {
     kapasitas_tampung_ekor?: number;
 }
 
+export type DesaListEntry = DesaData &
+    Partial<PublicDesaItem> & {
+        heatmap_weight?: number;
+    };
+
+export type DesaPropInput = Partial<DesaData> &
+    Partial<PublicDesaItem> & {
+        id: string | number;
+        kecamatan_id: string | number;
+        heatmap_weight?: number;
+    };
+
 const props = withDefaults(
     defineProps<{
         selectedMetric: MetricDefinition;
@@ -54,6 +71,8 @@ const props = withDefaults(
         mapEngine?: 'real' | 'vector';
         facilities?: FacilityItem[];
         kecamatanList?: KecamatanData[];
+        desaList?: DesaPropInput[];
+        thematicIntervals?: ThematicIntervalItem[];
     }>(),
     {
         layerStates: () => ({}),
@@ -64,6 +83,117 @@ const props = withDefaults(
 const activeKecamatanList = computed<KecamatanData[]>(() =>
     props.kecamatanList && props.kecamatanList.length > 0 ? props.kecamatanList : KECAMATAN_LIST
 );
+
+const hasCustomIntervals = computed(
+    () => Array.isArray(props.thematicIntervals) && props.thematicIntervals.length > 0
+);
+
+const activeCategoryIntervals = computed<ThematicIntervalItem[]>(() => {
+    const kat = props.selectedMetric.kategori.toLowerCase();
+    const source = hasCustomIntervals.value ? props.thematicIntervals! : DEFAULT_5TIER_INTERVALS;
+    return getIntervalsByCategory(source, kat);
+});
+
+function normalizeDesaCode(code?: string | null): string {
+    return String(code ?? '').replace(/\./g, '').trim().toLowerCase();
+}
+
+const staticDesaGeoLookup = (() => {
+    const byId = new Map<string, DesaData>();
+    const byKode = new Map<string, DesaData>();
+    for (const base of BANYUMAS_DESA_LIST) {
+        byId.set(base.id, base);
+        const normKode = normalizeDesaCode(base.kode_kd);
+        if (normKode) {
+            byKode.set(normKode, base);
+        }
+    }
+    return { byId, byKode };
+})();
+
+const effectiveDesaList = computed<DesaListEntry[]>(() => {
+    if (!props.desaList || props.desaList.length === 0) {
+        return BANYUMAS_DESA_LIST;
+    }
+
+    return props.desaList.map((d) => {
+        const idStr = String(d.id ?? '');
+        const rawKode = d.kode_kd || d.kode_desa || idStr;
+        const normKode = normalizeDesaCode(rawKode);
+        const geo =
+            staticDesaGeoLookup.byId.get(idStr) ??
+            (normKode ? staticDesaGeoLookup.byKode.get(normKode) : undefined);
+
+        return {
+            id: idStr || geo?.id || rawKode,
+            kode_kd: d.kode_kd ?? d.kode_desa ?? geo?.kode_kd ?? idStr,
+            nama: d.nama ?? d.nama_desa ?? geo?.nama ?? '',
+            jenis: d.jenis ?? geo?.jenis ?? 'Desa',
+            kecamatan_id: String(d.kecamatan_id ?? geo?.kecamatan_id ?? ''),
+            kecamatan_nama: d.kecamatan_nama ?? geo?.kecamatan_nama ?? '',
+            kode_kec: d.kode_kec ?? geo?.kode_kec ?? '',
+            lat: typeof d.lat === 'number' && d.lat !== 0 ? d.lat : (geo?.lat ?? 0),
+            lng: typeof d.lng === 'number' && d.lng !== 0 ? d.lng : (geo?.lng ?? 0),
+
+            ayam_potong: d.ayam_potong ?? 0,
+            ayam_petelur: d.ayam_petelur ?? 0,
+            kambing: d.kambing ?? 0,
+            kambing_perah: d.kambing_perah ?? 0,
+            domba: d.domba ?? 0,
+            sapi_perah: d.sapi_perah ?? 0,
+            sapi_potong: d.sapi_potong ?? 0,
+            populasi_total: d.populasi_total,
+
+            telur_ayam: d.telur_ayam ?? 0,
+            daging_ayam: d.daging_ayam ?? 0,
+            daging_sapi: d.daging_sapi ?? 0,
+            daging_kambing: d.daging_kambing ?? 0,
+            daging_domba: d.daging_domba ?? 0,
+            susu_sapi: d.susu_sapi ?? 0,
+            susu_kambing: d.susu_kambing ?? 0,
+            susu_domba: d.susu_domba ?? 0,
+            produksi_total: d.produksi_total,
+
+            pmk: d.pmk ?? 0,
+            lsd: d.lsd ?? 0,
+            kasus_aktif: d.kasus_aktif,
+            kasus_total: d.kasus_total,
+            kasus_tahun: d.kasus_tahun,
+            status_zonasi_ews: d.status_zonasi_ews,
+            zona: d.zona,
+
+            poskeswan: d.poskeswan ?? 0,
+            puskeswan: d.puskeswan,
+            rph: d.rph,
+
+            is_qualitative_only: d.is_qualitative_only,
+            qualitative_tiers: d.qualitative_tiers,
+            category_tiers: d.category_tiers,
+            luas_hmt_ha: d.luas_hmt_ha,
+            heatmap_weight: d.heatmap_weight,
+        };
+    });
+});
+
+const effectiveDesaById = computed<Map<string, DesaListEntry>>(() => {
+    const mapById = new Map<string, DesaListEntry>();
+    for (const d of effectiveDesaList.value) {
+        mapById.set(d.id, d);
+        const normKode = normalizeDesaCode(d.kode_kd);
+        if (normKode) {
+            mapById.set(normKode, d);
+        }
+    }
+    return mapById;
+});
+
+function resolveDesaById(featureId?: string | null): DesaListEntry | undefined {
+    if (!featureId) return undefined;
+    return (
+        effectiveDesaById.value.get(featureId) ??
+        effectiveDesaById.value.get(normalizeDesaCode(featureId))
+    );
+}
 
 const liveFacilities = ref<FacilityItem[]>([]);
 
@@ -111,31 +241,34 @@ const isSearchFocused = ref(false);
 function getDesaMetricValue(d: DesaData, metricId: string): number {
     if (metricId === 'populasi_total') {
         return (
-            (d.sapi_potong || 0) +
-            (d.sapi_perah || 0) +
-            (d.kambing || 0) +
-            (d.domba || 0) +
-            (d.ayam_potong || 0) +
-            (d.ayam_petelur || 0)
+            d.populasi_total ??
+            ((d.sapi_potong || 0) +
+                (d.sapi_perah || 0) +
+                (d.kambing || 0) +
+                (d.kambing_perah || 0) +
+                (d.domba || 0) +
+                (d.ayam_potong || 0) +
+                (d.ayam_petelur || 0))
         );
     }
     if (metricId === 'kasus_total') {
-        return (d.pmk || 0) + (d.lsd || 0);
+        return d.kasus_aktif ?? d.kasus_total ?? ((d.pmk || 0) + (d.lsd || 0));
     }
     if (metricId === 'produksi_total') {
         return (
-            (d.telur_ayam || 0) +
-            (d.daging_ayam || 0) +
-            (d.daging_sapi || 0) +
-            (d.daging_kambing || 0) +
-            (d.daging_domba || 0) +
-            (d.susu_sapi || 0) +
-            (d.susu_kambing || 0) +
-            (d.susu_domba || 0)
+            d.produksi_total ??
+            ((d.telur_ayam || 0) +
+                (d.daging_ayam || 0) +
+                (d.daging_sapi || 0) +
+                (d.daging_kambing || 0) +
+                (d.daging_domba || 0) +
+                (d.susu_sapi || 0) +
+                (d.susu_kambing || 0) +
+                (d.susu_domba || 0))
         );
     }
     if (metricId === 'fasilitas_total') {
-        return (d.poskeswan || 0) + (d.rph || 0);
+        return (d.puskeswan ?? d.poskeswan ?? 0) + (d.rph || 0);
     }
     return Number(d[metricId as keyof DesaData] || 0);
 }
@@ -175,6 +308,14 @@ function getKecamatanMetricValue(kec: KecamatanData, metricId: string): number {
     return Number(kec[metricId as keyof KecamatanData] || 0);
 }
 
+function getDesaCountForKecamatan(kecId: string): number {
+    if (Array.isArray(props.desaList) && props.desaList.length > 0) {
+        const count = effectiveDesaList.value.filter((d) => String(d.kecamatan_id) === String(kecId)).length;
+        if (count > 0) return count;
+    }
+    return getDesaByKecamatan(kecId).length;
+}
+
 const searchResults = computed(() => {
     if (!searchQuery.value.trim()) return [];
     const q = searchQuery.value.toLowerCase().trim();
@@ -185,14 +326,14 @@ const searchResults = computed(() => {
         id: k.id,
         type: 'kecamatan' as const,
         title: `Kecamatan ${k.nama}`,
-        subtitle: `Kode ${k.kode_kec} · ${getDesaByKecamatan(k.id).length} Desa/Kelurahan`,
+        subtitle: `Kode ${k.kode_kec} · ${getDesaCountForKecamatan(k.id)} Desa/Kelurahan`,
         lat: k.lat,
         lng: k.lng,
         kecamatanId: k.id,
         data: k,
     }));
 
-    const desaResults = BANYUMAS_DESA_LIST.filter(
+    const desaResults = effectiveDesaList.value.filter(
         (d) => d.nama.toLowerCase().includes(q) || d.kode_kd.includes(q)
     )
         .slice(0, 10)
@@ -201,7 +342,7 @@ const searchResults = computed(() => {
             type: 'desa' as const,
             title: `${d.jenis} ${d.nama}`,
             subtitle:
-                props.currentRole === 'publik'
+                props.currentRole === 'publik' || d.is_qualitative_only
                     ? `Kec. ${d.kecamatan_nama} (${d.kode_kd})`
                     : `Kec. ${d.kecamatan_nama} · ${formatAngka(getDesaMetricValue(d, props.selectedMetric.id))} ${props.selectedMetric.satuan}`,
             lat: d.lat,
@@ -250,11 +391,65 @@ const kecDataLookup = computed(() => {
     return mapObj;
 });
 
+function getMetricAliasKeys(metricId: string): string[] {
+    if (metricId === 'ayam_petelur') return ['ayam_petelur', 'ayam_telur'];
+    if (metricId === 'ayam_telur') return ['ayam_telur', 'ayam_petelur'];
+    return [metricId];
+}
+
+function getQualitativeTier(
+    source: { qualitative_tiers?: Record<string, number> },
+    metricId: string,
+    fallbackKey?: string
+): number | undefined {
+    const tiers = source.qualitative_tiers;
+    if (!tiers) return undefined;
+    for (const key of getMetricAliasKeys(metricId)) {
+        if (typeof tiers[key] === 'number') return tiers[key];
+    }
+    if (fallbackKey && typeof tiers[fallbackKey] === 'number') {
+        return tiers[fallbackKey];
+    }
+    return undefined;
+}
+
+function getCategoryTierLabel(
+    source: { category_tiers?: Record<string, string> },
+    metricId: string,
+    fallbackKey?: string
+): string | undefined {
+    const tiers = source.category_tiers;
+    if (!tiers) return undefined;
+    for (const key of getMetricAliasKeys(metricId)) {
+        if (tiers[key]) return tiers[key];
+    }
+    if (fallbackKey && tiers[fallbackKey]) {
+        return tiers[fallbackKey];
+    }
+    return undefined;
+}
+
 // Kecamatan Peringkat 1 untuk Stiker Sorotan
 const topRankKecamatan = computed(() => {
-    const sorted = [...activeKecamatanList.value].sort(
-        (a, b) => getKecamatanMetricValue(b, props.selectedMetric.id) - getKecamatanMetricValue(a, props.selectedMetric.id)
-    );
+    const sorted = [...activeKecamatanList.value].sort((a, b) => {
+        const isQualitative =
+            props.currentRole === 'publik' || Boolean(a.is_qualitative_only) || Boolean(b.is_qualitative_only);
+        if (isQualitative) {
+            const kat = props.selectedMetric.kategori.toLowerCase();
+            const tierA =
+                props.selectedMetric.kategori === 'Penyakit'
+                    ? (getQualitativeTier(a, props.selectedMetric.id, 'penyakit') ??
+                      (a.zona === 'bahaya' ? 5 : a.zona === 'waspada' ? 3 : 1))
+                    : (getQualitativeTier(a, props.selectedMetric.id, kat) ?? 0);
+            const tierB =
+                props.selectedMetric.kategori === 'Penyakit'
+                    ? (getQualitativeTier(b, props.selectedMetric.id, 'penyakit') ??
+                      (b.zona === 'bahaya' ? 5 : b.zona === 'waspada' ? 3 : 1))
+                    : (getQualitativeTier(b, props.selectedMetric.id, kat) ?? 0);
+            if (tierB !== tierA) return tierB - tierA;
+        }
+        return getKecamatanMetricValue(b, props.selectedMetric.id) - getKecamatanMetricValue(a, props.selectedMetric.id);
+    });
     return sorted[0];
 });
 
@@ -278,9 +473,31 @@ function getFeatureStyle(feature: any) {
 
     let fillColor: string = GIS_TOKENS.surface;
     if (kec && props.selectedMetric.kategori !== 'Penyakit') {
-        const val = getKecamatanMetricValue(kec, props.selectedMetric.id);
-        const lvl = getClassLevel(val, props.quantiles);
-        fillColor = CHOROPLETH_DARK_CLASSES[lvl] || COLOR_CLASSES[lvl] || GIS_TOKENS.primary;
+        if (kec.is_qualitative_only) {
+            const tier =
+                getQualitativeTier(kec, props.selectedMetric.id, props.selectedMetric.kategori.toLowerCase()) ??
+                1;
+            const matchedInterval = activeCategoryIntervals.value.find((i) => i.tier === tier);
+            fillColor =
+                matchedInterval?.color_hex ||
+                CHOROPLETH_DARK_CLASSES[tier] ||
+                COLOR_CLASSES[tier] ||
+                GIS_TOKENS.primary;
+        } else {
+            const val = getKecamatanMetricValue(kec, props.selectedMetric.id);
+            if (hasCustomIntervals.value) {
+                const resolved = resolveThematicTier(val, activeCategoryIntervals.value);
+                const tier = resolved?.tier ?? 1;
+                fillColor =
+                    resolved?.color_hex ||
+                    CHOROPLETH_DARK_CLASSES[tier] ||
+                    COLOR_CLASSES[tier] ||
+                    GIS_TOKENS.primary;
+            } else {
+                const lvl = getClassLevel(val, props.quantiles);
+                fillColor = CHOROPLETH_DARK_CLASSES[lvl] || COLOR_CLASSES[lvl] || GIS_TOKENS.primary;
+            }
+        }
     } else if (kec && props.selectedMetric.kategori === 'Penyakit') {
         if (kec.zona === 'bahaya') fillColor = '#DC625F';
         else if (kec.zona === 'waspada') fillColor = '#E8B84C';
@@ -528,8 +745,8 @@ function renderOfficialGeoJson() {
             if (!kec) return;
 
             const metricVal = getKecamatanMetricValue(kec, props.selectedMetric.id);
-            const desaCount = getDesaByKecamatan(kec.id).length;
-            const kasusTahun = kec.kasus_tahun ?? kec.tahun ?? 2026;
+            const desaCount = getDesaCountForKecamatan(kec.id);
+            const kasusTahun = kec.kasus_tahun || kec.tahun || 2026;
             const zonaLabel = kec.zona === 'bahaya' ? 'Bahaya' : kec.zona === 'waspada' ? 'Waspada' : 'Aman';
             const zonaClass =
                 kec.zona === 'bahaya'
@@ -540,7 +757,7 @@ function renderOfficialGeoJson() {
             const isDiseaseMetric = props.selectedMetric.kategori === 'Penyakit';
 
             const valText =
-                props.currentRole === 'publik'
+                props.currentRole === 'publik' || kec.is_qualitative_only
                     ? isDiseaseMetric
                         ? `<div class="tv-tooltip-status ${zonaClass}">● Status Zona Penyakit (Tahun ${kasusTahun}): ${zonaLabel}</div><div class="tv-tooltip-sub">${desaCount} Desa / Kelurahan</div>`
                         : `<div class="tv-tooltip-accent">${desaCount} Desa / Kelurahan</div><div class="tv-tooltip-year ${zonaClass}">Status Zona Penyakit (Tahun ${kasusTahun}): ${zonaLabel}</div>`
@@ -624,7 +841,7 @@ function getDesaPolygonStyle(featureId?: string, isSelected = false, activeKec?:
             opacity: 0.95,
         };
     }
-    const d = featureId ? getDesaById(featureId) : undefined;
+    const d = resolveDesaById(featureId);
     const status = d ? getDesaStatus(d) : 'aman';
     if (status === 'bahaya') {
         return {
@@ -693,28 +910,28 @@ async function renderDesaGeoJson() {
             return getDesaPolygonStyle(feature?.properties?.id, isSelectedDesa, activeKec);
         },
         onEachFeature: (feature, layer) => {
-            const d = getDesaById(feature.properties.id);
+            const d = resolveDesaById(feature.properties.id);
             if (!d) return;
 
             const status = getDesaStatus(d);
             const parentKec = kecDataLookup.value.get(d.kecamatan_nama.toLowerCase());
-            const kasusTahun = parentKec?.kasus_tahun ?? parentKec?.tahun ?? 2026;
+            const kasusTahun = d.kasus_tahun || parentKec?.kasus_tahun || parentKec?.tahun || 2026;
+            const activeCases = d.kasus_aktif ?? d.kasus_total ?? ((d.pmk || 0) + (d.lsd || 0));
             const statusClass =
                 status === 'bahaya'
                     ? 'tv-tooltip-status--bahaya'
                     : status === 'waspada'
                       ? 'tv-tooltip-status--waspada'
                       : 'tv-tooltip-status--aman';
-            const metricVal = getDesaMetricValue(d, props.selectedMetric.id);
+            const isDesaQualitative = props.currentRole === 'publik' || Boolean(d.is_qualitative_only);
+            const metricVal = isDesaQualitative ? 0 : getDesaMetricValue(d, props.selectedMetric.id);
             const valFormatted = formatAngka(Number(metricVal));
-            const desaDetailText =
-                props.currentRole === 'publik'
-                    ? `Wilayah ${escapeHtml(d.jenis)} · Kec. ${escapeHtml(d.kecamatan_nama)}`
-                    : `${valFormatted} ${escapeHtml(props.selectedMetric.satuan)}`;
-            const desaStatusText =
-                props.currentRole === 'publik'
-                    ? `● Status Zona Penyakit (Tahun ${kasusTahun}): ${status.toUpperCase()}`
-                    : `● Status Zona Penyakit (Tahun ${kasusTahun}): ${status.toUpperCase()} (${d.pmk || 0} PMK, ${d.lsd || 0} LSD)`;
+            const desaDetailText = isDesaQualitative
+                ? `Wilayah ${escapeHtml(d.jenis)} · Kec. ${escapeHtml(d.kecamatan_nama)}`
+                : `${valFormatted} ${escapeHtml(props.selectedMetric.satuan)}`;
+            const desaStatusText = isDesaQualitative
+                ? `● Status Zona Penyakit (Tahun ${kasusTahun}): ${status.toUpperCase()}`
+                : `● Status Zona Penyakit (Tahun ${kasusTahun}): ${status.toUpperCase()} (${activeCases} Aktif · ${d.pmk || 0} PMK, ${d.lsd || 0} LSD)`;
 
             layer.bindTooltip(
                 `
@@ -889,32 +1106,64 @@ function syncHeatmapLayer() {
 
     if (isEnabled && props.selectedMetric.kategori === 'Populasi') {
         const points: Array<[number, number, number]> = [];
+        const isPublicQualitative =
+            props.currentRole === 'publik' ||
+            activeKecamatanList.value.some((k) => k.is_qualitative_only);
 
         // 1. Data point per kecamatan
-        const maxKecVal = Math.max(
-            ...activeKecamatanList.value.map((k) => getKecamatanMetricValue(k, props.selectedMetric.id)),
-            1
-        );
-        activeKecamatanList.value.forEach((kec) => {
-            const val = getKecamatanMetricValue(kec, props.selectedMetric.id);
-            if (val > 0) {
-                const ratio = val / maxKecVal;
-                points.push([kec.lat, kec.lng, Math.min(1.0, Math.max(0.2, ratio))]);
-            }
-        });
+        if (isPublicQualitative) {
+            activeKecamatanList.value.forEach((kec) => {
+                const tier = getQualitativeTier(kec, props.selectedMetric.id, 'populasi') ?? 0;
+                if (tier > 0) {
+                    const weight = Math.min(1.0, Math.max(0.2, tier / 5));
+                    points.push([kec.lat, kec.lng, weight]);
+                }
+            });
+        } else {
+            const maxKecVal = Math.max(
+                ...activeKecamatanList.value.map((k) => getKecamatanMetricValue(k, props.selectedMetric.id)),
+                1
+            );
+            activeKecamatanList.value.forEach((kec) => {
+                const val = getKecamatanMetricValue(kec, props.selectedMetric.id);
+                if (val > 0) {
+                    const ratio = val / maxKecVal;
+                    points.push([kec.lat, kec.lng, Math.min(1.0, Math.max(0.2, ratio))]);
+                }
+            });
+        }
 
         // 2. Data point per desa untuk kanopi termal yang halus dan rapat
-        const maxDesaVal = Math.max(
-            ...BANYUMAS_DESA_LIST.map((d) => getDesaMetricValue(d, props.selectedMetric.id)),
-            1
-        );
-        BANYUMAS_DESA_LIST.forEach((desa) => {
-            const val = getDesaMetricValue(desa, props.selectedMetric.id);
-            if (val > 0) {
-                const ratio = val / maxDesaVal;
-                points.push([desa.lat, desa.lng, Math.min(1.0, Math.max(0.15, ratio))]);
-            }
-        });
+        if (isPublicQualitative) {
+            effectiveDesaList.value.forEach((desa) => {
+                if (!desa.lat || !desa.lng) return;
+                let weight = 0;
+                if (typeof desa.heatmap_weight === 'number' && desa.heatmap_weight > 0) {
+                    weight = desa.heatmap_weight;
+                } else {
+                    const tier = getQualitativeTier(desa, props.selectedMetric.id, 'populasi') ?? 0;
+                    if (tier > 0) {
+                        weight = tier / 5;
+                    }
+                }
+                if (weight > 0) {
+                    points.push([desa.lat, desa.lng, Math.min(1.0, Math.max(0.15, weight))]);
+                }
+            });
+        } else {
+            const maxDesaVal = Math.max(
+                ...effectiveDesaList.value.map((d) => getDesaMetricValue(d, props.selectedMetric.id)),
+                1
+            );
+            effectiveDesaList.value.forEach((desa) => {
+                if (!desa.lat || !desa.lng) return;
+                const val = getDesaMetricValue(desa, props.selectedMetric.id);
+                if (val > 0) {
+                    const ratio = val / maxDesaVal;
+                    points.push([desa.lat, desa.lng, Math.min(1.0, Math.max(0.15, ratio))]);
+                }
+            });
+        }
 
         if (points.length > 0) {
             if (typeof (L as any).heatLayer === 'function') {
@@ -1231,28 +1480,40 @@ function buildFacilityPopupHtml(f: any): string {
     if (type === 'RPH') {
         const kap = escapeHtml(f.kapasitas_potong_ekor_hari ?? '-');
         const jenis = escapeHtml(f.jenis_hewan_potong ?? 'Sapi, Kerbau, Kambing');
+        const kapHtml =
+            props.currentRole !== 'publik'
+                ? `<div class="tv-facility-popup-meta">Kapasitas Potong: <strong class="tv-facility-popup-val">${kap} ekor/hari</strong></div>`
+                : '';
         extraFieldsHtml = `
             <div class="tv-facility-popup-divider">
-                <div class="tv-facility-popup-meta">Kapasitas Potong: <strong class="tv-facility-popup-val">${kap} ekor/hari</strong></div>
+                ${kapHtml}
                 <div class="tv-facility-popup-meta">Jenis Hewan: <strong class="tv-facility-popup-val">${jenis}</strong></div>
             </div>
         `;
     } else if (type === 'Puskeswan') {
         const binaan = escapeHtml(f.wilayah_binaan ?? 'Banyumas Raya');
         const kontak = escapeHtml(f.nomor_kontak ?? f.penanggung_jawab ?? f.dokter_hewan_penanggungjawab ?? '-');
+        const kontakHtml =
+            props.currentRole !== 'publik'
+                ? `<div class="tv-facility-popup-meta">Penanggung Jawab / Kontak: <strong class="tv-facility-popup-val">${kontak}</strong></div>`
+                : '';
         extraFieldsHtml = `
             <div class="tv-facility-popup-divider">
                 <div class="tv-facility-popup-meta">Wilayah Binaan: <strong class="tv-facility-popup-val">${binaan}</strong></div>
-                <div class="tv-facility-popup-meta">Penanggung Jawab / Kontak: <strong class="tv-facility-popup-val">${kontak}</strong></div>
+                ${kontakHtml}
             </div>
         `;
     } else if (type === 'Pasar Hewan') {
         const pasaran = escapeHtml(f.hari_pasaran ?? '-');
         const kap = escapeHtml(f.kapasitas ?? f.kapasitas_tampung_ekor ?? '-');
+        const kapHtml =
+            props.currentRole !== 'publik'
+                ? `<div class="tv-facility-popup-meta">Kapasitas: <strong class="tv-facility-popup-val">${kap} ekor</strong></div>`
+                : '';
         extraFieldsHtml = `
             <div class="tv-facility-popup-divider">
                 <div class="tv-facility-popup-meta">Hari Pasaran: <strong class="tv-facility-popup-val">${pasaran}</strong></div>
-                <div class="tv-facility-popup-meta">Kapasitas: <strong class="tv-facility-popup-val">${kap} ekor</strong></div>
+                ${kapHtml}
             </div>
         `;
     }
@@ -1314,7 +1575,19 @@ function syncFacilitiesLayer() {
             ? props.facilities
             : liveFacilities.value.length > 0
               ? liveFacilities.value
-              : BANYUMAS_FACILITIES;
+              : props.currentRole === 'publik'
+                ? BANYUMAS_FACILITIES.map(
+                      ({
+                          kapasitas_potong_ekor_hari: _kapPotong,
+                          kapasitas: _kap,
+                          kapasitas_tampung_ekor: _kapTampung,
+                          penanggung_jawab: _pj,
+                          dokter_hewan_penanggungjawab: _drh,
+                          nomor_kontak: _kontak,
+                          ...pub
+                      }) => pub
+                  )
+                : BANYUMAS_FACILITIES;
 
     facilitySource.forEach((f) => {
         const type = resolveFacilityType(f);
@@ -1397,10 +1670,11 @@ function syncDiseaseMarkers() {
                     : props.selectedMetric.id === 'lsd'
                       ? kec.lsd
                       : getKecamatanMetricValue(kec, 'kasus_total');
-            const kasusTahun = kec.kasus_tahun ?? kec.tahun ?? 2026;
+            const kasusTahun = kec.kasus_tahun || kec.tahun || 2026;
             const zonaLabel = kec.zona === 'bahaya' ? 'Bahaya' : kec.zona === 'waspada' ? 'Waspada' : 'Aman';
-            const isPublic = props.currentRole === 'publik';
-            if (count > 0) {
+            const isPublic = props.currentRole === 'publik' || Boolean(kec.is_qualitative_only);
+            const shouldPlot = isPublic ? kec.zona !== 'aman' : count > 0;
+            if (shouldPlot) {
                 const radius = isPublic ? 12 : Math.min(8 + Math.sqrt(count) * 6, 26);
 
                 if (props.selectedMetric.id === 'lsd') {
@@ -1473,8 +1747,8 @@ function syncSelectedBadge() {
     if (!kec) return;
 
     const metricVal = getKecamatanMetricValue(kec, props.selectedMetric.id);
-    const isPublic = props.currentRole === 'publik';
-    const kasusTahun = kec.kasus_tahun ?? kec.tahun ?? 2026;
+    const isPublic = props.currentRole === 'publik' || Boolean(kec.is_qualitative_only);
+    const kasusTahun = kec.kasus_tahun || kec.tahun || 2026;
 
     let displayVal: string;
     if (isPublic) {
@@ -1482,15 +1756,27 @@ function syncSelectedBadge() {
             const zonaLabel = kec.zona === 'bahaya' ? 'Bahaya' : kec.zona === 'waspada' ? 'Waspada' : 'Aman';
             displayVal = `Status Zona: ${zonaLabel} (Tahun ${kasusTahun})`;
         } else {
-            const lvl = getClassLevel(metricVal, props.quantiles);
-            const labels = [
-                'Kategori Sangat Rendah',
-                'Kategori Rendah',
-                'Kategori Sedang',
-                'Kategori Tinggi',
-                'Sentra Unggulan',
-            ];
-            displayVal = labels[lvl - 1] || 'Terdata';
+            const kat = props.selectedMetric.kategori.toLowerCase();
+            const tierLabel = getCategoryTierLabel(kec, props.selectedMetric.id, kat);
+            if (tierLabel) {
+                displayVal = tierLabel;
+            } else {
+                const tierNum = getQualitativeTier(kec, props.selectedMetric.id, kat);
+                const matched = tierNum ? activeCategoryIntervals.value.find((i) => i.tier === tierNum) : undefined;
+                if (matched?.label) {
+                    displayVal = matched.label;
+                } else {
+                    const lvl = tierNum ?? getClassLevel(metricVal, props.quantiles);
+                    const labels = [
+                        'Kategori Sangat Rendah',
+                        'Kategori Rendah',
+                        'Kategori Sedang',
+                        'Kategori Tinggi',
+                        'Sentra Unggulan',
+                    ];
+                    displayVal = labels[lvl - 1] || 'Terdata';
+                }
+            }
         }
     } else {
         const valFormatted = formatAngka(metricVal);
@@ -1593,7 +1879,7 @@ defineExpose({
     invalidateSize: () => map?.invalidateSize(),
 });
 
-type SyncTask = 'choropleth' | 'layers' | 'facilities';
+type SyncTask = 'choropleth' | 'layers' | 'facilities' | 'desa';
 const dirtySyncTasks = new Set<SyncTask>();
 let syncRafId: number | null = null;
 let isUnmounted = false;
@@ -1633,6 +1919,11 @@ function flushDirtySyncTasks() {
     if (tasks.includes('facilities') && !tasks.includes('choropleth') && !tasks.includes('layers')) {
         syncFacilitiesLayer();
     }
+
+    if (tasks.includes('desa') && !tasks.includes('choropleth') && !tasks.includes('layers')) {
+        syncDesaLayer();
+        syncHeatmapLayer();
+    }
 }
 
 function scheduleSyncTask(task: SyncTask) {
@@ -1659,12 +1950,28 @@ watch(
         const kecSig = activeKecamatanList.value
             .map(
                 (k) =>
-                    `${k.id}:${getKecamatanMetricValue(k, metricId)}:${k.zona ?? ''}:${k.kasus_tahun ?? k.tahun ?? ''}:${k.pmk ?? ''}:${k.lsd ?? ''}`
+                    `${k.id}:${getKecamatanMetricValue(k, metricId)}:${k.zona ?? ''}:${k.kasus_tahun ?? k.tahun ?? ''}:${k.pmk ?? ''}:${k.lsd ?? ''}:${getQualitativeTier(k, metricId) ?? ''}`
             )
             .join('|');
-        return `${metricId}:${props.selectedMetric.kategori}:${props.selectedMetric.satuan}|${props.quantiles.join(',')}|${props.currentRole}|${activeKecamatanList.value.length}|${kecSig}`;
+        const intervalSig = (props.thematicIntervals ?? [])
+            .map((i) => `${i.kategori}:${i.tier}:${i.min_value}:${i.max_value ?? ''}:${i.color_hex}`)
+            .join(',');
+        return `${metricId}:${props.selectedMetric.kategori}:${props.selectedMetric.satuan}|${props.quantiles.join(',')}|${props.currentRole}|${activeKecamatanList.value.length}|${kecSig}|${intervalSig}`;
     },
     () => scheduleSyncTask('choropleth')
+);
+
+watch(
+    () => {
+        const metricId = props.selectedMetric.id;
+        return effectiveDesaList.value
+            .map(
+                (d) =>
+                    `${d.id}:${getDesaMetricValue(d, metricId)}:${d.populasi_total ?? ''}:${d.produksi_total ?? ''}:${d.kasus_aktif ?? ''}:${d.kasus_total ?? ''}:${d.kasus_tahun ?? ''}:${d.pmk}:${d.lsd}:${d.zona ?? d.status_zonasi_ews ?? ''}:${d.heatmap_weight ?? ''}:${getQualitativeTier(d, metricId) ?? ''}`
+            )
+            .join('|');
+    },
+    () => scheduleSyncTask('desa')
 );
 
 watch(

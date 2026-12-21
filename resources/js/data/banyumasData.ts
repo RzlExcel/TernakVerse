@@ -50,10 +50,100 @@ export interface KecamatanData {
 
     lat: number;
     lng: number;
-    last_updated: string;
+    last_updated?: string;
     tahun?: number;
     triwulan?: number;
+    is_qualitative_only?: boolean;
+    qualitative_tiers?: Record<string, number>;
+    category_tiers?: Record<string, string>;
+    carrying_capacity_status?: string;
+    luas_wilayah_km2?: number;
+    jantan?: number;
+    betina?: number;
+    pasar_hewan?: number;
+    srs_id?: string;
 }
+
+export interface ThematicIntervalItem {
+    id?: number | null;
+    kategori: 'populasi' | 'produksi' | 'penyakit' | 'fasilitas' | string;
+    tier: number;
+    label: string;
+    min_value: number;
+    max_value: number | null;
+    color_hex: string;
+    satuan: string;
+    calculation_mode?: string;
+    is_active?: boolean;
+}
+
+export interface ConversionFactorsPolicy {
+    sapi: number;
+    kambing_domba: number;
+    unggas: number;
+    hmt_multiplier: number;
+}
+
+export interface EwsThresholdPolicy {
+    jendela_hari_aktif?: number;
+    ambang_kuning_maks: number;
+    ambang_merah_min: number;
+    penyakit_kode?: string;
+}
+
+export interface PublicDesaItem {
+    id: string | number;
+    kecamatan_id: string | number;
+    nama_desa: string;
+    kode_desa?: string;
+    zona?: 'bahaya' | 'waspada' | 'aman' | string;
+    populasi_total?: number;
+    produksi_total?: number;
+    kasus_total?: number;
+    luas_hmt_ha?: number;
+    is_qualitative_only?: boolean;
+    qualitative_tiers?: Record<string, number>;
+    category_tiers?: Record<string, string>;
+    lat?: number;
+    lng?: number;
+}
+
+export const DEFAULT_CONVERSION_FACTORS: ConversionFactorsPolicy = {
+    sapi: 1.0,
+    kambing_domba: 0.14,
+    unggas: 0.01,
+    hmt_multiplier: 6.0,
+};
+
+export const DEFAULT_5TIER_INTERVALS: ThematicIntervalItem[] = [
+    // Populasi (ekor) - Forest Intelligence scale
+    { kategori: 'populasi', tier: 1, label: 'Sangat Rendah', min_value: 0, max_value: 500, color_hex: '#064B50', satuan: 'ekor', calculation_mode: 'manual', is_active: true },
+    { kategori: 'populasi', tier: 2, label: 'Rendah', min_value: 501, max_value: 2000, color_hex: '#08736B', satuan: 'ekor', calculation_mode: 'manual', is_active: true },
+    { kategori: 'populasi', tier: 3, label: 'Sedang', min_value: 2001, max_value: 5000, color_hex: '#159B78', satuan: 'ekor', calculation_mode: 'manual', is_active: true },
+    { kategori: 'populasi', tier: 4, label: 'Tinggi', min_value: 5001, max_value: 15000, color_hex: '#36C99B', satuan: 'ekor', calculation_mode: 'manual', is_active: true },
+    { kategori: 'populasi', tier: 5, label: 'Sangat Tinggi', min_value: 15001, max_value: null, color_hex: '#75E6C5', satuan: 'ekor', calculation_mode: 'manual', is_active: true },
+
+    // Produksi (kg) - Forest Intelligence scale
+    { kategori: 'produksi', tier: 1, label: 'Sangat Rendah', min_value: 0, max_value: 1000, color_hex: '#064B50', satuan: 'kg', calculation_mode: 'manual', is_active: true },
+    { kategori: 'produksi', tier: 2, label: 'Rendah', min_value: 1001, max_value: 5000, color_hex: '#08736B', satuan: 'kg', calculation_mode: 'manual', is_active: true },
+    { kategori: 'produksi', tier: 3, label: 'Sedang', min_value: 5001, max_value: 20000, color_hex: '#159B78', satuan: 'kg', calculation_mode: 'manual', is_active: true },
+    { kategori: 'produksi', tier: 4, label: 'Tinggi', min_value: 20001, max_value: 50000, color_hex: '#36C99B', satuan: 'kg', calculation_mode: 'manual', is_active: true },
+    { kategori: 'produksi', tier: 5, label: 'Sangat Tinggi', min_value: 50001, max_value: null, color_hex: '#75E6C5', satuan: 'kg', calculation_mode: 'manual', is_active: true },
+
+    // Penyakit (kasus) - Green / Yellow / Red semantics
+    { kategori: 'penyakit', tier: 1, label: 'Terkendali / Bebas', min_value: 0, max_value: 0, color_hex: '#20B88A', satuan: 'kasus', calculation_mode: 'manual', is_active: true },
+    { kategori: 'penyakit', tier: 2, label: 'Rendah', min_value: 1, max_value: 5, color_hex: '#86A65A', satuan: 'kasus', calculation_mode: 'manual', is_active: true },
+    { kategori: 'penyakit', tier: 3, label: 'Waspada / Sedang', min_value: 6, max_value: 15, color_hex: '#E8B84C', satuan: 'kasus', calculation_mode: 'manual', is_active: true },
+    { kategori: 'penyakit', tier: 4, label: 'Tinggi', min_value: 16, max_value: 30, color_hex: '#F07845', satuan: 'kasus', calculation_mode: 'manual', is_active: true },
+    { kategori: 'penyakit', tier: 5, label: 'Wabah / Bahaya', min_value: 31, max_value: null, color_hex: '#DC625F', satuan: 'kasus', calculation_mode: 'manual', is_active: true },
+
+    // Fasilitas (unit) - Forest Intelligence scale
+    { kategori: 'fasilitas', tier: 1, label: 'Sangat Rendah', min_value: 0, max_value: 1, color_hex: '#064B50', satuan: 'unit', calculation_mode: 'manual', is_active: true },
+    { kategori: 'fasilitas', tier: 2, label: 'Rendah', min_value: 2, max_value: 3, color_hex: '#08736B', satuan: 'unit', calculation_mode: 'manual', is_active: true },
+    { kategori: 'fasilitas', tier: 3, label: 'Sedang', min_value: 4, max_value: 6, color_hex: '#159B78', satuan: 'unit', calculation_mode: 'manual', is_active: true },
+    { kategori: 'fasilitas', tier: 4, label: 'Tinggi', min_value: 7, max_value: 10, color_hex: '#36C99B', satuan: 'unit', calculation_mode: 'manual', is_active: true },
+    { kategori: 'fasilitas', tier: 5, label: 'Sangat Tinggi', min_value: 11, max_value: null, color_hex: '#75E6C5', satuan: 'unit', calculation_mode: 'manual', is_active: true },
+];
 
 export interface MetricDefinition {
     id: keyof Omit<KecamatanData, 'id' | 'nama' | 'kode_kec' | 'zona' | 'lat' | 'lng' | 'last_updated' | 'tahun' | 'triwulan' | 'kasus_tahun'>;
@@ -1016,6 +1106,62 @@ export function getClassLevel(value: number, quantiles: number[]): number {
 
 export function formatAngka(num: number): string {
     return new Intl.NumberFormat('id-ID').format(num);
+}
+
+export function getIntervalsByCategory(
+    intervals: ThematicIntervalItem[],
+    kategori: string
+): ThematicIntervalItem[] {
+    const source = Array.isArray(intervals) && intervals.length > 0 ? intervals : DEFAULT_5TIER_INTERVALS;
+    const filtered = source
+        .filter((item) => item.kategori === kategori && item.is_active !== false)
+        .sort((a, b) => a.tier - b.tier);
+
+    if (filtered.length > 0) {
+        return filtered;
+    }
+
+    return DEFAULT_5TIER_INTERVALS
+        .filter((item) => item.kategori === kategori)
+        .sort((a, b) => a.tier - b.tier);
+}
+
+export function resolveThematicTier(
+    value: number,
+    intervals: ThematicIntervalItem[]
+): ThematicIntervalItem | null {
+    if (!Array.isArray(intervals) || intervals.length === 0) {
+        return null;
+    }
+
+    const sorted = [...intervals].sort((a, b) => a.tier - b.tier);
+    const matched = sorted.find(
+        (item) => value >= item.min_value && (item.max_value === null || value <= item.max_value)
+    );
+    if (matched) {
+        return matched;
+    }
+
+    if (value < sorted[0].min_value) {
+        return sorted[0];
+    }
+
+    return sorted[sorted.length - 1];
+}
+
+export function formatThematicRange(
+    interval: Pick<ThematicIntervalItem, 'min_value' | 'max_value' | 'satuan'>,
+    includeUnit = false
+): string {
+    const minFormatted = formatAngka(interval.min_value);
+    const rangeText =
+        interval.max_value === null
+            ? `${minFormatted}+`
+            : interval.min_value === interval.max_value
+                ? minFormatted
+                : `${minFormatted} - ${formatAngka(interval.max_value)}`;
+
+    return includeUnit && interval.satuan ? `${rangeText} ${interval.satuan}` : rangeText;
 }
 
 export const COLOR_CLASSES: Record<number, string> = {

@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, inject } from 'vue';
 import { ShieldAlert, RotateCcw, Bell, Lock, Save } from 'lucide-vue-next';
 import type { KecamatanData } from '../../../data/banyumasData';
-import type { EwsParameters } from '../../../composables/ternakverse/admin/useAdminPortal';
+import type { EwsParameters, AdminEwsControls } from '../../../composables/ternakverse/admin/useAdminPortal';
 import { usePermissions } from '../../../composables/ternakverse/usePermissions';
 
 const { can, canAny } = usePermissions();
@@ -12,6 +12,17 @@ const props = defineProps<{
     kecamatanList: KecamatanData[];
     selectedYear?: number | 'all';
 }>();
+
+const ewsControls = inject<AdminEwsControls | null>('adminEwsControls', null);
+const parameterRows = computed(() => ewsControls?.ewsParameterRows.value ?? []);
+const selectedParameterId = computed(() => ewsControls?.selectedEwsParameterId.value ?? null);
+const selectedParameter = computed(() =>
+    parameterRows.value.find(row => row.id === selectedParameterId.value) ?? null
+);
+
+function handleSelectParameter(id: number): void {
+    ewsControls?.selectEwsParameter(id);
+}
 
 const displayYearLabel = computed(() => {
     if (props.selectedYear === 'all') {
@@ -52,10 +63,15 @@ const emit = defineEmits<{
         <!-- Parameter Konfigurasi Ambang Batas -->
         <div class="w-full bg-white dark:bg-[#111111] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-xl p-6 shadow-sm space-y-4">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#E0E4DD] dark:border-[#1E1E1E]">
-                <h3 class="font-display font-bold text-lg text-[#171B17] dark:text-[#F5F5F5] flex items-center gap-2">
-                    <ShieldAlert class="w-5 h-5 text-[#00D084]" />
-                    <span>Konfigurasi Ambang Batas Zonasi Risiko</span>
-                </h3>
+                <div>
+                    <h3 class="font-display font-bold text-lg text-[#171B17] dark:text-[#F5F5F5] flex items-center gap-2">
+                        <ShieldAlert class="w-5 h-5 text-[#00D084]" />
+                        <span>Konfigurasi Ambang Batas Zonasi Risiko</span>
+                    </h3>
+                    <p v-if="selectedParameter" class="text-[11px] text-[#6E776D] dark:text-[#B3B3B3] mt-0.5">
+                        Penyakit aktif: <span class="font-semibold text-[#171B17] dark:text-[#F5F5F5]">{{ selectedParameter.penyakit_kode }} — {{ selectedParameter.penyakit_nama }}</span>
+                    </p>
+                </div>
                 <div class="flex flex-wrap items-center gap-2 self-start sm:self-auto">
                     <button
                         type="button"
@@ -99,6 +115,33 @@ const emit = defineEmits<{
                         <span>Hitung Ulang Status Wilayah</span>
                     </button>
                 </div>
+            </div>
+
+            <div
+                v-if="parameterRows.length > 0"
+                class="flex flex-wrap items-center gap-2"
+                role="tablist"
+                aria-label="Pilih Penyakit Parameter EWS"
+            >
+                <span class="text-[11px] font-semibold text-[#6E776D] dark:text-[#B3B3B3] mr-1">
+                    Pilih Penyakit:
+                </span>
+                <button
+                    v-for="row in parameterRows"
+                    :key="row.id"
+                    type="button"
+                    role="tab"
+                    :aria-selected="selectedParameterId === row.id"
+                    @click="handleSelectParameter(row.id)"
+                    class="h-8 px-3 rounded-lg border text-xs font-semibold transition-colors cursor-pointer"
+                    :class="
+                        selectedParameterId === row.id
+                            ? 'bg-[#171B17] dark:bg-[#00D084] border-[#171B17] dark:border-[#00D084] text-white dark:text-[#090909]'
+                            : 'bg-[#F4F5F2] dark:bg-[#181818] border-[#E0E4DD] dark:border-[#292929] text-[#171B17] dark:text-[#D4D4D4] hover:border-[#00D084]'
+                    "
+                >
+                    {{ row.penyakit_kode }} ({{ row.penyakit_nama }})
+                </button>
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs w-full">

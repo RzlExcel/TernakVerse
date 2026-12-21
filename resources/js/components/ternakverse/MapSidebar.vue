@@ -4,11 +4,17 @@ import {
     METRIC_LIST,
     type MetricDefinition,
     type KecamatanData,
+    type ThematicIntervalItem,
+    type EwsThresholdPolicy,
+    DEFAULT_5TIER_INTERVALS,
+    getIntervalsByCategory,
+    resolveThematicTier,
+    formatThematicRange,
     formatAngka,
     getClassLevel,
     CHOROPLETH_DARK_CLASSES,
 } from '../../data/banyumasData';
-import { getDesaByKecamatan, getDesaStatusCounts } from '../../data/banyumasDesaData';
+import { getDesaByKecamatan, getDesaStatusCounts, type DesaData } from '../../data/banyumasDesaData';
 import {
     Search,
     ChevronDown,
@@ -43,8 +49,11 @@ const props = withDefaults(
         quantiles: number[];
         currentRole: 'publik' | 'dinas' | 'admin';
         selectedKecamatanId?: string;
+        desaList?: DesaData[];
         layerStates?: Record<string, boolean>;
         canManageLayers?: boolean;
+        thematicIntervals?: ThematicIntervalItem[];
+        ewsThresholds?: EwsThresholdPolicy & { ambang_kuning_min?: number };
     }>(),
     {
         currentRole: 'publik',
@@ -214,14 +223,64 @@ const diseaseDataYear = computed(() => {
     return (
         props.kecamatanList.find((k) => k.kasus_tahun)?.kasus_tahun ??
         props.kecamatanList.find((k) => k.tahun)?.tahun ??
-        2026
+        new Date().getFullYear()
     );
 });
 
+const activeEwsThresholds = computed(() => {
+    const kuningMin = props.ewsThresholds?.ambang_kuning_min ?? 1;
+    const kuningMaks = props.ewsThresholds?.ambang_kuning_maks ?? 5;
+    const merahMin = props.ewsThresholds?.ambang_merah_min ?? Math.max(kuningMaks + 1, 6);
+    const jendelaHari = props.ewsThresholds?.jendela_hari_aktif ?? 14;
+    const penyakitKode = props.ewsThresholds?.penyakit_kode ?? 'PMK & LSD';
+    return {
+        ambang_kuning_min: kuningMin,
+        ambang_kuning_maks: kuningMaks,
+        ambang_merah_min: merahMin,
+        jendela_hari_aktif: jendelaHari,
+        penyakit_kode: penyakitKode,
+    };
+});
+
+const hasCustomIntervals = computed(
+    () => Array.isArray(props.thematicIntervals) && props.thematicIntervals.length > 0
+);
+
+const isQualitativeMode = computed(
+    () => props.currentRole === 'publik' || props.kecamatanList.some((k) => k.is_qualitative_only)
+);
+
+const activeCategoryIntervals = computed<ThematicIntervalItem[]>(() => {
+    const kat = props.selectedMetric.kategori.toLowerCase();
+    const source = hasCustomIntervals.value ? props.thematicIntervals! : DEFAULT_5TIER_INTERVALS;
+    return getIntervalsByCategory(source, kat);
+});
+
+const legendBadgeLabel = computed(() => {
+    if (props.selectedMetric.kategori === 'Penyakit') {
+        return 'Kasus & Zona';
+    }
+    if (hasCustomIntervals.value) {
+        return `${activeCategoryIntervals.value.length} Kelas Interval`;
+    }
+    return '5 Kelas Kuantil';
+});
+
 const legendQuantileRanges = computed(() => {
-    const q = props.quantiles;
     const s = props.selectedMetric.satuan;
 
+    if (hasCustomIntervals.value || !props.quantiles || props.quantiles.length < 4) {
+        return [...activeCategoryIntervals.value]
+            .sort((a, b) => b.tier - a.tier)
+            .map((item) => ({
+                tier: item.tier,
+                color: item.color_hex || CHOROPLETH_DARK_CLASSES[item.tier] || CHOROPLETH_DARK_CLASSES[3],
+                label: item.label,
+                range: formatThematicRange({ ...item, satuan: s || item.satuan }, true),
+            }));
+    }
+
+    const q = props.quantiles;
     const q0 = q[0] ?? 50;
     const q1 = q[1] ?? 200;
     const q2 = q[2] ?? 500;
@@ -229,26 +288,31 @@ const legendQuantileRanges = computed(() => {
 
     return [
         {
+            tier: 5,
             color: CHOROPLETH_DARK_CLASSES[5],
             label: 'Sangat Tinggi',
             range: `> ${formatAngka(q3)} ${s}`,
         },
         {
+            tier: 4,
             color: CHOROPLETH_DARK_CLASSES[4],
             label: 'Tinggi',
             range: `${formatAngka(q2 + 1)} - ${formatAngka(q3)} ${s}`,
         },
         {
+            tier: 3,
             color: CHOROPLETH_DARK_CLASSES[3],
             label: 'Sedang',
             range: `${formatAngka(q1 + 1)} - ${formatAngka(q2)} ${s}`,
         },
         {
+            tier: 2,
             color: CHOROPLETH_DARK_CLASSES[2],
             label: 'Rendah',
             range: `${formatAngka(q0 + 1)} - ${formatAngka(q1)} ${s}`,
         },
         {
+            tier: 1,
             color: CHOROPLETH_DARK_CLASSES[1],
             label: 'Sangat Rendah',
             range: `1 - ${formatAngka(q0)} ${s}`,
@@ -263,7 +327,9 @@ const selectedKecamatan = computed(() => {
 
 const selectedKecamatanDesaStatus = computed(() => {
     if (!props.selectedKecamatanId) return null;
-    const desaList = getDesaByKecamatan(props.selectedKecamatanId);
+    const desaList = Array.isArray(props.desaList)
+        ? props.desaList
+        : getDesaByKecamatan(props.selectedKecamatanId);
     if (!desaList || desaList.length === 0) return null;
     const counts = getDesaStatusCounts(desaList);
     return {
@@ -275,9 +341,59 @@ const selectedKecamatanDesaStatus = computed(() => {
 // State Card D: Ranking & Relative Progress Bars
 const isAllRankingsOpen = ref(false);
 
-const sortedKecamatanList = computed(() => {
+function getMetricAliasKeys(metricId: string): string[] {
+    if (metricId === 'ayam_petelur') return ['ayam_petelur', 'ayam_telur'];
+    if (metricId === 'ayam_telur') return ['ayam_telur', 'ayam_petelur'];
+    return [metricId];
+}
+
+function getQualitativeTierFromMap(
+    tiers: Record<string, number> | undefined,
+    metricId: string,
+    fallbackKey?: string
+): number | undefined {
+    if (!tiers) return undefined;
+    for (const key of getMetricAliasKeys(metricId)) {
+        if (typeof tiers[key] === 'number') return tiers[key];
+    }
+    if (fallbackKey && typeof tiers[fallbackKey] === 'number') {
+        return tiers[fallbackKey];
+    }
+    return undefined;
+}
+
+function getKecamatanTierValue(kec: KecamatanData): number {
+    if (props.selectedMetric.kategori === 'Penyakit') {
+        const tierFromMap = getQualitativeTierFromMap(kec.qualitative_tiers, props.selectedMetric.id, 'penyakit');
+        if (typeof tierFromMap === 'number' && tierFromMap >= 1) {
+            return tierFromMap;
+        }
+        if (kec.zona === 'bahaya') return 5;
+        if (kec.zona === 'waspada') return 3;
+        return 1;
+    }
+
+    const tierFromMap = getQualitativeTierFromMap(
+        kec.qualitative_tiers,
+        props.selectedMetric.id,
+        props.selectedMetric.kategori.toLowerCase()
+    );
+    if (typeof tierFromMap === 'number' && tierFromMap >= 1) {
+        return tierFromMap;
+    }
+    return 0;
+}
+
+function getKecamatanRankValue(kec: KecamatanData): number {
+    if (kec.is_qualitative_only || (props.currentRole === 'publik' && kec.qualitative_tiers)) {
+        return getKecamatanTierValue(kec);
+    }
     const key = props.selectedMetric.id as keyof KecamatanData;
-    return [...props.kecamatanList].sort((a, b) => Number(b[key] || 0) - Number(a[key] || 0));
+    return Number(kec[key] || 0);
+}
+
+const sortedKecamatanList = computed(() => {
+    return [...props.kecamatanList].sort((a, b) => getKecamatanRankValue(b) - getKecamatanRankValue(a));
 });
 
 const displayedRankings = computed(() => {
@@ -285,14 +401,16 @@ const displayedRankings = computed(() => {
 });
 
 const maxVal = computed(() => {
-    const key = props.selectedMetric.id as keyof KecamatanData;
-    const vals = props.kecamatanList.map(k => Number(k[key]) || 0);
+    const vals = props.kecamatanList.map((k) => getKecamatanRankValue(k));
     return Math.max(...vals, 1);
 });
 
 function getProgressPercent(kec: KecamatanData): number {
-    const key = props.selectedMetric.id as keyof KecamatanData;
-    const val = Number(kec[key]) || 0;
+    if (kec.is_qualitative_only || (props.currentRole === 'publik' && kec.qualitative_tiers)) {
+        const tier = getKecamatanTierValue(kec);
+        return Math.min(Math.max(Math.round((tier / 5) * 100), 10), 100);
+    }
+    const val = getKecamatanRankValue(kec);
     return Math.min(Math.max(Math.round((val / maxVal.value) * 100), 2), 100);
 }
 
@@ -302,33 +420,59 @@ function getQualitativeTierLabel(kec: KecamatanData): string {
         if (kec.zona === 'waspada') return 'Zona Kuning';
         return 'Zona Hijau';
     }
+
+    if (kec.is_qualitative_only || kec.qualitative_tiers) {
+        const tierNum = getKecamatanTierValue(kec);
+        if (tierNum >= 1) {
+            const matched = activeCategoryIntervals.value.find((i) => i.tier === tierNum);
+            if (matched) return matched.label;
+            const fallbackLabels = ['Sangat Rendah', 'Rendah', 'Sedang', 'Tinggi', 'Sangat Tinggi'];
+            return fallbackLabels[tierNum - 1] || 'Sedang';
+        }
+    }
+
     const key = props.selectedMetric.id as keyof KecamatanData;
     const val = Number(kec[key]) || 0;
+    if (hasCustomIntervals.value) {
+        const resolved = resolveThematicTier(val, activeCategoryIntervals.value);
+        if (resolved) return resolved.label;
+    }
+
     const lvl = getClassLevel(val, props.quantiles);
+    const matched = activeCategoryIntervals.value.find((i) => i.tier === lvl);
+    if (matched) return matched.label;
     const labels = ['Sangat Rendah', 'Rendah', 'Sedang', 'Tinggi', 'Sangat Tinggi'];
     return labels[lvl - 1] || 'Sedang';
+}
+
+function getDesaCountForKecamatan(kecId: string): number {
+    if (Array.isArray(props.desaList) && props.desaList.length > 0) {
+        const count = props.desaList.filter((d) => String(d.kecamatan_id) === String(kecId)).length;
+        if (count > 0) return count;
+    }
+    return getDesaByKecamatan(kecId).length;
 }
 
 // Ringkasan Naratif
 const summaryText = computed(() => {
     const key = props.selectedMetric.id as keyof KecamatanData;
     const sorted = sortedKecamatanList.value;
-    const total = sorted.reduce((acc, curr) => acc + Number(curr[key] || 0), 0);
     const top = sorted[0];
 
     if (!top) return '';
 
     if (props.selectedMetric.kategori === 'Penyakit') {
-        if (props.currentRole === 'publik') {
+        if (isQualitativeMode.value) {
             return `Pemantauan kualitatif status zona ${props.selectedMetric.label} di Kabupaten Banyumas. Wilayah prioritas kewaspadaan saat ini meliputi ${top.nama}.`;
         }
         const totalBahaya = props.kecamatanList.filter(k => k.zona === 'bahaya').length;
         return `${totalBahaya} kecamatan masuk zona merah ${props.selectedMetric.label}. Paling tinggi di ${top.nama} (${top[key]} ${props.selectedMetric.satuan}).`;
     }
 
-    if (props.currentRole === 'publik') {
+    if (isQualitativeMode.value) {
         return `Sebaran kualitatif ${props.selectedMetric.label.toLowerCase()} di 27 kecamatan Kabupaten Banyumas. Sentra utama berada di ${top.nama}.`;
     } else {
+        const total = sorted.reduce((acc, curr) => acc + Number(curr[key] || 0), 0);
         return `Total ${formatAngka(total)} ${props.selectedMetric.satuan} ${props.selectedMetric.label}. Terpusat di ${top.nama} sejumlah ${formatAngka(Number(top[key]))} ${props.selectedMetric.satuan}.`;
     }
 });
@@ -549,15 +693,15 @@ function selectMetric(metric: MetricDefinition) {
                     <div class="flex items-center gap-2">
                         <h3 class="font-display font-semibold text-sm dark:text-[#F5F5F5] text-[#171B17]">Legenda</h3>
                         <span class="text-xs font-semibold dark:text-[#00D084] text-[#171B17] px-2 py-0.5 rounded-md dark:bg-[#00D084]/15 dark:border-[#00D084]/30 bg-[#F4F5F2] border border-[#E0E4DD]">
-                            {{ selectedMetric.kategori === 'Penyakit' ? 'Kasus & Zona' : '5 Kelas Kuantil' }}
+                            {{ legendBadgeLabel }}
                         </span>
                     </div>
                     <p class="text-xs dark:text-[#B8C0BC] text-[#5F675D] mt-0.5">
                         {{
                             selectedMetric.kategori === 'Penyakit'
                                 ? 'Status risiko wilayah & sebaran zona kewaspadaan.'
-                                : currentRole === 'publik'
-                                    ? `Klasifikasi kualitatif ${selectedMetric.label.toLowerCase()} (5 tingkat).`
+                                : isQualitativeMode
+                                    ? `Klasifikasi kualitatif ${selectedMetric.label.toLowerCase()} (${activeCategoryIntervals.length} tingkat).`
                                     : `Klasifikasi kuantitatif ${selectedMetric.label.toLowerCase()} (${selectedMetric.satuan}).`
                         }}
                     </p>
@@ -590,7 +734,7 @@ function selectMetric(metric: MetricDefinition) {
                             <span class="dark:text-[#F5F5F5] text-[#171B17] font-semibold">{{ item.label }}</span>
                         </div>
                         <span
-                            v-if="currentRole !== 'publik'"
+                            v-if="!isQualitativeMode"
                             class="dark:text-[#B3B3B3] text-[#6E776D] font-mono text-xs tabular-nums text-right"
                         >
                             {{ item.range }}
@@ -599,7 +743,7 @@ function selectMetric(metric: MetricDefinition) {
                             v-else
                             class="dark:text-[#8A948E] text-[#6E776D] text-[11px] font-medium text-right"
                         >
-                            Kelas {{ 5 - idx }}
+                            Kelas {{ item.tier ?? (5 - idx) }}
                         </span>
                     </div>
                 </div>
@@ -607,33 +751,50 @@ function selectMetric(metric: MetricDefinition) {
                 <!-- Legenda Kasus Penyakit (Simbol Proporsional & Pola Zona) -->
                 <div v-else class="space-y-2">
                     <div class="text-[11px] font-semibold dark:text-[#B3B3B3] text-[#6E776D] mb-1">Status Zona Wilayah (Tahun {{ diseaseDataYear }}):</div>
-                    <div class="flex items-center gap-2 text-xs">
-                        <span class="w-4 h-4 rounded border border-[#DC625F] bg-[#DC625F]/20 pattern-bahaya shrink-0"></span>
-                        <span class="text-[#DC625F] font-semibold">Zona Merah (Bahaya)</span>
+                    <div class="flex items-center justify-between gap-2 text-xs">
+                        <div class="flex items-center gap-2">
+                            <span class="w-4 h-4 rounded border border-[#DC625F] bg-[#DC625F]/20 pattern-bahaya shrink-0"></span>
+                            <span class="text-[#DC625F] font-semibold">Zona Merah (Bahaya)</span>
+                        </div>
+                        <span v-if="!isQualitativeMode" class="font-mono text-[11px] tabular-nums dark:text-[#B3B3B3] text-[#6E776D]">
+                            ≥ {{ activeEwsThresholds.ambang_merah_min }} kasus aktif
+                        </span>
                     </div>
-                    <div class="flex items-center gap-2 text-xs">
-                        <span class="w-4 h-4 rounded border border-[#E8B84C] bg-[#E8B84C]/20 pattern-waspada shrink-0"></span>
-                        <span class="text-[#E8B84C] font-semibold">Zona Kuning (Waspada)</span>
+                    <div class="flex items-center justify-between gap-2 text-xs">
+                        <div class="flex items-center gap-2">
+                            <span class="w-4 h-4 rounded border border-[#E8B84C] bg-[#E8B84C]/20 pattern-waspada shrink-0"></span>
+                            <span class="text-[#E8B84C] font-semibold">Zona Kuning (Waspada)</span>
+                        </div>
+                        <span v-if="!isQualitativeMode" class="font-mono text-[11px] tabular-nums dark:text-[#B3B3B3] text-[#6E776D]">
+                            {{ activeEwsThresholds.ambang_kuning_min }}-{{ activeEwsThresholds.ambang_kuning_maks }} kasus aktif
+                        </span>
                     </div>
-                    <div class="flex items-center gap-2 text-xs">
-                        <span class="w-4 h-4 rounded border border-[#20B88A] bg-[#20B88A]/20 shrink-0"></span>
-                        <span class="text-[#20B88A] font-semibold">Zona Hijau (Aman)</span>
+                    <div class="flex items-center justify-between gap-2 text-xs">
+                        <div class="flex items-center gap-2">
+                            <span class="w-4 h-4 rounded border border-[#20B88A] bg-[#20B88A]/20 shrink-0"></span>
+                            <span class="text-[#20B88A] font-semibold">Zona Hijau (Aman)</span>
+                        </div>
+                        <span v-if="!isQualitativeMode" class="font-mono text-[11px] tabular-nums dark:text-[#B3B3B3] text-[#6E776D]">
+                            0 kasus
+                        </span>
                     </div>
 
-                    <div v-if="currentRole !== 'publik'" class="pt-2 border-t dark:border-[#1E1E1E] border-[#E0E4DD] mt-2">
-                        <div class="text-[11px] font-semibold dark:text-[#B3B3B3] text-[#6E776D] mb-1">Ukuran Simbol Kasus:</div>
-                        <div class="flex items-center gap-3 text-xs dark:text-[#F5F5F5] text-[#171B17] tabular-nums">
+                    <div v-if="!isQualitativeMode" class="pt-2 border-t dark:border-[#1E1E1E] border-[#E0E4DD] mt-2">
+                        <div class="text-[11px] font-semibold dark:text-[#B3B3B3] text-[#6E776D] mb-1">
+                            Ambang Simbol Kasus ({{ activeEwsThresholds.penyakit_kode }} · {{ activeEwsThresholds.jendela_hari_aktif }} hari):
+                        </div>
+                        <div class="flex flex-wrap items-center gap-3 text-xs dark:text-[#F5F5F5] text-[#171B17] tabular-nums">
                             <div class="flex items-center gap-1.5">
-                                <span class="w-3 h-3 rounded-full bg-[#DC625F]/60 border border-[#DC625F]"></span>
-                                <span>1-3</span>
+                                <span class="w-3 h-3 rounded-full bg-[#20B88A]/60 border border-[#20B88A]"></span>
+                                <span>0 kasus</span>
                             </div>
                             <div class="flex items-center gap-1.5">
-                                <span class="w-4 h-4 rounded-full bg-[#DC625F]/60 border border-[#DC625F]"></span>
-                                <span>4-8</span>
+                                <span class="w-4 h-4 rounded-full bg-[#E8B84C]/60 border border-[#E8B84C]"></span>
+                                <span>{{ activeEwsThresholds.ambang_kuning_min }}-{{ activeEwsThresholds.ambang_kuning_maks }} kasus</span>
                             </div>
                             <div class="flex items-center gap-1.5">
                                 <span class="w-5 h-5 rounded-full bg-[#DC625F]/60 border border-[#DC625F]"></span>
-                                <span class="font-bold">≥ 9 kasus</span>
+                                <span class="font-bold">≥ {{ activeEwsThresholds.ambang_merah_min }} kasus</span>
                             </div>
                         </div>
                     </div>
@@ -734,11 +895,11 @@ function selectMetric(metric: MetricDefinition) {
                             </span>
                             <div class="flex flex-col text-left min-w-0">
                                 <span class="text-xs font-semibold dark:text-[#F5F5F5] text-[#171B17] truncate leading-tight">{{ kec.nama }}</span>
-                                <span class="text-xs dark:text-[#8A948E] text-[#5F675D] font-mono tabular-nums leading-tight">{{ getDesaByKecamatan(kec.id).length }} Desa</span>
+                                <span class="text-xs dark:text-[#8A948E] text-[#5F675D] font-mono tabular-nums leading-tight">{{ getDesaCountForKecamatan(kec.id) }} Desa</span>
                             </div>
                         </div>
 
-                        <div v-if="currentRole !== 'publik'" class="text-right shrink-0">
+                        <div v-if="!isQualitativeMode && !kec.is_qualitative_only" class="text-right shrink-0">
                             <span class="font-bold dark:text-[#00D084] text-[#171B17] font-mono text-xs tabular-nums">
                                 {{ formatAngka(Number(kec[selectedMetric.id as keyof KecamatanData])) }}
                             </span>

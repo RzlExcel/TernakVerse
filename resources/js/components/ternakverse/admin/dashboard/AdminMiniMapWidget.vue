@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
+import { ref, computed, inject, onMounted, onUnmounted, watch, type Ref } from 'vue';
 import { Compass, ChevronDown, ArrowRight } from 'lucide-vue-next';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
@@ -10,6 +10,7 @@ import {
     COLOR_CLASSES,
     type KecamatanData,
 } from '@/data/banyumasData';
+import type { AdminEwsThresholds } from '@/composables/ternakverse/admin/useAdminPortal';
 
 interface MiniMapProps {
     selectedCardId?: string;
@@ -25,6 +26,19 @@ const emit = defineEmits<{
     (e: 'openWebGis'): void;
     (e: 'open-web-gis'): void;
 }>();
+
+const injectedEwsThresholds = inject<Ref<AdminEwsThresholds> | AdminEwsThresholds | null>('adminEwsThresholds', null);
+
+const ewsThresholds = computed(() => {
+    const raw =
+        injectedEwsThresholds && typeof injectedEwsThresholds === 'object' && 'value' in injectedEwsThresholds
+            ? injectedEwsThresholds.value
+            : injectedEwsThresholds;
+    const kuningMin = Math.max(1, Number(raw?.ambang_kuning_min ?? 1));
+    const kuningMaks = Math.max(kuningMin, Number(raw?.ambang_kuning_maks ?? 5));
+    const merahMin = Math.max(kuningMaks + 1, Number(raw?.ambang_merah_min ?? 6));
+    return { kuningMin, kuningMaks, merahMin };
+});
 
 function handleOpenWebGis() {
     emit('openWebGis');
@@ -150,12 +164,14 @@ const legendTitle = computed(() => {
 
 const legendItems = computed<LegendItem[]>(() => {
     switch (activeMode.value) {
-        case 'card-penyakit':
+        case 'card-penyakit': {
+            const { kuningMin, kuningMaks, merahMin } = ewsThresholds.value;
             return [
-                { label: 'Bahaya (>=6)', color: '#DC625F' },
-                { label: 'Waspada (1-5)', color: '#E8B84C' },
+                { label: `Bahaya (>=${merahMin})`, color: '#DC625F' },
+                { label: `Waspada (${kuningMin}-${kuningMaks})`, color: '#E8B84C' },
                 { label: 'Aman (0 kasus)', color: '#00D084' },
             ];
+        }
         case 'card-fasilitas':
             return [
                 { label: 'Lengkap (>=3)', color: '#00D084' },
@@ -275,9 +291,10 @@ function getFeatureStyle(feature: any) {
     if (kec) {
         if (activeMode.value === 'card-penyakit') {
             const total = (kec.pmk || 0) + (kec.lsd || 0);
-            if (kec.zona === 'bahaya' || total >= 6) {
+            const { kuningMin, merahMin } = ewsThresholds.value;
+            if (kec.zona === 'bahaya' || total >= merahMin) {
                 fillColor = '#DC625F';
-            } else if (kec.zona === 'waspada' || total >= 1) {
+            } else if (kec.zona === 'waspada' || total >= kuningMin) {
                 fillColor = '#E8B84C';
             } else {
                 fillColor = '#00D084';
@@ -321,8 +338,11 @@ function getTooltipContent(feature: any): string {
     let detailHtml = '';
     if (activeMode.value === 'card-penyakit') {
         const total = (kec.pmk || 0) + (kec.lsd || 0);
-        const color = total >= 6 ? '#DC625F' : total >= 1 ? '#E8B84C' : '#00D084';
-        const zonaLabel = total >= 6 ? 'Bahaya' : total >= 1 ? 'Waspada' : 'Aman';
+        const { kuningMin, merahMin } = ewsThresholds.value;
+        const isBahaya = kec.zona === 'bahaya' || total >= merahMin;
+        const isWaspada = !isBahaya && (kec.zona === 'waspada' || total >= kuningMin);
+        const color = isBahaya ? '#DC625F' : isWaspada ? '#E8B84C' : '#00D084';
+        const zonaLabel = isBahaya ? 'Bahaya' : isWaspada ? 'Waspada' : 'Aman';
         detailHtml = `
             <div style="font-size:11px;color:${color};font-weight:600;margin-top:2px;">
                 PMK: ${escapeHtml(kec.pmk ?? 0)} · LSD: ${escapeHtml(kec.lsd ?? 0)} (Zona ${escapeHtml(zonaLabel)})

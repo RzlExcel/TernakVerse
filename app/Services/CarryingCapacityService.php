@@ -83,6 +83,21 @@ class CarryingCapacityService
     }
 
     /**
+     * Ambil seluruh faktor konversi Satuan Ternak (ST) dan pengali HMT dari kebijakan sistem.
+     *
+     * @return array{sapi: float, kambing_domba: float, unggas: float, hmt_multiplier: float}
+     */
+    public function getPolicyFactors(): array
+    {
+        return [
+            'sapi' => $this->readPolicyFloat(['policy.conversion_st_sapi', 'policy.st_sapi', 'policy.st_sapi_potong'], self::DEFAULT_ST_SAPI),
+            'kambing_domba' => $this->readPolicyFloat(['policy.conversion_st_kambing', 'policy.st_kambing'], self::DEFAULT_ST_KAMBING),
+            'unggas' => $this->readPolicyFloat(['policy.conversion_st_unggas', 'policy.st_unggas'], self::DEFAULT_ST_UNGGAS),
+            'hmt_multiplier' => $this->getHmtMultiplier(),
+        ];
+    }
+
+    /**
      * Konversi populasi ternak ke Satuan Ternak (ST) sesuai kebijakan dinamis Super Admin & standar Kementan/BPS.
      * - Sapi Potong / Sapi Perah / Kerbau = default 1.0 ST
      * - Kambing / Domba / Kambing Perah = default 0.14 ST
@@ -128,8 +143,9 @@ class CarryingCapacityService
     {
         $kecamatan = DB::table('kecamatan')->where('id', $kecamatanId)->first();
         $namaKecamatan = $kecamatan ? (string) $kecamatan->nama_kecamatan : "Kecamatan #{$kecamatanId}";
-        $rawHmt = $kecamatan ? (float) ($kecamatan->luas_hmt_ha ?? 0.0) : 0.0;
-        $luasHmtHa = $rawHmt > 0.0 ? round($rawHmt, 2) : 100.0;
+        $luasHmtHa = ($kecamatan !== null && $kecamatan->luas_hmt_ha !== null)
+            ? round((float) $kecamatan->luas_hmt_ha, 2)
+            : 100.0;
 
         $populasiRows = DB::table('populasi_ternak as p')
             ->join('desa as d', 'd.id', '=', 'p.desa_id')
@@ -222,8 +238,9 @@ class CarryingCapacityService
         foreach ($kecamatans as $kecamatan) {
             $kecId = (int) $kecamatan->id;
             $namaKec = (string) $kecamatan->nama_kecamatan;
-            $rawHmt = (float) ($kecamatan->luas_hmt_ha ?? 0.0);
-            $kecHmt = $rawHmt > 0.0 ? round($rawHmt, 2) : 100.0;
+            $kecHmt = $kecamatan->luas_hmt_ha !== null
+                ? round((float) $kecamatan->luas_hmt_ha, 2)
+                : 100.0;
 
             $rows = $populasiRows->get($kecId, collect());
             $kecSt = 0.0;

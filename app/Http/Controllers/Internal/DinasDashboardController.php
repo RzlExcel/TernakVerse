@@ -7,6 +7,7 @@ use App\Models\Desa;
 use App\Models\FasilitasRph;
 use App\Models\Kecamatan;
 use App\Models\User;
+use App\Services\CarryingCapacityService;
 use App\Services\DinasAnalyticsService;
 use App\Services\PermissionService;
 use App\Services\ReportBuilderService;
@@ -14,6 +15,7 @@ use App\Services\ZoningEngineService;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -25,12 +27,16 @@ class DinasDashboardController extends Controller
 
     protected ReportBuilderService $reportBuilder;
 
+    protected ZoningEngineService $zoningService;
+
     public function __construct(
         DinasAnalyticsService $analyticsService,
-        ReportBuilderService $reportBuilder
+        ReportBuilderService $reportBuilder,
+        ?ZoningEngineService $zoningService = null
     ) {
         $this->analyticsService = $analyticsService;
         $this->reportBuilder = $reportBuilder;
+        $this->zoningService = $zoningService ?? app(ZoningEngineService::class);
     }
 
     /**
@@ -116,9 +122,12 @@ class DinasDashboardController extends Controller
                     DB::raw("COALESCE(SUM(CASE WHEN k.kode = 'SAPI_POTONG' THEN pt.jumlah_total ELSE 0 END), 0) as pop_sapipotong"),
                     DB::raw("COALESCE(SUM(CASE WHEN k.kode = 'SAPI_PERAH' THEN pt.jumlah_total ELSE 0 END), 0) as pop_sapiperah"),
                     DB::raw("COALESCE(SUM(CASE WHEN k.kode = 'KAMBING' THEN pt.jumlah_total ELSE 0 END), 0) as pop_kambing"),
+                    DB::raw("COALESCE(SUM(CASE WHEN k.kode = 'KAMBING_PERAH' THEN pt.jumlah_total ELSE 0 END), 0) as pop_kambing_perah"),
                     DB::raw("COALESCE(SUM(CASE WHEN k.kode = 'DOMBA' THEN pt.jumlah_total ELSE 0 END), 0) as pop_domba"),
                     DB::raw("COALESCE(SUM(CASE WHEN k.kode = 'AYAM_POTONG' THEN pt.jumlah_total ELSE 0 END), 0) as pop_ayampotong"),
                     DB::raw("COALESCE(SUM(CASE WHEN k.kode = 'AYAM_TELUR' THEN pt.jumlah_total ELSE 0 END), 0) as pop_ayamtelur"),
+                    DB::raw('COALESCE(SUM(pt.jumlah_jantan), 0) as pop_jantan'),
+                    DB::raw('COALESCE(SUM(pt.jumlah_betina), 0) as pop_betina'),
                     DB::raw('COALESCE(SUM(pt.jumlah_total), 0) as pop_total')
                 )
                 ->get()
@@ -159,7 +168,17 @@ class DinasDashboardController extends Controller
             $produksiMap = $prodQuery->groupBy('d.kecamatan_id')
                 ->select(array_merge(
                     ['d.kecamatan_id'],
-                    $this->analyticsService->canonicalProductionSumExpressions('pt', 'kp', 'k', 'prod_daging', 'prod_susu', 'prod_telur')
+                    $this->analyticsService->canonicalProductionSumExpressions('pt', 'kp', 'k', 'prod_daging', 'prod_susu', 'prod_telur'),
+                    [
+                        DB::raw("COALESCE(SUM(CASE WHEN LOWER(kp.nama) = 'daging' AND k.kode IN ('SAPI_POTONG', 'SAPI_PERAH') THEN pt.jumlah_produksi ELSE 0 END), 0) as daging_sapi"),
+                        DB::raw("COALESCE(SUM(CASE WHEN LOWER(kp.nama) = 'daging' AND k.kode IN ('KAMBING', 'KAMBING_PERAH') THEN pt.jumlah_produksi ELSE 0 END), 0) as daging_kambing"),
+                        DB::raw("COALESCE(SUM(CASE WHEN LOWER(kp.nama) = 'daging' AND k.kode = 'DOMBA' THEN pt.jumlah_produksi ELSE 0 END), 0) as daging_domba"),
+                        DB::raw("COALESCE(SUM(CASE WHEN LOWER(kp.nama) = 'daging' AND k.kode IN ('AYAM_POTONG', 'AYAM_TELUR') THEN pt.jumlah_produksi ELSE 0 END), 0) as daging_ayam"),
+                        DB::raw("COALESCE(SUM(CASE WHEN LOWER(kp.nama) = 'susu' AND k.kode = 'SAPI_PERAH' THEN pt.jumlah_produksi ELSE 0 END), 0) as susu_sapi"),
+                        DB::raw("COALESCE(SUM(CASE WHEN LOWER(kp.nama) = 'susu' AND k.kode IN ('KAMBING', 'KAMBING_PERAH') THEN pt.jumlah_produksi ELSE 0 END), 0) as susu_kambing"),
+                        DB::raw("COALESCE(SUM(CASE WHEN LOWER(kp.nama) = 'susu' AND k.kode = 'DOMBA' THEN pt.jumlah_produksi ELSE 0 END), 0) as susu_domba"),
+                        DB::raw("COALESCE(SUM(CASE WHEN LOWER(kp.nama) = 'telur' AND k.kode = 'AYAM_TELUR' THEN pt.jumlah_produksi ELSE 0 END), 0) as telur_ayam"),
+                    ]
                 ))
                 ->get()
                 ->keyBy('kecamatan_id');
@@ -200,14 +219,42 @@ class DinasDashboardController extends Controller
                 }
             }
 
-            $rows = DB::table('v_kugi_administrasi_ar_peternakan as p')
-                ->leftJoin('v_kugi_administrasi_ar_penyakithewan as k', 'k.objectid', '=', 'p.objectid')
+            try {
+                $rows = DB::table('v_kugi_administrasi_ar_peternakan as p')
+                    ->leftJoin('v_kugi_administrasi_ar_penyakithewan as k', 'k.objectid', '=', 'p.objectid')
+                    ->select(
+                        'p.objectid', 'p.wadmkc', 'p.kdcpum',
+                        DB::raw($geomSelect)
+                    )
+                    ->orderBy('p.objectid')
+                    ->get();
+            } catch (\Throwable) {
+                $rows = Kecamatan::withGeoJson('geom')
+                    ->orderBy('id')
+                    ->get()
+                    ->map(static fn (Kecamatan $kec): object => (object) [
+                        'objectid' => $kec->id,
+                        'wadmkc' => $kec->nama_kecamatan,
+                        'kdcpum' => $kec->kode_kecamatan,
+                        'geojson' => $kec->geom,
+                    ]);
+            }
+
+            $kecamatanMetaMap = DB::table('kecamatan')
+                ->select('id', 'luas_hmt_ha', 'luas_wilayah_km2', 'srs_id', 'updated_at')
+                ->get()
+                ->keyBy('id');
+
+            $fasilitasMap = DB::table('fasilitas_rph')
+                ->groupBy('kecamatan_id')
                 ->select(
-                    'p.objectid', 'p.wadmkc', 'p.kdcpum',
-                    DB::raw($geomSelect)
+                    'kecamatan_id',
+                    DB::raw("COALESCE(SUM(CASE WHEN tipe_fasilitas = 'Puskeswan' THEN 1 ELSE 0 END), 0) as poskeswan"),
+                    DB::raw("COALESCE(SUM(CASE WHEN tipe_fasilitas = 'RPH' THEN 1 ELSE 0 END), 0) as rph"),
+                    DB::raw("COALESCE(SUM(CASE WHEN tipe_fasilitas = 'Pasar Hewan' THEN 1 ELSE 0 END), 0) as pasar_hewan")
                 )
-                ->orderBy('p.objectid')
-                ->get();
+                ->get()
+                ->keyBy('kecamatan_id');
 
             // 6. Ambil interval kuantil choropleth untuk pewarnaan dinamis
             $targetKomoditas = $normalizedKomoditas !== '' ? $normalizedKomoditas : 'SAPI_POTONG';
@@ -218,22 +265,27 @@ class DinasDashboardController extends Controller
                 $choroLookup = $this->buildMultiYearChoroplethLookup($rows, $populasiMap, $targetKomoditas);
             }
 
-            $ewsThresholds = app(ZoningEngineService::class)->getThresholds();
+            $ewsThresholds = $this->zoningService->getThresholds();
             $ambangMerahMin = $ewsThresholds['ambang_merah_min'];
             $ambangKuningMin = $ewsThresholds['ambang_kuning_min'];
 
-            $features = $rows->map(function ($row) use ($normalizedKomoditas, $choroLookup, $populasiMap, $kasusMap, $produksiMap, $zonaMap, $ambangMerahMin, $ambangKuningMin, $canPop, $canProd, $canDisease, $canEws) {
+            $features = $rows->map(function ($row) use ($normalizedKomoditas, $choroLookup, $populasiMap, $kasusMap, $produksiMap, $zonaMap, $kecamatanMetaMap, $fasilitasMap, $ambangMerahMin, $ambangKuningMin, $canPop, $canProd, $canDisease, $canEws) {
                 $kecId = (int) $row->objectid;
                 $popInfo = $populasiMap->get($kecId);
                 $kasusInfo = $kasusMap->get($kecId);
                 $zonaInfo = $zonaMap->get($kecId);
+                $kecInfo = $kecamatanMetaMap->get($kecId);
+                $fasInfo = $fasilitasMap->get($kecId);
 
                 $popSapiPotong = (int) ($popInfo->pop_sapipotong ?? 0);
                 $popSapiPerah = (int) ($popInfo->pop_sapiperah ?? 0);
                 $popKambing = (int) ($popInfo->pop_kambing ?? 0);
+                $popKambingPerah = (int) ($popInfo->pop_kambing_perah ?? 0);
                 $popDomba = (int) ($popInfo->pop_domba ?? 0);
                 $popAyamPotong = (int) ($popInfo->pop_ayampotong ?? 0);
                 $popAyamTelur = (int) ($popInfo->pop_ayamtelur ?? 0);
+                $popJantan = (int) ($popInfo->pop_jantan ?? 0);
+                $popBetina = (int) ($popInfo->pop_betina ?? 0);
                 $popTotal = (int) ($popInfo->pop_total ?? 0);
 
                 $kasusPmk = (int) ($kasusInfo->kasus_pmk ?? 0);
@@ -260,6 +312,7 @@ class DinasDashboardController extends Controller
                     'SAPI_POTONG' => $popSapiPotong,
                     'SAPI_PERAH' => $popSapiPerah,
                     'KAMBING' => $popKambing,
+                    'KAMBING_PERAH' => $popKambingPerah,
                     'DOMBA' => $popDomba,
                     'AYAM_POTONG' => $popAyamPotong,
                     'AYAM_TELUR' => $popAyamTelur,
@@ -278,6 +331,10 @@ class DinasDashboardController extends Controller
                     $geometry = is_string($row->geojson) ? json_decode($row->geojson, true) : (is_array($row->geojson) ? $row->geojson : null);
                 }
 
+                $poskeswanCount = (int) ($fasInfo->poskeswan ?? 0);
+                $rphCount = (int) ($fasInfo->rph ?? 0);
+                $pasarHewanCount = (int) ($fasInfo->pasar_hewan ?? 0);
+
                 return [
                     'type' => 'Feature',
                     'id' => $kecId,
@@ -288,6 +345,18 @@ class DinasDashboardController extends Controller
                         'kode_kecamatan' => (string) $row->kdcpum,
                         'wadmkc' => $row->wadmkc,
                         'nama_kecamatan' => $row->wadmkc,
+                        'luas_hmt_ha' => $kecInfo && $kecInfo->luas_hmt_ha !== null ? round((float) $kecInfo->luas_hmt_ha, 2) : null,
+                        'luas_wilayah_km2' => $kecInfo && $kecInfo->luas_wilayah_km2 !== null ? round((float) $kecInfo->luas_wilayah_km2, 2) : null,
+                        'srs_id' => $kecInfo->srs_id ?? 'EPSG:4326',
+                        'last_updated' => $kecInfo && $kecInfo->updated_at ? Carbon::parse($kecInfo->updated_at)->toIso8601String() : null,
+                        'poskeswan' => $poskeswanCount,
+                        'rph' => $rphCount,
+                        'pasar_hewan' => $pasarHewanCount,
+                        'fasilitas' => [
+                            'poskeswan' => $poskeswanCount,
+                            'rph' => $rphCount,
+                            'pasar_hewan' => $pasarHewanCount,
+                        ],
                         'total_populasi' => $canPop ? $populasiNilai : null,
                         'populasi_terpilih' => $canPop ? $populasiNilai : null,
                         'produksi_daging_kg' => $canProd ? round($dagingKg, 2) : null,
@@ -301,15 +370,26 @@ class DinasDashboardController extends Controller
                             'sapi_potong' => $popSapiPotong,
                             'sapi_perah' => $popSapiPerah,
                             'kambing' => $popKambing,
+                            'kambing_perah' => $popKambingPerah,
                             'domba' => $popDomba,
                             'ayam_potong' => $popAyamPotong,
                             'ayam_telur' => $popAyamTelur,
+                            'jantan' => $popJantan,
+                            'betina' => $popBetina,
                             'total' => $popTotal,
                         ] : null,
                         'produksi' => $canProd ? [
                             'daging_kg' => round($dagingKg, 2),
                             'susu_liter' => round($susuLiter, 2),
                             'telur_butir' => round($telurButir, 2),
+                            'daging_sapi' => round((float) ($prodInfo->daging_sapi ?? 0), 2),
+                            'daging_kambing' => round((float) ($prodInfo->daging_kambing ?? 0), 2),
+                            'daging_domba' => round((float) ($prodInfo->daging_domba ?? 0), 2),
+                            'daging_ayam' => round((float) ($prodInfo->daging_ayam ?? 0), 2),
+                            'susu_sapi' => round((float) ($prodInfo->susu_sapi ?? 0), 2),
+                            'susu_kambing' => round((float) ($prodInfo->susu_kambing ?? 0), 2),
+                            'susu_domba' => round((float) ($prodInfo->susu_domba ?? 0), 2),
+                            'telur_ayam' => round((float) ($prodInfo->telur_ayam ?? 0), 2),
                         ] : null,
                         'kesehatan_hewan' => $canDisease ? [
                             'kasus_pmk' => $kasusPmk,
@@ -327,7 +407,166 @@ class DinasDashboardController extends Controller
                 ];
             });
 
-            return response()->json([
+            // 7. Hitung metadata YoY growth & surveilans Antraks
+            $popGrowth = null;
+            $prodGrowth = null;
+            if ($tahunInt !== null) {
+                $prevTahun = $tahunInt - 1;
+                if ($canPop) {
+                    $prevPopRow = DB::table('populasi_ternak')
+                        ->where('tahun', $prevTahun)
+                        ->when($triwulan !== null, fn ($q) => $q->where('triwulan', $triwulan))
+                        ->selectRaw('COUNT(*) as row_count, COALESCE(SUM(jumlah_total), 0) as total_pop')
+                        ->first();
+                    $currPopTotal = (float) $populasiMap->sum('pop_total');
+                    if ($prevPopRow && (int) $prevPopRow->row_count > 0 && (float) $prevPopRow->total_pop > 0) {
+                        $popGrowth = round((($currPopTotal - (float) $prevPopRow->total_pop) / (float) $prevPopRow->total_pop) * 100, 1);
+                    }
+                }
+                if ($canProd) {
+                    $prevProdQuery = DB::table('produksi_ternak as pt')
+                        ->join('kategori_produksi as kp', 'kp.id', '=', 'pt.kategori_produksi_id')
+                        ->join('komoditas as k', 'k.id', '=', 'pt.komoditas_id')
+                        ->where('pt.tahun', $prevTahun)
+                        ->when($triwulan !== null, fn ($q) => $q->where('pt.triwulan', $triwulan))
+                        ->when(! $isAllKomoditas, fn ($q) => $q->where('k.kode', '=', $normalizedKomoditas));
+                    $this->analyticsService->applyCanonicalProductionFilter($prevProdQuery, 'kp', 'k');
+                    $prevProdRow = $prevProdQuery
+                        ->selectRaw('COUNT(*) as row_count, COALESCE(SUM(pt.jumlah_produksi), 0) as total_prod')
+                        ->first();
+                    $currProdTotal = (float) $produksiMap->sum(fn ($p) => (float) ($p->prod_daging ?? 0) + (float) ($p->prod_susu ?? 0) + (float) ($p->prod_telur ?? 0));
+                    if ($prevProdRow && (int) $prevProdRow->row_count > 0 && (float) $prevProdRow->total_prod > 0) {
+                        $prodGrowth = round((($currProdTotal - (float) $prevProdRow->total_prod) / (float) $prevProdRow->total_prod) * 100, 1);
+                    }
+                }
+            }
+
+            $surveilansAntraks = null;
+            if ($canDisease) {
+                $antraksAktif = (int) DB::table('kasus_penyakit as kp')
+                    ->join('penyakit as py', 'py.id', '=', 'kp.penyakit_id')
+                    ->where(function ($q) {
+                        $q->whereRaw("UPPER(py.kode) = 'ANTRAKS'")
+                            ->orWhereRaw("LOWER(py.nama) LIKE '%antraks%'");
+                    })
+                    ->when($tahunInt !== null, fn ($q) => $q->where('kp.tahun', '=', $tahunInt))
+                    ->when($triwulan !== null, fn ($q) => $q->where('kp.triwulan', '=', $triwulan))
+                    ->sum('kp.kasus_aktif');
+
+                $surveilansAntraks = $antraksAktif === 0
+                    ? 'Bebas Antraks'
+                    : "Waspada Antraks ({$antraksAktif} Kasus)";
+            }
+
+            // 8. Opsional ?include_desa=1 untuk memuat metrik seluruh 331 desa
+            $includeDesa = filter_var($request->query('include_desa', false), FILTER_VALIDATE_BOOLEAN);
+            $desaPayload = null;
+            if ($includeDesa) {
+                $allDesas = DB::table('desa')
+                    ->select('id', 'kecamatan_id', 'kode_desa', 'nama_desa', 'jenis')
+                    ->orderBy('kecamatan_id')
+                    ->orderBy('id')
+                    ->get();
+
+                $desaPopMap = $canPop ? DB::table('populasi_ternak as pt')
+                    ->join('komoditas as k', 'k.id', '=', 'pt.komoditas_id')
+                    ->when($tahunInt !== null, fn ($q) => $q->where('pt.tahun', '=', $tahunInt))
+                    ->when($triwulan !== null, fn ($q) => $q->where('pt.triwulan', '=', $triwulan))
+                    ->groupBy('pt.desa_id')
+                    ->select(
+                        'pt.desa_id',
+                        DB::raw("COALESCE(SUM(CASE WHEN k.kode = 'SAPI_POTONG' THEN pt.jumlah_total ELSE 0 END), 0) as pop_sapipotong"),
+                        DB::raw("COALESCE(SUM(CASE WHEN k.kode = 'SAPI_PERAH' THEN pt.jumlah_total ELSE 0 END), 0) as pop_sapiperah"),
+                        DB::raw("COALESCE(SUM(CASE WHEN k.kode = 'KAMBING' THEN pt.jumlah_total ELSE 0 END), 0) as pop_kambing"),
+                        DB::raw("COALESCE(SUM(CASE WHEN k.kode = 'KAMBING_PERAH' THEN pt.jumlah_total ELSE 0 END), 0) as pop_kambing_perah"),
+                        DB::raw("COALESCE(SUM(CASE WHEN k.kode = 'DOMBA' THEN pt.jumlah_total ELSE 0 END), 0) as pop_domba"),
+                        DB::raw("COALESCE(SUM(CASE WHEN k.kode = 'AYAM_POTONG' THEN pt.jumlah_total ELSE 0 END), 0) as pop_ayampotong"),
+                        DB::raw("COALESCE(SUM(CASE WHEN k.kode = 'AYAM_TELUR' THEN pt.jumlah_total ELSE 0 END), 0) as pop_ayamtelur"),
+                        DB::raw('COALESCE(SUM(pt.jumlah_jantan), 0) as pop_jantan'),
+                        DB::raw('COALESCE(SUM(pt.jumlah_betina), 0) as pop_betina'),
+                        DB::raw('COALESCE(SUM(pt.jumlah_total), 0) as pop_total')
+                    )
+                    ->get()
+                    ->keyBy('desa_id') : collect();
+
+                $desaProdMap = collect();
+                if ($canProd) {
+                    $desaProdQuery = DB::table('produksi_ternak as pt')
+                        ->join('kategori_produksi as kp', 'kp.id', '=', 'pt.kategori_produksi_id')
+                        ->join('komoditas as k', 'k.id', '=', 'pt.komoditas_id')
+                        ->when($tahunInt !== null, fn ($q) => $q->where('pt.tahun', '=', $tahunInt))
+                        ->when($triwulan !== null, fn ($q) => $q->where('pt.triwulan', '=', $triwulan))
+                        ->when(! $isAllKomoditas, fn ($q) => $q->where('k.kode', '=', $normalizedKomoditas));
+                    $this->analyticsService->applyCanonicalProductionFilter($desaProdQuery, 'kp', 'k');
+                    $desaProdMap = $desaProdQuery
+                        ->groupBy('pt.desa_id')
+                        ->select(array_merge(
+                            ['pt.desa_id'],
+                            $this->analyticsService->canonicalProductionSumExpressions('pt', 'kp', 'k', 'prod_daging', 'prod_susu', 'prod_telur')
+                        ))
+                        ->get()
+                        ->keyBy('desa_id');
+                }
+
+                $desaKasusMap = ($canDisease || $canEws) ? DB::table('kasus_penyakit as kp')
+                    ->join('penyakit as py', 'py.id', '=', 'kp.penyakit_id')
+                    ->when($tahunInt !== null, fn ($q) => $q->where('kp.tahun', '=', $tahunInt))
+                    ->when($triwulan !== null, fn ($q) => $q->where('kp.triwulan', '=', $triwulan))
+                    ->groupBy('kp.desa_id')
+                    ->select(
+                        'kp.desa_id',
+                        DB::raw("COALESCE(SUM(CASE WHEN py.kode = 'PMK' THEN kp.kasus_positif ELSE 0 END), 0) as kasus_pmk"),
+                        DB::raw("COALESCE(SUM(CASE WHEN py.kode = 'LSD' THEN kp.kasus_positif ELSE 0 END), 0) as kasus_lsd"),
+                        DB::raw('COALESCE(SUM(kp.kasus_positif), 0) as total_kasus'),
+                        DB::raw('COALESCE(SUM(kp.kasus_aktif), 0) as kasus_aktif'),
+                        DB::raw('MAX(CASE WHEN kp.kasus_positif > 0 OR kp.kasus_aktif > 0 THEN kp.tahun ELSE NULL END) as kasus_tahun')
+                    )
+                    ->get()
+                    ->keyBy('desa_id') : collect();
+
+                $desaPayload = $allDesas->map(function ($desa) use ($desaPopMap, $desaProdMap, $desaKasusMap, $ambangMerahMin, $ambangKuningMin, $canPop, $canProd, $canDisease, $canEws) {
+                    $pop = $desaPopMap->get($desa->id);
+                    $prod = $desaProdMap->get($desa->id);
+                    $kasus = $desaKasusMap->get($desa->id);
+                    $kasusAktif = (int) ($kasus->kasus_aktif ?? 0);
+                    $statusEws = $kasusAktif >= $ambangMerahMin ? 'MERAH' : ($kasusAktif >= $ambangKuningMin ? 'KUNING' : 'HIJAU');
+
+                    return [
+                        'id' => (int) $desa->id,
+                        'kecamatan_id' => (int) $desa->kecamatan_id,
+                        'kode_desa' => (string) $desa->kode_desa,
+                        'nama_desa' => (string) $desa->nama_desa,
+                        'jenis' => (string) $desa->jenis,
+                        'status_zonasi_ews' => $canEws ? $statusEws : null,
+                        'populasi' => $canPop ? [
+                            'sapi_potong' => (int) ($pop->pop_sapipotong ?? 0),
+                            'sapi_perah' => (int) ($pop->pop_sapiperah ?? 0),
+                            'kambing' => (int) ($pop->pop_kambing ?? 0),
+                            'kambing_perah' => (int) ($pop->pop_kambing_perah ?? 0),
+                            'domba' => (int) ($pop->pop_domba ?? 0),
+                            'ayam_potong' => (int) ($pop->pop_ayampotong ?? 0),
+                            'ayam_telur' => (int) ($pop->pop_ayamtelur ?? 0),
+                            'jantan' => (int) ($pop->pop_jantan ?? 0),
+                            'betina' => (int) ($pop->pop_betina ?? 0),
+                            'total' => (int) ($pop->pop_total ?? 0),
+                        ] : null,
+                        'produksi' => $canProd ? [
+                            'daging_kg' => round((float) ($prod->prod_daging ?? 0), 2),
+                            'susu_liter' => round((float) ($prod->prod_susu ?? 0), 2),
+                            'telur_butir' => round((float) ($prod->prod_telur ?? 0), 2),
+                        ] : null,
+                        'kesehatan_hewan' => $canDisease ? [
+                            'kasus_pmk' => (int) ($kasus->kasus_pmk ?? 0),
+                            'kasus_lsd' => (int) ($kasus->kasus_lsd ?? 0),
+                            'total_kasus' => (int) ($kasus->total_kasus ?? 0),
+                            'kasus_aktif' => $kasusAktif,
+                            'kasus_tahun' => ($kasus && $kasus->kasus_tahun !== null) ? (int) $kasus->kasus_tahun : null,
+                        ] : null,
+                    ];
+                })->values()->all();
+            }
+
+            $responsePayload = [
                 'type' => 'FeatureCollection',
                 'metadata' => [
                     'kabupaten' => 'Banyumas',
@@ -335,13 +574,30 @@ class DinasDashboardController extends Controller
                     'srs' => 'EPSG:4326',
                     'standar' => 'KUGI 2.1 (ADMINISTRASI_AR_PETERNAKAN)',
                     'tahun' => $tahun,
+                    'available_years' => $this->analyticsService->getAvailableYears(),
                     'periode' => ['tahun' => $tahun, 'triwulan' => $triwulan],
                     'filter_komoditas' => $komoditasKode,
                     'choropleth_legend' => DinasAnalyticsService::CHOROPLETH_PALETTE,
+                    'thematic_intervals' => $this->analyticsService->getActiveThematicIntervals(),
+                    'conversion_factors' => app(CarryingCapacityService::class)->getPolicyFactors(),
+                    'ews_thresholds' => $ewsThresholds,
+                    'kpi_growth' => [
+                        'populasi' => $popGrowth,
+                        'produksi' => $prodGrowth,
+                    ],
+                    'surveilans_antraks' => $surveilansAntraks,
+                    'include_desa' => $includeDesa,
                     'updated_at' => now()->toIso8601String(),
                 ],
                 'features' => $features,
-            ]);
+            ];
+
+            if ($includeDesa) {
+                $responsePayload['desa'] = $desaPayload;
+                $responsePayload['metadata']['total_desa'] = count($desaPayload);
+            }
+
+            return response()->json($responsePayload);
         } catch (\Throwable $e) {
             Log::error('DinasDashboardController@getPetaKabupaten failed', [
                 'error' => $e->getMessage(),
@@ -355,7 +611,8 @@ class DinasDashboardController extends Controller
     }
 
     /**
-     * Hitung klasifikasi 5 kelas kuantil choropleth untuk agregasi multi-tahun (?tahun=all).
+     * Hitung klasifikasi 5 kelas choropleth untuk agregasi multi-tahun (?tahun=all)
+     * menggunakan DB thematic_intervals dengan fallback kuantil.
      */
     protected function buildMultiYearChoroplethLookup($rows, $populasiMap, string $targetKomoditas)
     {
@@ -367,11 +624,50 @@ class DinasDashboardController extends Controller
                 'SAPI_POTONG' => $popInfo->pop_sapipotong ?? 0,
                 'SAPI_PERAH' => $popInfo->pop_sapiperah ?? 0,
                 'KAMBING' => $popInfo->pop_kambing ?? 0,
+                'KAMBING_PERAH' => $popInfo->pop_kambing_perah ?? 0,
                 'DOMBA' => $popInfo->pop_domba ?? 0,
                 'AYAM_POTONG' => $popInfo->pop_ayampotong ?? 0,
                 'AYAM_TELUR' => $popInfo->pop_ayamtelur ?? 0,
                 default => $popInfo->pop_total ?? 0,
             };
+        }
+
+        $activeIntervals = $this->analyticsService->getActiveThematicIntervals('populasi');
+        if (! empty($activeIntervals)) {
+            usort($activeIntervals, static fn (array $a, array $b): int => (int) $a['tier'] <=> (int) $b['tier']);
+            $lookup = [];
+            foreach ($valuesByKec as $kecId => $val) {
+                $matched = $activeIntervals[0];
+                $found = false;
+                foreach ($activeIntervals as $tier) {
+                    $min = (float) $tier['min_value'];
+                    $max = $tier['max_value'] !== null ? (float) $tier['max_value'] : null;
+                    if ($val >= $min && ($max === null || $val <= $max)) {
+                        $matched = $tier;
+                        $found = true;
+                        break;
+                    }
+                }
+                if (! $found) {
+                    foreach ($activeIntervals as $tier) {
+                        if ($val >= (float) $tier['min_value']) {
+                            $matched = $tier;
+                        }
+                    }
+                }
+
+                $tierNum = (int) $matched['tier'];
+                $lookup[$kecId] = [
+                    'kecamatan_id' => $kecId,
+                    'nilai' => (int) $val,
+                    'class_tier' => $tierNum,
+                    'color_hex' => (string) $matched['color_hex'],
+                    'color_class' => DinasAnalyticsService::CHOROPLETH_PALETTE[$tierNum]['class'] ?? "choro-q{$tierNum}",
+                    'label' => (string) $matched['label'],
+                ];
+            }
+
+            return collect($lookup);
         }
 
         $sorted = array_values($valuesByKec);
@@ -427,50 +723,221 @@ class DinasDashboardController extends Controller
     /**
      * Mengembalikan rincian geospasial drill-down: Poligon Kecamatan + Titik Balai Desa + Fasilitas RPH.
      */
-    public function getDrilldownKecamatan(int $kecamatanId, Request $request): JsonResponse
+    public function getDrilldownKecamatan(string $kecamatanId, Request $request): JsonResponse
     {
-        try {
-            $rawTahun = $request->query('tahun');
-            $tahun = (is_numeric($rawTahun) && (int) $rawTahun > 0) ? (int) $rawTahun : (int) date('Y');
-            $triwulan = $this->normalizeTriwulan($request->query('triwulan'));
+        $rawTahun = $request->query('tahun');
+        if ($rawTahun !== null && ! is_scalar($rawTahun)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Parameter tahun tidak valid.',
+                'errors' => ['tahun' => ['Parameter tahun harus berupa tahun 4 digit (2020-2035) atau "all".']],
+            ], 422);
+        }
 
+        $tahun = (int) date('Y');
+        $tahunInt = (int) date('Y');
+        if ($request->has('tahun') && $rawTahun !== null) {
+            $trimmedTahun = strtolower(trim((string) $rawTahun));
+            if (in_array($trimmedTahun, ['all', 'semua', ''], true)) {
+                $tahun = 'all';
+                $tahunInt = null;
+            } elseif (preg_match('/^\d{4}$/', $trimmedTahun) === 1) {
+                $parsedTahun = (int) $trimmedTahun;
+                if ($parsedTahun < 2020 || $parsedTahun > 2035) {
+                    return response()->json([
+                        'status' => 'error',
+                        'message' => 'Parameter tahun di luar rentang yang diizinkan (2020-2035).',
+                        'errors' => ['tahun' => ['Parameter tahun harus antara 2020 dan 2035.']],
+                    ], 422);
+                }
+                $tahun = $parsedTahun;
+                $tahunInt = $parsedTahun;
+            } else {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Parameter tahun tidak valid.',
+                    'errors' => ['tahun' => ['Parameter tahun harus berupa tahun 4 digit (2020-2035) atau "all".']],
+                ], 422);
+            }
+        }
+
+        $rawTriwulan = $request->query('triwulan');
+        if ($rawTriwulan !== null && ! is_scalar($rawTriwulan)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Parameter triwulan tidak valid.',
+                'errors' => ['triwulan' => ['Parameter triwulan harus berupa angka 1-4 atau "all".']],
+            ], 422);
+        }
+
+        $triwulan = null;
+        if ($rawTriwulan !== null) {
+            $trimmedTriwulan = strtolower(trim((string) $rawTriwulan));
+            if (! in_array($trimmedTriwulan, ['all', 'semua', ''], true)) {
+                if (preg_match('/^[1-4]$/', $trimmedTriwulan) !== 1) {
+                    return response()->json([
+                        'status' => 'error',
+                        'message' => 'Parameter triwulan tidak valid.',
+                        'errors' => ['triwulan' => ['Parameter triwulan harus berupa angka 1-4 atau "all".']],
+                    ], 422);
+                }
+                $triwulan = (int) $trimmedTriwulan;
+            }
+        }
+
+        try {
             $principal = $this->resolvePermissionPrincipal($request);
             $permissionService = app(PermissionService::class);
             $canPop = $principal !== null && $permissionService->hasPermission($principal, 'population.view');
+            $canProd = $principal !== null && $permissionService->hasPermission($principal, 'production.view');
             $canDisease = $principal !== null && $permissionService->hasPermission($principal, 'disease.view');
+            $canEws = $principal !== null && $permissionService->hasPermission($principal, 'ews.view');
 
-            $kecamatan = Kecamatan::withGeoJson('geom')->findOrFail($kecamatanId);
+            $rawIdentifier = trim($kecamatanId);
+            $kecamatan = null;
+            if ($rawIdentifier !== '') {
+                $baseQuery = Kecamatan::withGeoJson('geom');
+                if (ctype_digit($rawIdentifier)) {
+                    $kecamatan = (clone $baseQuery)->where('id', (int) $rawIdentifier)->first();
+                    if (! $kecamatan) {
+                        $kecamatan = (clone $baseQuery)
+                            ->where(function ($q) use ($rawIdentifier) {
+                                $q->where('kode_kecamatan', $rawIdentifier)
+                                    ->orWhereRaw("REPLACE(kode_kecamatan, '.', '') = ?", [$rawIdentifier]);
+                            })
+                            ->first();
+                    }
+                } else {
+                    $normalizedSlug = strtolower($rawIdentifier);
+                    $slugAliases = [
+                        'pwt_selatan' => 'purwokerto_selatan',
+                        'pwt_utara' => 'purwokerto_utara',
+                        'pwt_barat' => 'purwokerto_barat',
+                        'pwt_timur' => 'purwokerto_timur',
+                        'banyumas_kec' => 'banyumas',
+                    ];
+                    $normalizedSlug = $slugAliases[$normalizedSlug] ?? $normalizedSlug;
+                    $normalizedDotsRemoved = str_replace('.', '', $rawIdentifier);
+                    $kecamatan = (clone $baseQuery)
+                        ->where(function ($q) use ($rawIdentifier, $normalizedDotsRemoved, $normalizedSlug) {
+                            $q->where('kode_kecamatan', $rawIdentifier)
+                                ->orWhereRaw("REPLACE(kode_kecamatan, '.', '') = ?", [$normalizedDotsRemoved])
+                                ->orWhereRaw("LOWER(REPLACE(nama_kecamatan, ' ', '_')) = ?", [$normalizedSlug])
+                                ->orWhereRaw('LOWER(nama_kecamatan) = ?', [$normalizedSlug]);
+                        })
+                        ->first();
+                }
+            }
 
-            // Ambil titik balai desa dengan agregasi populasi & penyakit tingkat desa
-            $desaList = Desa::where('kecamatan_id', $kecamatanId)
+            if (! $kecamatan) {
+                throw (new ModelNotFoundException)->setModel(Kecamatan::class, [$kecamatanId]);
+            }
+
+            // Ambil titik balai desa dengan agregasi populasi, produksi & penyakit tingkat desa
+            $desaList = Desa::where('kecamatan_id', $kecamatan->id)
                 ->withGeoJson('titik_balai_desa')
                 ->get();
 
             $desaIds = $desaList->pluck('id');
 
-            $popTotals = $canPop
-                ? DB::table('populasi_ternak')
-                    ->whereIn('desa_id', $desaIds)
-                    ->where('tahun', $tahun)
-                    ->when($triwulan !== null, fn ($q) => $q->where('triwulan', $triwulan))
-                    ->groupBy('desa_id')
-                    ->select('desa_id', DB::raw('SUM(jumlah_total) as total'))
-                    ->pluck('total', 'desa_id')
+            $populasiMap = ($canPop && $desaIds->isNotEmpty())
+                ? DB::table('populasi_ternak as pt')
+                    ->join('komoditas as k', 'k.id', '=', 'pt.komoditas_id')
+                    ->whereIn('pt.desa_id', $desaIds)
+                    ->when($tahunInt !== null, fn ($q) => $q->where('pt.tahun', '=', $tahunInt))
+                    ->when($triwulan !== null, fn ($q) => $q->where('pt.triwulan', '=', $triwulan))
+                    ->groupBy('pt.desa_id')
+                    ->select(
+                        'pt.desa_id',
+                        DB::raw("COALESCE(SUM(CASE WHEN k.kode = 'SAPI_POTONG' THEN pt.jumlah_total ELSE 0 END), 0) as pop_sapipotong"),
+                        DB::raw("COALESCE(SUM(CASE WHEN k.kode = 'SAPI_PERAH' THEN pt.jumlah_total ELSE 0 END), 0) as pop_sapiperah"),
+                        DB::raw("COALESCE(SUM(CASE WHEN k.kode = 'KAMBING' THEN pt.jumlah_total ELSE 0 END), 0) as pop_kambing"),
+                        DB::raw("COALESCE(SUM(CASE WHEN k.kode = 'KAMBING_PERAH' THEN pt.jumlah_total ELSE 0 END), 0) as pop_kambing_perah"),
+                        DB::raw("COALESCE(SUM(CASE WHEN k.kode = 'DOMBA' THEN pt.jumlah_total ELSE 0 END), 0) as pop_domba"),
+                        DB::raw("COALESCE(SUM(CASE WHEN k.kode = 'AYAM_POTONG' THEN pt.jumlah_total ELSE 0 END), 0) as pop_ayampotong"),
+                        DB::raw("COALESCE(SUM(CASE WHEN k.kode = 'AYAM_TELUR' THEN pt.jumlah_total ELSE 0 END), 0) as pop_ayamtelur"),
+                        DB::raw('COALESCE(SUM(pt.jumlah_total), 0) as pop_total')
+                    )
+                    ->get()
+                    ->keyBy('desa_id')
                 : collect();
 
-            $kasusTotals = $canDisease
-                ? DB::table('kasus_penyakit')
-                    ->whereIn('desa_id', $desaIds)
-                    ->where('tahun', $tahun)
-                    ->when($triwulan !== null, fn ($q) => $q->where('triwulan', $triwulan))
-                    ->groupBy('desa_id')
-                    ->select('desa_id', DB::raw('SUM(kasus_aktif) as total'))
-                    ->pluck('total', 'desa_id')
+            $produksiMap = collect();
+            if ($canProd && $desaIds->isNotEmpty()) {
+                $prodQuery = DB::table('produksi_ternak as pt')
+                    ->join('kategori_produksi as kp', 'kp.id', '=', 'pt.kategori_produksi_id')
+                    ->join('komoditas as k', 'k.id', '=', 'pt.komoditas_id')
+                    ->whereIn('pt.desa_id', $desaIds)
+                    ->when($tahunInt !== null, fn ($q) => $q->where('pt.tahun', '=', $tahunInt))
+                    ->when($triwulan !== null, fn ($q) => $q->where('pt.triwulan', '=', $triwulan));
+
+                $this->analyticsService->applyCanonicalProductionFilter($prodQuery, 'kp', 'k');
+
+                $produksiMap = $prodQuery
+                    ->groupBy('pt.desa_id')
+                    ->select(array_merge(
+                        ['pt.desa_id'],
+                        $this->analyticsService->canonicalProductionSumExpressions('pt', 'kp', 'k', 'prod_daging', 'prod_susu', 'prod_telur')
+                    ))
+                    ->get()
+                    ->keyBy('desa_id');
+            }
+
+            $kasusMap = (($canDisease || $canEws) && $desaIds->isNotEmpty())
+                ? DB::table('kasus_penyakit as kp')
+                    ->join('penyakit as py', 'py.id', '=', 'kp.penyakit_id')
+                    ->whereIn('kp.desa_id', $desaIds)
+                    ->when($tahunInt !== null, fn ($q) => $q->where('kp.tahun', '=', $tahunInt))
+                    ->when($triwulan !== null, fn ($q) => $q->where('kp.triwulan', '=', $triwulan))
+                    ->groupBy('kp.desa_id')
+                    ->select(
+                        'kp.desa_id',
+                        DB::raw("COALESCE(SUM(CASE WHEN py.kode = 'PMK' THEN kp.kasus_positif ELSE 0 END), 0) as kasus_pmk"),
+                        DB::raw("COALESCE(SUM(CASE WHEN py.kode = 'LSD' THEN kp.kasus_positif ELSE 0 END), 0) as kasus_lsd"),
+                        DB::raw("COALESCE(SUM(CASE WHEN py.kode = 'PMK' THEN kp.kasus_aktif ELSE 0 END), 0) as kasus_pmk_aktif"),
+                        DB::raw("COALESCE(SUM(CASE WHEN py.kode = 'LSD' THEN kp.kasus_aktif ELSE 0 END), 0) as kasus_lsd_aktif"),
+                        DB::raw('COALESCE(SUM(kp.kasus_positif), 0) as total_kasus'),
+                        DB::raw('COALESCE(SUM(kp.kasus_aktif), 0) as kasus_aktif'),
+                        DB::raw('MAX(CASE WHEN kp.kasus_positif > 0 OR kp.kasus_aktif > 0 THEN kp.tahun ELSE NULL END) as kasus_tahun')
+                    )
+                    ->get()
+                    ->keyBy('desa_id')
                 : collect();
 
-            $desaFeatures = $desaList->map(function ($desa) use ($popTotals, $kasusTotals, $canPop, $canDisease) {
-                $totalPopulasi = (int) ($popTotals->get($desa->id) ?? 0);
-                $totalKasusAktif = (int) ($kasusTotals->get($desa->id) ?? 0);
+            $ewsThresholds = $this->zoningService->getThresholds();
+            $ambangMerahMin = $ewsThresholds['ambang_merah_min'];
+            $ambangKuningMin = $ewsThresholds['ambang_kuning_min'];
+
+            $desaFeatures = $desaList->map(function ($desa) use ($populasiMap, $produksiMap, $kasusMap, $ambangMerahMin, $ambangKuningMin, $canPop, $canProd, $canDisease, $canEws) {
+                $popInfo = $populasiMap->get($desa->id);
+                $popSapiPotong = (int) ($popInfo->pop_sapipotong ?? 0);
+                $popSapiPerah = (int) ($popInfo->pop_sapiperah ?? 0);
+                $popKambing = (int) ($popInfo->pop_kambing ?? 0);
+                $popKambingPerah = (int) ($popInfo->pop_kambing_perah ?? 0);
+                $popDomba = (int) ($popInfo->pop_domba ?? 0);
+                $popAyamPotong = (int) ($popInfo->pop_ayampotong ?? 0);
+                $popAyamTelur = (int) ($popInfo->pop_ayamtelur ?? 0);
+                $totalPopulasi = (int) ($popInfo->pop_total ?? 0);
+
+                $prodInfo = $produksiMap->get($desa->id);
+                $dagingKg = (float) ($prodInfo->prod_daging ?? 0);
+                $susuLiter = (float) ($prodInfo->prod_susu ?? 0);
+                $telurButir = (float) ($prodInfo->prod_telur ?? 0);
+
+                $kasusInfo = $kasusMap->get($desa->id);
+                $kasusPmk = (int) ($kasusInfo->kasus_pmk ?? 0);
+                $kasusLsd = (int) ($kasusInfo->kasus_lsd ?? 0);
+                $kasusPmkAktif = (int) ($kasusInfo->kasus_pmk_aktif ?? 0);
+                $kasusLsdAktif = (int) ($kasusInfo->kasus_lsd_aktif ?? 0);
+                $kasusTotal = (int) ($kasusInfo->total_kasus ?? 0);
+                $totalKasusAktif = (int) ($kasusInfo->kasus_aktif ?? 0);
+                $kasusTahun = ($kasusInfo !== null && $kasusInfo->kasus_tahun !== null)
+                    ? (int) $kasusInfo->kasus_tahun
+                    : null;
+
+                $statusEws = $totalKasusAktif >= $ambangMerahMin
+                    ? 'MERAH'
+                    : ($totalKasusAktif >= $ambangKuningMin ? 'KUNING' : 'HIJAU');
 
                 $geometry = is_string($desa->titik_balai_desa) ? json_decode($desa->titik_balai_desa, true) : $desa->titik_balai_desa;
 
@@ -479,17 +946,43 @@ class DinasDashboardController extends Controller
                     'id' => $desa->id,
                     'geometry' => $geometry,
                     'properties' => [
+                        'id' => $desa->id,
                         'nama_desa' => $desa->nama_desa,
                         'kode_desa' => $desa->kode_desa,
                         'jenis' => $desa->jenis,
                         'total_populasi' => $canPop ? $totalPopulasi : null,
                         'total_kasus_aktif' => $canDisease ? $totalKasusAktif : null,
+                        'status_zonasi_ews' => $canEws ? $statusEws : null,
+                        'populasi' => $canPop ? [
+                            'sapi_potong' => $popSapiPotong,
+                            'sapi_perah' => $popSapiPerah,
+                            'kambing' => $popKambing,
+                            'kambing_perah' => $popKambingPerah,
+                            'domba' => $popDomba,
+                            'ayam_potong' => $popAyamPotong,
+                            'ayam_telur' => $popAyamTelur,
+                            'total' => $totalPopulasi,
+                        ] : null,
+                        'produksi' => $canProd ? [
+                            'daging_kg' => round($dagingKg, 2),
+                            'susu_liter' => round($susuLiter, 2),
+                            'telur_butir' => round($telurButir, 2),
+                        ] : null,
+                        'kesehatan_hewan' => $canDisease ? [
+                            'kasus_pmk' => $kasusPmk,
+                            'kasus_lsd' => $kasusLsd,
+                            'kasus_pmk_aktif' => $kasusPmkAktif,
+                            'kasus_lsd_aktif' => $kasusLsdAktif,
+                            'total_kasus' => $kasusTotal,
+                            'kasus_aktif' => $totalKasusAktif,
+                            'kasus_tahun' => $kasusTahun,
+                        ] : null,
                     ],
                 ];
             });
 
             // Ambil fasilitas RPH pada kecamatan ini
-            $rphList = FasilitasRph::where('kecamatan_id', $kecamatanId)
+            $rphList = FasilitasRph::where('kecamatan_id', $kecamatan->id)
                 ->withGeoJson('geom_titik')
                 ->get();
 
@@ -511,6 +1004,13 @@ class DinasDashboardController extends Controller
             });
 
             return response()->json([
+                'metadata' => [
+                    'tahun' => $tahun,
+                    'triwulan' => $triwulan,
+                    'kecamatan_id' => $kecamatan->id,
+                    'kode_kecamatan' => $kecamatan->kode_kecamatan,
+                    'nama_kecamatan' => $kecamatan->nama_kecamatan,
+                ],
                 'kecamatan' => [
                     'type' => 'Feature',
                     'id' => $kecamatan->id,

@@ -25,6 +25,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -785,25 +786,22 @@ class AdminDataController extends Controller
     public function eksporKugi(): JsonResponse
     {
         try {
+            $hasKambingPerah = Schema::hasColumn('v_kugi_administrasi_ar_peternakan', 'pop_kambingperah');
+            $selectColumns = [
+                'objectid', 'wadmkc', 'kdcpum',
+                'pop_sapipotong', 'pop_sapiperah', 'pop_kambing',
+                ...($hasKambingPerah ? ['pop_kambingperah'] : []),
+                'pop_domba', 'pop_ayampotong', 'pop_ayamtelur', 'pop_total',
+                'fcode', 'metadata', 'shape', 'srs_id', 'remark',
+            ];
+
             if ($this->hasPostgisGeometryColumn('v_kugi_administrasi_ar_peternakan', 'geom')) {
                 $rows = DB::table('v_kugi_administrasi_ar_peternakan')
-                    ->select(
-                        'objectid', 'wadmkc', 'kdcpum',
-                        'pop_sapipotong', 'pop_sapiperah', 'pop_kambing', 'pop_domba',
-                        'pop_ayampotong', 'pop_ayamtelur', 'pop_total',
-                        'fcode', 'metadata', 'shape', 'srs_id', 'remark',
-                        DB::raw('ST_AsGeoJSON(geom) as geojson')
-                    )
+                    ->select([...$selectColumns, DB::raw('ST_AsGeoJSON(geom) as geojson')])
                     ->get();
             } else {
                 $rows = DB::table('v_kugi_administrasi_ar_peternakan')
-                    ->select(
-                        'objectid', 'wadmkc', 'kdcpum',
-                        'pop_sapipotong', 'pop_sapiperah', 'pop_kambing', 'pop_domba',
-                        'pop_ayampotong', 'pop_ayamtelur', 'pop_total',
-                        'fcode', 'metadata', 'shape', 'srs_id', 'remark',
-                        'geom as geojson'
-                    )
+                    ->select([...$selectColumns, 'geom as geojson'])
                     ->get();
             }
 
@@ -819,6 +817,7 @@ class AdminDataController extends Controller
                         'POP_SAPIPOTONG' => (int) $r->pop_sapipotong,
                         'POP_SAPIPERAH' => (int) $r->pop_sapiperah,
                         'POP_KAMBING' => (int) $r->pop_kambing,
+                        'POP_KAMBINGPERAH' => (int) ($r->pop_kambingperah ?? 0),
                         'POP_DOMBA' => (int) $r->pop_domba,
                         'POP_AYAMPOTONG' => (int) $r->pop_ayampotong,
                         'POP_AYAMTELUR' => (int) $r->pop_ayamtelur,

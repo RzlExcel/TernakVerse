@@ -1,8 +1,19 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted } from 'vue';
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { Head, Link, router, usePage } from '@inertiajs/vue3';
 import type { SharedData, User } from '../../types';
-import { KECAMATAN_LIST, METRIC_LIST, KecamatanData, MetricDefinition, calculateQuantiles, formatAngka } from '../../data/banyumasData';
+import {
+    KECAMATAN_LIST,
+    METRIC_LIST,
+    KecamatanData,
+    MetricDefinition,
+    ThematicIntervalItem,
+    ConversionFactorsPolicy,
+    EwsThresholdPolicy,
+    calculateQuantiles,
+    formatAngka,
+} from '../../data/banyumasData';
+import { BANYUMAS_DESA_LIST, getDesaByKecamatan, type DesaData } from '../../data/banyumasDesaData';
 import WebGisHeader from '../../components/ternakverse/WebGisHeader.vue';
 import EmergencyBanner from '../../components/ternakverse/EmergencyBanner.vue';
 import MapSidebar from '../../components/ternakverse/MapSidebar.vue';
@@ -67,16 +78,25 @@ const selectedMetric = ref<MetricDefinition>(METRIC_LIST[0]);
 const currentYear = new Date().getFullYear();
 const selectedTahun = ref<number | 'all'>(currentYear);
 const selectedTriwulan = ref<'all' | 1 | 2 | 3 | 4>('all');
+const availableYears = ref<number[]>([]);
 const availableTahunOptions = computed<number[]>(() => {
-    const endYear = Math.max(2026, currentYear);
-    const years: number[] = [];
-    for (let y = 2024; y <= endYear; y++) {
-        years.push(y);
+    const merged = new Set<number>(availableYears.value);
+    merged.add(currentYear);
+    if (typeof selectedTahun.value === 'number') {
+        merged.add(selectedTahun.value);
     }
-    return years;
+    return Array.from(merged).sort((a, b) => a - b);
 });
 let dinasMapFetchSequence = 0;
-const kecamatanList = ref<KecamatanData[]>([...KECAMATAN_LIST]);
+let desaFetchSequence = 0;
+let desaAbortController: AbortController | null = null;
+const isDinasMapLoading = ref(false);
+const kecamatanList = ref<KecamatanData[]>(KECAMATAN_LIST.map(zeroKecamatanMetrics));
+const liveDesaByKecamatan = ref<Record<string, DesaData[]>>({});
+const thematicIntervals = ref<ThematicIntervalItem[] | undefined>(undefined);
+const conversionFactors = ref<ConversionFactorsPolicy | undefined>(undefined);
+const ewsThresholds = ref<EwsThresholdPolicy | undefined>(undefined);
+const surveilansAntraks = ref<string>('Surveilans Antraks: Aktif');
 const selectedKecamatanId = ref<string | undefined>(undefined);
 const selectedDesaId = ref<string | null>(null);
 const mapEngine = ref<'real' | 'vector'>('real');
@@ -84,7 +104,11 @@ const leafletMapRef = ref<any>(null);
 const isMobileFilterOpen = ref(false);
 const isHelpOpen = ref(false);
 const isRegionDetailOpen = ref(false);
-const selectedKecamatanForDetail = ref<KecamatanData | null>(null);
+const selectedKecamatanForDetailId = ref<string | null>(null);
+const selectedKecamatanForDetail = computed<KecamatanData | null>(() => {
+    if (!selectedKecamatanForDetailId.value) return null;
+    return kecamatanList.value.find(k => k.id === selectedKecamatanForDetailId.value) ?? null;
+});
 const facilityCounts = ref<{ puskeswan: number | null; rph: number | null; pasarHewan: number | null }>({
     puskeswan: null,
     rph: null,
@@ -92,8 +116,12 @@ const facilityCounts = ref<{ puskeswan: number | null; rph: number | null; pasar
 });
 
 function handleOpenRegionDetail(kec?: KecamatanData | null) {
-    selectedKecamatanForDetail.value = kec ?? selectedKecamatan.value;
+    const targetKec = kec ?? selectedKecamatan.value;
+    selectedKecamatanForDetailId.value = targetKec?.id ?? null;
     isRegionDetailOpen.value = true;
+    if (targetKec?.id && !liveDesaByKecamatan.value[targetKec.id]) {
+        void syncDesaDrilldownFromDb(targetKec.id);
+    }
 }
 
 const layerStates = ref<Record<string, boolean>>({
@@ -112,6 +140,23 @@ const quantiles = computed(() => {
 const selectedKecamatan = computed(() => {
     if (!selectedKecamatanId.value) return null;
     return kecamatanList.value.find(k => k.id === selectedKecamatanId.value) || null;
+});
+
+const activeKecamatanDesaList = computed<DesaData[] | undefined>(() => {
+    if (!selectedKecamatanId.value) return undefined;
+    return liveDesaByKecamatan.value[selectedKecamatanId.value];
+});
+
+const activeDetailDesaList = computed<DesaData[] | undefined>(() => {
+    const id = selectedKecamatanForDetail.value?.id;
+    if (!id) return undefined;
+    return liveDesaByKecamatan.value[id];
+});
+
+const allLiveDesaList = computed<DesaData[] | undefined>(() => {
+    const lists = Object.values(liveDesaByKecamatan.value);
+    if (lists.length === 0) return undefined;
+    return lists.flat();
 });
 
 const totalPopulasiBanyumas = computed(() => {
@@ -175,14 +220,244 @@ function normalizeNamaKec(nama?: string | null): string {
         .trim();
 }
 
-async function syncDinasMapFromDb(): Promise<void> {
-    const requestSeq = ++dinasMapFetchSequence;
+function normalizeNamaDesa(nama?: string | null): string {
+    return String(nama ?? '')
+        .toLowerCase()
+        .replace(/^(desa|kelurahan)\s+/i, '')
+        .replace(/\s+/g, '')
+        .trim();
+}
+
+function zeroDesaMetrics(d: DesaData): DesaData {
+    return {
+        ...d,
+        ayam_potong: 0,
+        ayam_petelur: 0,
+        kambing: 0,
+        kambing_perah: 0,
+        domba: 0,
+        sapi_perah: 0,
+        sapi_potong: 0,
+        populasi_total: 0,
+        telur_ayam: 0,
+        daging_ayam: 0,
+        daging_sapi: 0,
+        daging_kambing: 0,
+        daging_domba: 0,
+        susu_sapi: 0,
+        susu_kambing: 0,
+        susu_domba: 0,
+        produksi_total: 0,
+        pmk: 0,
+        lsd: 0,
+        kasus_aktif: 0,
+        kasus_total: 0,
+        status_zonasi_ews: 'HIJAU',
+        zona: 'hijau',
+    };
+}
+
+function zeroKecamatanMetrics(k: KecamatanData): KecamatanData {
+    return {
+        ...k,
+        zona: 'aman',
+        ayam_potong: 0,
+        ayam_petelur: 0,
+        ayam_broiler: 0,
+        ayam_layer: 0,
+        kambing: 0,
+        kambing_perah: 0,
+        domba: 0,
+        sapi_perah: 0,
+        sapi_potong: 0,
+        jantan: 0,
+        betina: 0,
+        populasi_total: 0,
+        telur_ayam: 0,
+        daging_ayam: 0,
+        daging_sapi: 0,
+        daging_kambing: 0,
+        daging_domba: 0,
+        susu_sapi: 0,
+        susu_kambing: 0,
+        susu_domba: 0,
+        susu_liter: 0,
+        produksi_total: 0,
+        pmk: 0,
+        lsd: 0,
+        kasus_total: 0,
+        poskeswan: 0,
+        puskeswan: 0,
+        rph: 0,
+        pasar_hewan: 0,
+        fasilitas_total: 0,
+        luas_hmt_ha: 0,
+        last_updated: undefined,
+    };
+}
+
+async function syncDesaDrilldownFromDb(kecId: string): Promise<void> {
+    if (!kecId) return;
+    const requestSeq = ++desaFetchSequence;
+    if (desaAbortController) {
+        desaAbortController.abort();
+    }
+    desaAbortController = new AbortController();
+
     try {
         const params = new URLSearchParams();
         params.set('tahun', String(selectedTahun.value));
         if (selectedTriwulan.value !== 'all') {
             params.set('triwulan', String(selectedTriwulan.value));
         }
+
+        const kec = kecamatanList.value.find((k) => k.id === kecId);
+        const lookupId = kec?.kode_kec || kecId;
+
+        const res = await fetch(
+            `/api/v1/internal/peta/kecamatan/${encodeURIComponent(lookupId)}?${params.toString()}`,
+            {
+                signal: desaAbortController.signal,
+                credentials: 'include',
+                headers: {
+                    Accept: 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest',
+                },
+            }
+        );
+        if (!res.ok || requestSeq !== desaFetchSequence) return;
+
+        const data = (await res.json().catch(() => null)) as {
+            metadata?: { tahun?: number | string };
+            balai_desa?: {
+                features?: Array<{
+                    properties?: {
+                        id?: number | string;
+                        nama_desa?: string;
+                        kode_desa?: string;
+                        jenis?: string;
+                        total_populasi?: number | null;
+                        total_kasus_aktif?: number | null;
+                        status_zonasi_ews?: string | null;
+                        populasi?: {
+                            sapi_potong?: number;
+                            sapi_perah?: number;
+                            kambing?: number;
+                            kambing_perah?: number;
+                            domba?: number;
+                            ayam_potong?: number;
+                            ayam_telur?: number;
+                            total?: number;
+                        } | null;
+                        produksi?: {
+                            daging_kg?: number;
+                            susu_liter?: number;
+                            telur_butir?: number;
+                        } | null;
+                        kesehatan_hewan?: {
+                            kasus_pmk?: number;
+                            kasus_lsd?: number;
+                            kasus_pmk_aktif?: number;
+                            kasus_lsd_aktif?: number;
+                            total_kasus?: number;
+                            kasus_aktif?: number;
+                            kasus_tahun?: number | string | null;
+                        } | null;
+                    };
+                }>;
+            };
+        } | null;
+
+        if (requestSeq !== desaFetchSequence || !data?.balai_desa) return;
+
+        const features = Array.isArray(data.balai_desa.features) ? data.balai_desa.features : [];
+        const staticDesas = getDesaByKecamatan(kecId);
+        const fallbackYear =
+            typeof selectedTahun.value === 'number'
+                ? selectedTahun.value
+                : Number(data.metadata?.tahun) || undefined;
+
+        const mergedDesas: DesaData[] = staticDesas.map((d) => {
+            const dKode = normalizeKodeKec(d.kode_kd);
+            const dNama = normalizeNamaDesa(d.nama);
+            const match = features.find((f) => {
+                const p = f.properties;
+                if (!p) return false;
+                const fKode = normalizeKodeKec(p.kode_desa);
+                const fNama = normalizeNamaDesa(p.nama_desa);
+                return (fKode !== '' && fKode === dKode) || (fNama !== '' && fNama === dNama);
+            });
+
+            const p = match?.properties;
+            if (!p) {
+                return zeroDesaMetrics(d);
+            }
+
+            const pop = p.populasi;
+            const prod = p.produksi;
+            const kes = p.kesehatan_hewan;
+
+            const dagingKg = prod ? Number(prod.daging_kg ?? 0) : 0;
+            const susuLiter = prod ? Number(prod.susu_liter ?? 0) : 0;
+            const telurButir = prod ? Number(prod.telur_butir ?? 0) : 0;
+
+            const kasusTahunRaw = kes?.kasus_tahun !== null && kes?.kasus_tahun !== undefined
+                ? Number(kes.kasus_tahun)
+                : fallbackYear;
+
+            const statusEws = p.status_zonasi_ews ? String(p.status_zonasi_ews).toUpperCase() : 'HIJAU';
+
+            return {
+                ...d,
+                sapi_potong: pop ? Number(pop.sapi_potong ?? 0) : 0,
+                sapi_perah: pop ? Number(pop.sapi_perah ?? 0) : 0,
+                kambing: pop ? Number(pop.kambing ?? 0) : 0,
+                kambing_perah: pop ? Number(pop.kambing_perah ?? 0) : 0,
+                domba: pop ? Number(pop.domba ?? 0) : 0,
+                ayam_potong: pop ? Number(pop.ayam_potong ?? 0) : 0,
+                ayam_petelur: pop ? Number(pop.ayam_telur ?? 0) : 0,
+                populasi_total: pop ? Number(pop.total ?? 0) : Number(p.total_populasi ?? 0),
+                daging_sapi: dagingKg,
+                daging_ayam: 0,
+                daging_kambing: 0,
+                daging_domba: 0,
+                susu_sapi: susuLiter,
+                susu_kambing: 0,
+                susu_domba: 0,
+                telur_ayam: telurButir,
+                produksi_total: prod ? Math.round(dagingKg + susuLiter + telurButir) : 0,
+                pmk: kes ? Number(kes.kasus_pmk_aktif ?? kes.kasus_pmk ?? 0) : 0,
+                lsd: kes ? Number(kes.kasus_lsd_aktif ?? kes.kasus_lsd ?? 0) : 0,
+                kasus_aktif: kes ? Number(kes.kasus_aktif ?? 0) : Number(p.total_kasus_aktif ?? 0),
+                kasus_total: kes ? Number(kes.total_kasus ?? 0) : 0,
+                kasus_tahun:
+                    kasusTahunRaw && Number.isFinite(kasusTahunRaw) && kasusTahunRaw > 2000
+                        ? kasusTahunRaw
+                        : undefined,
+                status_zonasi_ews: statusEws,
+                zona: statusEws.toLowerCase(),
+            };
+        });
+
+        liveDesaByKecamatan.value = {
+            ...liveDesaByKecamatan.value,
+            [kecId]: mergedDesas,
+        };
+    } catch {
+        // Abaikan error abort atau network; fallback ke data statis
+    }
+}
+
+async function syncDinasMapFromDb(): Promise<void> {
+    const requestSeq = ++dinasMapFetchSequence;
+    isDinasMapLoading.value = true;
+    try {
+        const params = new URLSearchParams();
+        params.set('tahun', String(selectedTahun.value));
+        if (selectedTriwulan.value !== 'all') {
+            params.set('triwulan', String(selectedTriwulan.value));
+        }
+        params.set('include_desa', '1');
         const res = await fetch(`/api/v1/internal/peta/kabupaten?${params.toString()}`, {
             credentials: 'include',
             headers: {
@@ -193,7 +468,15 @@ async function syncDinasMapFromDb(): Promise<void> {
         if (!res.ok || requestSeq !== dinasMapFetchSequence) return;
 
         const data = (await res.json().catch(() => null)) as {
-            metadata?: { updated_at?: string; tahun?: number | string };
+            metadata?: {
+                updated_at?: string;
+                tahun?: number | string;
+                available_years?: number[];
+                thematic_intervals?: ThematicIntervalItem[];
+                conversion_factors?: ConversionFactorsPolicy;
+                ews_thresholds?: EwsThresholdPolicy;
+                surveilans_antraks?: string | null;
+            };
             features?: Array<{
                 properties?: {
                     kode_kecamatan?: string;
@@ -202,43 +485,124 @@ async function syncDinasMapFromDb(): Promise<void> {
                     wadmkc?: string;
                     tahun?: number | string;
                     kasus_tahun?: number | string;
-                    total_populasi?: number;
-                    produksi_daging_kg?: number;
-                    produksi_susu_liter?: number;
-                    produksi_telur_butir?: number;
-                    status_zonasi_ews?: string;
-                    status_zonasi?: string;
+                    luas_hmt_ha?: number | null;
+                    luas_wilayah_km2?: number | null;
+                    srs_id?: string | null;
+                    last_updated?: string | null;
+                    poskeswan?: number | null;
+                    rph?: number | null;
+                    pasar_hewan?: number | null;
+                    fasilitas?: {
+                        poskeswan?: number;
+                        rph?: number;
+                        pasar_hewan?: number;
+                    } | null;
+                    total_populasi?: number | null;
+                    produksi_daging_kg?: number | null;
+                    produksi_susu_liter?: number | null;
+                    produksi_telur_butir?: number | null;
+                    status_zonasi_ews?: string | null;
+                    status_zonasi?: string | null;
                     populasi?: {
                         sapi_potong?: number;
                         sapi_perah?: number;
                         kambing?: number;
+                        kambing_perah?: number;
                         domba?: number;
                         ayam_potong?: number;
                         ayam_telur?: number;
+                        jantan?: number;
+                        betina?: number;
                         total?: number;
-                    };
+                    } | null;
                     produksi?: {
                         daging_kg?: number;
                         susu_liter?: number;
                         telur_butir?: number;
-                    };
+                        daging_sapi?: number;
+                        daging_kambing?: number;
+                        daging_domba?: number;
+                        daging_ayam?: number;
+                        susu_sapi?: number;
+                        susu_kambing?: number;
+                        susu_domba?: number;
+                        telur_ayam?: number;
+                    } | null;
                     kesehatan_hewan?: {
                         kasus_pmk?: number;
                         kasus_lsd?: number;
                         total_kasus?: number;
                         kasus_aktif?: number;
-                        kasus_tahun?: number | string;
-                    };
+                        kasus_tahun?: number | string | null;
+                    } | null;
                 };
+            }>;
+            desa?: Array<{
+                id?: number;
+                kecamatan_id?: number;
+                kode_desa?: string;
+                nama_desa?: string;
+                status_zonasi_ews?: string | null;
+                populasi?: {
+                    sapi_potong?: number;
+                    sapi_perah?: number;
+                    kambing?: number;
+                    kambing_perah?: number;
+                    domba?: number;
+                    ayam_potong?: number;
+                    ayam_telur?: number;
+                    jantan?: number;
+                    betina?: number;
+                    total?: number;
+                } | null;
+                produksi?: {
+                    daging_kg?: number;
+                    susu_liter?: number;
+                    telur_butir?: number;
+                } | null;
+                kesehatan_hewan?: {
+                    kasus_pmk?: number;
+                    kasus_lsd?: number;
+                    total_kasus?: number;
+                    kasus_aktif?: number;
+                    kasus_tahun?: number | string | null;
+                } | null;
             }>;
         } | null;
 
         if (requestSeq !== dinasMapFetchSequence) return;
 
+        if (Array.isArray(data?.metadata?.thematic_intervals) && data.metadata.thematic_intervals.length > 0) {
+            thematicIntervals.value = data.metadata.thematic_intervals;
+        }
+        if (data?.metadata?.conversion_factors) {
+            conversionFactors.value = data.metadata.conversion_factors;
+        }
+        if (data?.metadata?.ews_thresholds) {
+            ewsThresholds.value = data.metadata.ews_thresholds;
+        }
+        if (Array.isArray(data?.metadata?.available_years) && data.metadata.available_years.length > 0) {
+            availableYears.value = data.metadata.available_years
+                .map((y) => Number(y))
+                .filter((y) => Number.isFinite(y) && y > 1900);
+        }
+        if (typeof data?.metadata?.surveilans_antraks === 'string' && data.metadata.surveilans_antraks.trim() !== '') {
+            const rawAntraks = data.metadata.surveilans_antraks.trim();
+            surveilansAntraks.value = rawAntraks.toLowerCase().startsWith('surveilans')
+                ? rawAntraks
+                : `Surveilans: ${rawAntraks}`;
+        } else {
+            surveilansAntraks.value = 'Surveilans Antraks: Aktif';
+        }
+
         const features = Array.isArray(data?.features) ? data.features : [];
-        if (features.length === 0) return;
+        if (features.length === 0) {
+            kecamatanList.value = kecamatanList.value.map(zeroKecamatanMetrics);
+            return;
+        }
 
         const updatedDate = data?.metadata?.updated_at?.slice(0, 10);
+        const defaultTahun = Number(data?.metadata?.tahun);
         kecamatanList.value = kecamatanList.value.map(k => {
             const kKode = normalizeKodeKec(k.kode_kec);
             const kNama = normalizeNamaKec(k.nama);
@@ -251,52 +615,35 @@ async function syncDinasMapFromDb(): Promise<void> {
             });
 
             const p = match?.properties;
-            if (!p) return k;
+            if (!p) return zeroKecamatanMetrics(k);
 
             const pop = p.populasi;
             const prod = p.produksi;
             const kes = p.kesehatan_hewan;
+            const fas = p.fasilitas;
 
-            const ayamPotong = typeof pop?.ayam_potong === 'number' ? pop.ayam_potong : k.ayam_potong;
-            const ayamPetelur = typeof pop?.ayam_telur === 'number' ? pop.ayam_telur : k.ayam_petelur;
-            const sapiPotong = typeof pop?.sapi_potong === 'number' ? pop.sapi_potong : k.sapi_potong;
-            const sapiPerah = typeof pop?.sapi_perah === 'number' ? pop.sapi_perah : k.sapi_perah;
-            const kambing = typeof pop?.kambing === 'number' ? pop.kambing : k.kambing;
-            const domba = typeof pop?.domba === 'number' ? pop.domba : k.domba;
-            const populasiTotal =
-                typeof pop?.total === 'number'
-                    ? pop.total
-                    : typeof p.total_populasi === 'number'
-                      ? p.total_populasi
-                      : k.populasi_total;
+            const ayamPotong = Number(pop?.ayam_potong ?? 0);
+            const ayamPetelur = Number(pop?.ayam_telur ?? 0);
+            const sapiPotong = Number(pop?.sapi_potong ?? 0);
+            const sapiPerah = Number(pop?.sapi_perah ?? 0);
+            const kambing = Number(pop?.kambing ?? 0);
+            const kambingPerah = Number(pop?.kambing_perah ?? 0);
+            const domba = Number(pop?.domba ?? 0);
+            const jantan = Number(pop?.jantan ?? 0);
+            const betina = Number(pop?.betina ?? 0);
+            const populasiTotal = Number(pop?.total ?? p.total_populasi ?? 0);
 
-            const dagingKg =
-                typeof prod?.daging_kg === 'number'
-                    ? prod.daging_kg
-                    : typeof p.produksi_daging_kg === 'number'
-                      ? p.produksi_daging_kg
-                      : k.daging_sapi;
-            const susuLiter =
-                typeof prod?.susu_liter === 'number'
-                    ? prod.susu_liter
-                    : typeof p.produksi_susu_liter === 'number'
-                      ? p.produksi_susu_liter
-                      : k.susu_sapi;
-            const telurButir =
-                typeof prod?.telur_butir === 'number'
-                    ? prod.telur_butir
-                    : typeof p.produksi_telur_butir === 'number'
-                      ? p.produksi_telur_butir
-                      : k.telur_ayam;
+            const dagingKg = Number(prod?.daging_kg ?? p.produksi_daging_kg ?? 0);
+            const susuLiter = Number(prod?.susu_liter ?? p.produksi_susu_liter ?? 0);
+            const telurButir = Number(prod?.telur_butir ?? p.produksi_telur_butir ?? 0);
 
-            const pmk = typeof kes?.kasus_pmk === 'number' ? kes.kasus_pmk : k.pmk;
-            const lsd = typeof kes?.kasus_lsd === 'number' ? kes.kasus_lsd : k.lsd;
-            const kasusTotal =
-                typeof kes?.kasus_aktif === 'number'
-                    ? kes.kasus_aktif
-                    : typeof kes?.total_kasus === 'number'
-                      ? kes.total_kasus
-                      : pmk + lsd;
+            const pmk = Number(kes?.kasus_pmk ?? 0);
+            const lsd = Number(kes?.kasus_lsd ?? 0);
+            const kasusTotal = Number(kes?.kasus_aktif ?? kes?.total_kasus ?? pmk + lsd);
+
+            const poskeswanCount = Number(fas?.poskeswan ?? p.poskeswan ?? 0);
+            const rphCount = Number(fas?.rph ?? p.rph ?? 0);
+            const pasarHewanCount = Number(fas?.pasar_hewan ?? p.pasar_hewan ?? 0);
 
             const rawYear = Number(p.kasus_tahun ?? kes?.kasus_tahun ?? p.tahun ?? data?.metadata?.tahun);
 
@@ -305,26 +652,123 @@ async function syncDinasMapFromDb(): Promise<void> {
                 sapi_potong: sapiPotong,
                 sapi_perah: sapiPerah,
                 kambing,
+                kambing_perah: kambingPerah,
                 domba,
                 ayam_potong: ayamPotong,
                 ayam_broiler: ayamPotong,
                 ayam_petelur: ayamPetelur,
+                ayam_layer: ayamPetelur,
+                jantan,
+                betina,
                 populasi_total: populasiTotal,
-                daging_sapi: dagingKg,
-                susu_sapi: susuLiter,
+                daging_sapi: Number(prod?.daging_sapi ?? dagingKg),
+                daging_kambing: Number(prod?.daging_kambing ?? 0),
+                daging_domba: Number(prod?.daging_domba ?? 0),
+                daging_ayam: Number(prod?.daging_ayam ?? 0),
+                susu_sapi: Number(prod?.susu_sapi ?? susuLiter),
+                susu_kambing: Number(prod?.susu_kambing ?? 0),
+                susu_domba: Number(prod?.susu_domba ?? 0),
                 susu_liter: susuLiter,
-                telur_ayam: telurButir,
-                produksi_total: prod ? Math.round(dagingKg + susuLiter + telurButir) : k.produksi_total,
+                telur_ayam: Number(prod?.telur_ayam ?? telurButir),
+                produksi_total: Math.round(dagingKg + susuLiter + telurButir),
                 pmk,
                 lsd,
                 kasus_total: kasusTotal,
-                kasus_tahun: Number.isFinite(rawYear) && rawYear > 2000 ? rawYear : (k.kasus_tahun ?? 2026),
+                kasus_tahun: Number.isFinite(rawYear) && rawYear > 2000 ? rawYear : (Number.isFinite(defaultTahun) ? defaultTahun : 2026),
+                poskeswan: poskeswanCount,
+                puskeswan: poskeswanCount,
+                rph: rphCount,
+                pasar_hewan: pasarHewanCount,
+                fasilitas_total: poskeswanCount + rphCount + pasarHewanCount,
+                luas_hmt_ha: typeof p.luas_hmt_ha === 'number' ? p.luas_hmt_ha : 0,
+                luas_wilayah_km2: typeof p.luas_wilayah_km2 === 'number' ? p.luas_wilayah_km2 : k.luas_wilayah_km2,
+                srs_id: p.srs_id ?? k.srs_id,
                 zona: mapDinasZona(p.status_zonasi_ews ?? p.status_zonasi),
-                last_updated: updatedDate || k.last_updated,
+                last_updated: p.last_updated?.slice(0, 10) || updatedDate || undefined,
             };
         });
+
+        // Hydrate semua 331 desa dari DB (?include_desa=1) tanpa kebocoran data statis
+        const dbDesas = Array.isArray(data?.desa) ? data.desa : [];
+        if (dbDesas.length > 0) {
+            const byKode = new Map<string, typeof dbDesas[number]>();
+            const byNama = new Map<string, typeof dbDesas[number]>();
+            for (const item of dbDesas) {
+                const kode = normalizeKodeKec(item.kode_desa);
+                const nama = normalizeNamaDesa(item.nama_desa);
+                if (kode) byKode.set(kode, item);
+                if (nama) byNama.set(nama, item);
+            }
+
+            const grouped: Record<string, DesaData[]> = {};
+            const fallbackYear = typeof selectedTahun.value === 'number'
+                ? selectedTahun.value
+                : (Number.isFinite(defaultTahun) ? defaultTahun : undefined);
+
+            for (const d of BANYUMAS_DESA_LIST) {
+                const match = byKode.get(normalizeKodeKec(d.kode_kd)) ?? byNama.get(normalizeNamaDesa(d.nama));
+                let hydrated: DesaData;
+                if (!match) {
+                    hydrated = zeroDesaMetrics(d);
+                } else {
+                    const pop = match.populasi;
+                    const prod = match.produksi;
+                    const kes = match.kesehatan_hewan;
+                    const dagingKg = prod ? Number(prod.daging_kg ?? 0) : 0;
+                    const susuLiter = prod ? Number(prod.susu_liter ?? 0) : 0;
+                    const telurButir = prod ? Number(prod.telur_butir ?? 0) : 0;
+                    const statusEws = match.status_zonasi_ews ? String(match.status_zonasi_ews).toUpperCase() : 'HIJAU';
+                    const kasusTahunRaw = kes?.kasus_tahun !== null && kes?.kasus_tahun !== undefined
+                        ? Number(kes.kasus_tahun)
+                        : fallbackYear;
+
+                    hydrated = {
+                        ...d,
+                        sapi_potong: pop ? Number(pop.sapi_potong ?? 0) : 0,
+                        sapi_perah: pop ? Number(pop.sapi_perah ?? 0) : 0,
+                        kambing: pop ? Number(pop.kambing ?? 0) : 0,
+                        kambing_perah: pop ? Number(pop.kambing_perah ?? 0) : 0,
+                        domba: pop ? Number(pop.domba ?? 0) : 0,
+                        ayam_potong: pop ? Number(pop.ayam_potong ?? 0) : 0,
+                        ayam_petelur: pop ? Number(pop.ayam_telur ?? 0) : 0,
+                        populasi_total: pop ? Number(pop.total ?? 0) : 0,
+                        daging_sapi: dagingKg,
+                        daging_ayam: 0,
+                        daging_kambing: 0,
+                        daging_domba: 0,
+                        susu_sapi: susuLiter,
+                        susu_kambing: 0,
+                        susu_domba: 0,
+                        telur_ayam: telurButir,
+                        produksi_total: prod ? Math.round(dagingKg + susuLiter + telurButir) : 0,
+                        pmk: kes ? Number(kes.kasus_pmk ?? 0) : 0,
+                        lsd: kes ? Number(kes.kasus_lsd ?? 0) : 0,
+                        kasus_aktif: kes ? Number(kes.kasus_aktif ?? 0) : 0,
+                        kasus_total: kes ? Number(kes.total_kasus ?? 0) : 0,
+                        kasus_tahun: kasusTahunRaw && Number.isFinite(kasusTahunRaw) && kasusTahunRaw > 2000 ? kasusTahunRaw : undefined,
+                        status_zonasi_ews: statusEws,
+                        zona: statusEws.toLowerCase(),
+                    };
+                }
+                if (!grouped[d.kecamatan_id]) {
+                    grouped[d.kecamatan_id] = [];
+                }
+                grouped[d.kecamatan_id].push(hydrated);
+            }
+            const activeDrilldownId =
+                selectedKecamatanId.value ??
+                (isRegionDetailOpen.value ? selectedKecamatanForDetailId.value : null);
+            if (activeDrilldownId && liveDesaByKecamatan.value[activeDrilldownId]) {
+                grouped[activeDrilldownId] = liveDesaByKecamatan.value[activeDrilldownId];
+            }
+            liveDesaByKecamatan.value = grouped;
+        }
     } catch {
-        // Pertahankan KECAMATAN_LIST sebagai fallback offline
+        // Pertahankan state terhidrasi/nol saat endpoint gagal
+    } finally {
+        if (requestSeq === dinasMapFetchSequence) {
+            isDinasMapLoading.value = false;
+        }
     }
 }
 
@@ -393,12 +837,36 @@ async function syncFacilityKpisFromDb(): Promise<void> {
 }
 
 watch([selectedTahun, selectedTriwulan], () => {
+    desaFetchSequence++;
+    if (desaAbortController) {
+        desaAbortController.abort();
+        desaAbortController = null;
+    }
     void syncDinasMapFromDb();
+    const activeKecId =
+        selectedKecamatanId.value ??
+        (isRegionDetailOpen.value ? selectedKecamatanForDetailId.value : undefined);
+    if (activeKecId) {
+        void syncDesaDrilldownFromDb(activeKecId);
+    }
+});
+
+watch(selectedKecamatanId, (newKecId) => {
+    if (newKecId) {
+        void syncDesaDrilldownFromDb(newKecId);
+    }
 });
 
 onMounted(() => {
     void syncDinasMapFromDb();
     void syncFacilityKpisFromDb();
+});
+
+onUnmounted(() => {
+    if (desaAbortController) {
+        desaAbortController.abort();
+        desaAbortController = null;
+    }
 });
 </script>
 
@@ -469,7 +937,7 @@ onMounted(() => {
                     </span>
                     <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg dark:bg-[#181818] bg-white border dark:border-[#1E1E1E] border-[#E0E4DD] dark:text-[#F5F5F5] text-[#171B17] text-xs font-semibold whitespace-nowrap shrink-0">
                         <span class="w-2 h-2 rounded-full dark:bg-emerald-400 bg-[#171B17] shrink-0"></span>
-                        Surveilans: Bebas Antraks
+                        {{ surveilansAntraks }}
                     </span>
                 </div>
                 <div class="flex items-center gap-1.5 shrink-0">
@@ -514,6 +982,13 @@ onMounted(() => {
 
         <!-- MAIN CONTAINER (Fixed 100vh) -->
         <main class="flex-1 min-h-0 flex overflow-hidden relative w-full">
+            <div
+                v-if="isDinasMapLoading"
+                class="pointer-events-none absolute top-3 right-3 z-[450] inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-[#090909]/85 px-3 py-1 text-[11px] font-medium text-emerald-300 shadow-sm backdrop-blur"
+            >
+                <span class="h-1.5 w-1.5 animate-pulse rounded-full bg-[#00D084]" />
+                Memuat data wilayah...
+            </div>
             <!-- Sidebar Kiri Desktop (Pinned pada lg:flex, Mode Dinas: Kuantitatif) -->
             <div class="hidden lg:flex w-[300px] xl:w-[360px] h-full min-h-0 shrink-0 flex-col overflow-y-auto overflow-x-hidden dark:bg-[#090909] bg-[#FFFFFF] border-r dark:border-[#1E1E1E] border-[#E0E4DD] p-3 custom-sidebar-scroll transition-colors">
                 <MapSidebar
@@ -523,6 +998,9 @@ onMounted(() => {
                     :quantiles="quantiles"
                     :current-role="currentRole"
                     :selected-kecamatan-id="selectedKecamatanId"
+                    :desa-list="activeKecamatanDesaList"
+                    :thematic-intervals="thematicIntervals"
+                    :ews-thresholds="ewsThresholds"
                     :can-manage-layers="can('webgis.manage_layers')"
                     v-model:layerStates="layerStates"
                     @update:active-kategori="activeKategori = $event"
@@ -541,6 +1019,8 @@ onMounted(() => {
                     :selected-kecamatan-id="selectedKecamatanId"
                     :layer-states="layerStates"
                     :kecamatan-list="kecamatanList"
+                    :desa-list="allLiveDesaList"
+                    :thematic-intervals="thematicIntervals"
                     @select-kecamatan="selectedKecamatanId = $event"
                     @select-desa="handleSelectDesa"
                 />
@@ -552,6 +1032,11 @@ onMounted(() => {
                     :selected-metric="selectedMetric"
                     :current-role="currentRole"
                     :selected-desa-id="selectedDesaId"
+                    :desa-list="activeKecamatanDesaList"
+                    :thematic-intervals="thematicIntervals"
+                    :conversion-factors="conversionFactors"
+                    :ews-thresholds="ewsThresholds"
+                    :kecamatan-list="kecamatanList"
                     @close="selectedKecamatanId = undefined; selectedDesaId = null"
                     @drill-down="handleOpenRegionDetail"
                     @focus-desa="handleSelectDesa"
@@ -605,6 +1090,9 @@ onMounted(() => {
                         :quantiles="quantiles"
                         :current-role="currentRole"
                         :selected-kecamatan-id="selectedKecamatanId"
+                        :desa-list="activeKecamatanDesaList"
+                        :thematic-intervals="thematicIntervals"
+                        :ews-thresholds="ewsThresholds"
                         :can-manage-layers="can('webgis.manage_layers')"
                         v-model:layerStates="layerStates"
                         @update:active-kategori="activeKategori = $event"
@@ -667,6 +1155,11 @@ onMounted(() => {
             :kecamatan="selectedKecamatanForDetail"
             :selected-metric="selectedMetric"
             :current-role="currentRole"
+            :desa-list="activeDetailDesaList"
+            :thematic-intervals="thematicIntervals"
+            :conversion-factors="conversionFactors"
+            :ews-thresholds="ewsThresholds"
+            :kecamatan-list="kecamatanList"
             @close="isRegionDetailOpen = false"
             @focus-desa="handleSelectDesa"
         />

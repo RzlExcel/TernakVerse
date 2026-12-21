@@ -10,6 +10,7 @@ use App\Models\AuditLog;
 use App\Models\ThematicInterval;
 use App\Services\CarryingCapacityService;
 use App\Services\DatabaseBackupService;
+use App\Services\DinasAnalyticsService;
 use App\Services\PermissionService;
 use App\Services\SystemGovernanceService;
 use App\Services\SystemLogService;
@@ -60,13 +61,8 @@ class SystemGovernanceController extends Controller
             Log::warning('SystemGovernanceController::indexThematicIntervals fallback: '.$e->getMessage());
         }
 
-        // Default baseline intervals if table is empty or fresh
-        $defaultIntervals = [
-            ['id' => 1, 'kategori' => 'populasi', 'tier' => 1, 'label' => 'Sangat Rendah', 'min_value' => 0, 'max_value' => 100, 'color_hex' => '#10B981', 'satuan' => 'ekor', 'is_active' => true],
-            ['id' => 2, 'kategori' => 'populasi', 'tier' => 2, 'label' => 'Rendah', 'min_value' => 101, 'max_value' => 500, 'color_hex' => '#3B82F6', 'satuan' => 'ekor', 'is_active' => true],
-            ['id' => 3, 'kategori' => 'populasi', 'tier' => 3, 'label' => 'Sedang', 'min_value' => 501, 'max_value' => 1500, 'color_hex' => '#F59E0B', 'satuan' => 'ekor', 'is_active' => true],
-            ['id' => 4, 'kategori' => 'populasi', 'tier' => 4, 'label' => 'Tinggi', 'min_value' => 1501, 'max_value' => null, 'color_hex' => '#EF4444', 'satuan' => 'ekor', 'is_active' => true],
-        ];
+        // Default baseline 5-tier Forest Intelligence intervals if table is empty or fresh
+        $defaultIntervals = DinasAnalyticsService::getDefaultThematicIntervals();
 
         return response()->json([
             'status' => 'success',
@@ -197,6 +193,8 @@ class SystemGovernanceController extends Controller
             }
 
             Cache::forget('gis_thematic_intervals');
+            Cache::forget('public_peta_kualitatif_v1');
+            DinasAnalyticsService::invalidateDashboardCaches();
 
             return response()->json([
                 'status' => 'success',
@@ -348,6 +346,8 @@ class SystemGovernanceController extends Controller
                 });
 
                 Cache::forget('gis_thematic_intervals');
+                Cache::forget('public_peta_kualitatif_v1');
+                DinasAnalyticsService::invalidateDashboardCaches();
 
                 if (class_exists(AuditLog::class)) {
                     AuditLog::catat(
@@ -390,17 +390,44 @@ class SystemGovernanceController extends Controller
             'hmt_multiplier' => ['sometimes', 'numeric', 'min:0.01'],
         ]);
 
+        $aliasMap = [
+            'conversion_st_sapi' => ['policy.st_sapi', 'policy.st_sapi_potong', 'policy.st_sapi_perah', 'policy.st_kerbau'],
+            'conversion_st_kambing' => ['policy.st_kambing', 'policy.st_domba'],
+            'conversion_st_unggas' => ['policy.st_unggas'],
+            'hmt_multiplier' => ['policy.hmt_ton_per_ha'],
+        ];
+
         $userId = $request->user()?->id;
         $updated = [];
+        $hasSettingsTable = Schema::hasTable('system_settings');
 
         foreach ($validated as $key => $value) {
             $settingKey = "policy.{$key}";
             $this->governanceService->set($settingKey, (float) $value, 'float', $userId);
             $updated[$key] = (float) $value;
+
+            $aliases = $aliasMap[$key] ?? [];
+            if ($aliases !== []) {
+                if ($hasSettingsTable) {
+                    $keysToDelete = [];
+                    foreach ($aliases as $alias) {
+                        $keysToDelete[] = $alias;
+                        $keysToDelete[] = str_replace('.', '_', $alias);
+                    }
+                    DB::table('system_settings')->whereIn('key', $keysToDelete)->delete();
+                }
+
+                foreach ($aliases as $alias) {
+                    Cache::forget('sys_setting_'.$alias);
+                    Cache::forget('sys_setting_'.str_replace('.', '_', $alias));
+                }
+            }
         }
 
         Cache::forget('carrying_capacity_factors');
         Cache::forget('dinas_carrying_capacity_summary');
+        Cache::forget('public_peta_kualitatif_v1');
+        DinasAnalyticsService::invalidateDashboardCaches();
 
         if (class_exists(AuditLog::class)) {
             AuditLog::catat(
@@ -670,6 +697,7 @@ class SystemGovernanceController extends Controller
                 case 'gis':
                 case 'dinas':
                 case 'zoning':
+                    DinasAnalyticsService::invalidateDashboardCaches();
                     Cache::forget('gis_geojson_banyumas');
                     Cache::forget('gis_summary');
                     Cache::forget('gis_thematic_intervals');
@@ -1224,14 +1252,18 @@ class SystemGovernanceController extends Controller
     {
         $validated = $request->validate([
             'max_login_attempts' => ['sometimes', 'integer', 'min:1', 'max:100'],
-            'session_lifetime_minutes' => ['sometimes', 'integer', 'min:1', 'max:43200'],
-            'two_factor_required' => ['sometimes', 'boolean'],
+            'session_lifetime_minutes' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:43200'],
+            'session_timeout_minutes' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:43200'],
+            'two_factor_required' => ['sometimes', 'nullable', 'boolean'],
+            'force_2fa' => ['sometimes', 'nullable', 'boolean'],
             'password_min_length' => ['sometimes', 'integer', 'min:6', 'max:128'],
             'ip_whitelist_enforced' => ['sometimes', 'boolean'],
             'security' => ['sometimes', 'array'],
             'security.max_login_attempts' => ['sometimes', 'integer', 'min:1', 'max:100'],
-            'security.session_lifetime_minutes' => ['sometimes', 'integer', 'min:1', 'max:43200'],
-            'security.two_factor_required' => ['sometimes', 'boolean'],
+            'security.session_lifetime_minutes' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:43200'],
+            'security.session_timeout_minutes' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:43200'],
+            'security.two_factor_required' => ['sometimes', 'nullable', 'boolean'],
+            'security.force_2fa' => ['sometimes', 'nullable', 'boolean'],
             'security.password_min_length' => ['sometimes', 'integer', 'min:6', 'max:128'],
             'security.ip_whitelist_enforced' => ['sometimes', 'boolean'],
         ]);
@@ -1239,8 +1271,6 @@ class SystemGovernanceController extends Controller
         $userId = $request->user()?->id;
         $keys = [
             'security.max_login_attempts' => 'integer',
-            'security.session_lifetime_minutes' => 'integer',
-            'security.two_factor_required' => 'boolean',
             'security.password_min_length' => 'integer',
             'security.ip_whitelist_enforced' => 'boolean',
         ];
@@ -1257,6 +1287,32 @@ class SystemGovernanceController extends Controller
                 $this->governanceService->set($key, $val, $type, $userId);
                 $updated[$inputKey] = $val;
             }
+        }
+
+        $lifetimeInput = $validated['session_lifetime_minutes']
+            ?? $validated['security']['session_lifetime_minutes']
+            ?? $validated['session_timeout_minutes']
+            ?? $validated['security']['session_timeout_minutes']
+            ?? null;
+        if ($lifetimeInput !== null) {
+            $lifetimeVal = (int) $lifetimeInput;
+            $this->governanceService->set('security.session_lifetime_minutes', $lifetimeVal, 'integer', $userId);
+            $this->governanceService->set('security.session_timeout_minutes', $lifetimeVal, 'integer', $userId);
+            $updated['session_lifetime_minutes'] = $lifetimeVal;
+            $updated['session_timeout_minutes'] = $lifetimeVal;
+        }
+
+        $twoFactorInput = $validated['two_factor_required']
+            ?? $validated['security']['two_factor_required']
+            ?? $validated['force_2fa']
+            ?? $validated['security']['force_2fa']
+            ?? null;
+        if ($twoFactorInput !== null) {
+            $twoFactorVal = (bool) $twoFactorInput;
+            $this->governanceService->set('security.two_factor_required', $twoFactorVal, 'boolean', $userId);
+            $this->governanceService->set('security.force_2fa', $twoFactorVal, 'boolean', $userId);
+            $updated['two_factor_required'] = $twoFactorVal;
+            $updated['force_2fa'] = $twoFactorVal;
         }
 
         if (class_exists(AuditLog::class)) {

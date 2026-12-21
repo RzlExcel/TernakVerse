@@ -1,7 +1,22 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted } from 'vue';
-import type { KecamatanData, MetricDefinition } from '../../data/banyumasData';
-import { formatAngka, calculateQuantiles, getClassLevel, KECAMATAN_LIST } from '../../data/banyumasData';
+import type {
+    KecamatanData,
+    MetricDefinition,
+    ThematicIntervalItem,
+    ConversionFactorsPolicy,
+    EwsThresholdPolicy,
+} from '../../data/banyumasData';
+import {
+    formatAngka,
+    calculateQuantiles,
+    getClassLevel,
+    KECAMATAN_LIST,
+    DEFAULT_CONVERSION_FACTORS,
+    DEFAULT_5TIER_INTERVALS,
+    getIntervalsByCategory,
+    resolveThematicTier,
+} from '../../data/banyumasData';
 import { getDesaByKecamatan, getDesaStatus, type DesaData } from '../../data/banyumasDesaData';
 import { usePermissions } from '../../composables/ternakverse/usePermissions';
 import {
@@ -32,6 +47,11 @@ const props = withDefaults(defineProps<{
     kecamatan: KecamatanData | null;
     selectedMetric: MetricDefinition;
     currentRole?: 'publik' | 'dinas' | 'admin';
+    desaList?: DesaData[];
+    thematicIntervals?: ThematicIntervalItem[];
+    conversionFactors?: ConversionFactorsPolicy;
+    ewsThresholds?: EwsThresholdPolicy;
+    kecamatanList?: KecamatanData[];
 }>(), {
     currentRole: 'publik'
 });
@@ -43,8 +63,11 @@ const emit = defineEmits<{
 }>();
 
 const { canAny } = usePermissions();
+const isQualitativeMode = computed<boolean>(
+    () => props.currentRole === 'publik' || Boolean(props.kecamatan?.is_qualitative_only)
+);
 const canExportRegionCsv = computed<boolean>(
-    () => props.currentRole !== 'publik' && canAny(['population.export', 'disease.export', 'reports.export_excel'])
+    () => !isQualitativeMode.value && canAny(['population.export', 'disease.export', 'reports.export_excel'])
 );
 
 // Luas Wilayah resmi (km²)
@@ -86,12 +109,19 @@ const filterDesaZona = ref<'all' | 'bahaya' | 'waspada' | 'aman'>('all');
 // Daftar Desa di Kecamatan ini
 const desaList = computed<DesaData[]>(() => {
     if (!props.kecamatan) return [];
+    if (Array.isArray(props.desaList)) {
+        return props.desaList;
+    }
     return getDesaByKecamatan(props.kecamatan.id);
 });
 
-// Luas Wilayah numerik
+// Luas Wilayah numerik (prioritaskan DB luas_wilayah_km2)
 const numericArea = computed<number>(() => {
     if (!props.kecamatan) return 50;
+    const dbArea = props.kecamatan.luas_wilayah_km2;
+    if (typeof dbArea === 'number' && dbArea > 0) {
+        return dbArea;
+    }
     const kId = props.kecamatan.id.toLowerCase();
     const str = KECAMATAN_LUAS[kId];
     if (str) {
@@ -102,17 +132,39 @@ const numericArea = computed<number>(() => {
 
 const formattedArea = computed<string>(() => {
     if (!props.kecamatan) return '0 km²';
+    const dbArea = props.kecamatan.luas_wilayah_km2;
+    if (typeof dbArea === 'number' && dbArea > 0) {
+        return `${dbArea.toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} km²`;
+    }
     const kId = props.kecamatan.id.toLowerCase();
     if (KECAMATAN_LUAS[kId]) return KECAMATAN_LUAS[kId];
     return `${numericArea.value.toFixed(2).replace('.', ',')} km²`;
 });
 
-// Estimasi peternak resmi terdata
-const estimatedFarmers = computed<number>(() => {
-    if (!props.kecamatan) return 0;
-    const k = props.kecamatan;
-    const totalTernak = (k.sapi_potong || 0) + (k.sapi_perah || 0) + Math.round(((k.kambing || 0) + (k.domba || 0)) / 2.5);
-    return Math.max(120, Math.round(totalTernak / 4));
+// Peternak terdata resmi (tanpa estimasi fiktif)
+const registeredFarmersDisplay = computed<string>(() => {
+    if (!props.kecamatan) return 'Belum Terdata';
+    const raw = (props.kecamatan as unknown as Record<string, unknown>).peternak
+        ?? (props.kecamatan as unknown as Record<string, unknown>).jumlah_peternak;
+    if (typeof raw === 'number' && raw > 0) {
+        return `${formatAngka(raw)} Peternak`;
+    }
+    return 'Belum Terdata';
+});
+
+// Rasio Seks Ternak dari DB jantan/betina
+const sexRatioDisplay = computed<string>(() => {
+    if (!props.kecamatan) return 'Belum Terdata';
+    const jantan = Number(props.kecamatan.jantan ?? 0);
+    const betina = Number(props.kecamatan.betina ?? 0);
+    if (jantan <= 0 && betina <= 0) {
+        return 'Belum Terdata';
+    }
+    if (jantan > 0 && betina > 0) {
+        const ratio = (betina / jantan).toFixed(1).replace('.', ',');
+        return `1 : ${ratio}`;
+    }
+    return `${formatAngka(jantan)} : ${formatAngka(betina)}`;
 });
 
 // Total Populasi Ternak Semua Komoditas
@@ -153,6 +205,27 @@ const totalUnggas = computed<number>(() => {
     if (!props.kecamatan) return 0;
     const k = props.kecamatan;
     return (k.ayam_potong || 0) + (k.ayam_petelur || 0);
+});
+
+function mapQualitativeTierToCategoryLabel(tier?: number): string | undefined {
+    if (typeof tier !== 'number' || tier < 1) return undefined;
+    if (tier >= 4) return 'Sentra Tinggi';
+    if (tier >= 2) return 'Aktif Sedang';
+    return 'Terdata';
+}
+
+const facilityQualitativeLabel = computed<string>(() => {
+    const k = props.kecamatan;
+    if (!k) return 'Layanan Terintegrasi Wilayah';
+    const catLabel = k.category_tiers?.fasilitas ?? k.category_tiers?.fasilitas_total;
+    if (catLabel) return catLabel;
+    const tier = k.qualitative_tiers?.fasilitas ?? k.qualitative_tiers?.fasilitas_total;
+    if (typeof tier === 'number') {
+        if (tier >= 4) return 'Layanan Lengkap';
+        if (tier >= 2) return 'Layanan Tersedia';
+        if (tier >= 1) return 'Terjangkau Layanan Satelit';
+    }
+    return 'Layanan Terintegrasi Wilayah';
 });
 
 // 3 Kategori Mandiri (Eliminasi Dominasi Skala Unggas)
@@ -243,58 +316,138 @@ const categoryGroups = computed(() => {
             title: 'Ternak Ruminansia Besar',
             badge: 'Bovidae Besar',
             total: totalBesar,
+            tierLabel:
+                k.category_tiers?.besar ??
+                k.category_tiers?.ruminansia_besar ??
+                mapQualitativeTierToCategoryLabel(
+                    k.qualitative_tiers?.besar ?? k.qualitative_tiers?.ruminansia_besar
+                ) ??
+                (totalBesar >= 1500 ? 'Sentra Tinggi' : totalBesar >= 500 ? 'Aktif Sedang' : 'Terdata'),
             items: besarItems
         },
         kecil: {
             title: 'Ternak Ruminansia Kecil',
             badge: 'Kambing & Domba',
             total: totalKecil,
+            tierLabel:
+                k.category_tiers?.kecil ??
+                k.category_tiers?.ruminansia_kecil ??
+                mapQualitativeTierToCategoryLabel(
+                    k.qualitative_tiers?.kecil ?? k.qualitative_tiers?.ruminansia_kecil
+                ) ??
+                (totalKecil >= 4000 ? 'Sentra Tinggi' : totalKecil >= 1500 ? 'Aktif Sedang' : 'Terdata'),
             items: kecilItems
         },
         unggas: {
             title: 'Unggas Komersial',
             badge: 'Aves Pedaging & Petelur',
             total: totalUnggasVal,
+            tierLabel:
+                k.category_tiers?.unggas ??
+                mapQualitativeTierToCategoryLabel(k.qualitative_tiers?.unggas) ??
+                (totalUnggasVal >= 150000 ? 'Sentra Tinggi' : totalUnggasVal >= 50000 ? 'Aktif Sedang' : 'Terdata'),
             items: unggasItems
         }
     };
+});
+
+const activeConversionFactors = computed<ConversionFactorsPolicy>(() => {
+    return props.conversionFactors ?? DEFAULT_CONVERSION_FACTORS;
 });
 
 // Dedicated Status Daya Dukung Pakan (Carrying Capacity)
 const carryingCapacity = computed(() => {
     if (!props.kecamatan) return null;
     const k = props.kecamatan;
+    const factors = activeConversionFactors.value;
+
+    const surplusBadge = 'bg-[#20D6A0]/15 border-[#20D6A0]/40 text-[#20D6A0] dark:bg-[#00D084]/15 dark:border-[#00D084]/40 dark:text-[#00D084]';
+    const defisitBadge = 'bg-[#DC625F]/15 border-[#DC625F]/40 text-[#DC625F] dark:bg-rose-500/15 dark:border-rose-500/40 dark:text-rose-400';
+    const waspadaBadge = 'bg-[#E8B84C]/15 border-[#E8B84C]/40 text-[#E8B84C] dark:bg-amber-500/15 dark:border-amber-500/40 dark:text-amber-400';
+
+    if (isQualitativeMode.value) {
+        const rawStatus = String(k.carrying_capacity_status ?? '').toLowerCase();
+        if (rawStatus === 'defisit') {
+            return {
+                totalST: 0,
+                stRuminansia: 0,
+                stSapi: 0,
+                stKecil: 0,
+                stUnggas: 0,
+                luasHmt: 0,
+                kapasitasTampungST: 0,
+                indeks: 0,
+                statusLabel: 'Defisit Pakan (Perlu Suplai Eksternal / Konsentrat)',
+                statusDesc: 'Daya tampung lahan pakan hijauan di bawah kebutuhan populasi, membutuhkan suplai konsentrat atau pakan dari luar wilayah',
+                badgeClass: defisitBadge,
+                dotClass: 'bg-[#DC625F] dark:bg-rose-400',
+                indicatorColor: 'text-rose-500 dark:text-rose-400'
+            };
+        }
+        if (rawStatus === 'seimbang' || rawStatus === 'waspada') {
+            return {
+                totalST: 0,
+                stRuminansia: 0,
+                stSapi: 0,
+                stKecil: 0,
+                stUnggas: 0,
+                luasHmt: 0,
+                kapasitasTampungST: 0,
+                indeks: 0,
+                statusLabel: 'Seimbang / Daya Tampung Optimal',
+                statusDesc: 'Daya tampung pakan mendekati batas optimal, disarankan peremajaan kebun rumput unggul dan pemanfaatan limbah pertanian',
+                badgeClass: waspadaBadge,
+                dotClass: 'bg-[#E8B84C] dark:bg-amber-400',
+                indicatorColor: 'text-amber-500 dark:text-amber-400'
+            };
+        }
+        return {
+            totalST: 0,
+            stRuminansia: 0,
+            stSapi: 0,
+            stKecil: 0,
+            stUnggas: 0,
+            luasHmt: 0,
+            kapasitasTampungST: 0,
+            indeks: 0,
+            statusLabel: 'Surplus Pakan Hijauan',
+            statusDesc: 'Kapasitas lahan pakan mencukupi seluruh kebutuhan ternak wilayah',
+            badgeClass: surplusBadge,
+            dotClass: 'bg-[#20D6A0] dark:bg-[#00D084]',
+            indicatorColor: 'text-emerald-500 dark:text-[#00D084]'
+        };
+    }
 
     const sapi = (k.sapi_potong || 0) + (k.sapi_perah || 0);
     const kecil = (k.kambing || 0) + (k.domba || 0) + (k.kambing_perah || 0);
     const unggas = (k.ayam_potong || 0) + (k.ayam_petelur || 0);
 
-    const stSapi = sapi * 1.0;
-    const stKecil = kecil * 0.14;
-    const stUnggas = unggas * 0.01;
+    const stSapi = sapi * factors.sapi;
+    const stKecil = kecil * factors.kambing_domba;
+    const stUnggas = unggas * factors.unggas;
     const totalST = Number((stSapi + stKecil + stUnggas).toFixed(1));
     const stRuminansia = Number((stSapi + stKecil).toFixed(1));
 
     const luasHmt = k.luas_hmt_ha || 0;
-    const kapasitasTampungST = Number((luasHmt * 6).toFixed(1));
+    const kapasitasTampungST = Number((luasHmt * factors.hmt_multiplier).toFixed(1));
     const indeks = totalST > 0 ? Number((kapasitasTampungST / totalST).toFixed(2)) : 1.0;
 
     let statusLabel = 'Surplus Pakan Hijauan';
     let statusDesc = 'Kapasitas lahan pakan mencukupi seluruh kebutuhan ternak wilayah';
-    let badgeClass = 'bg-[#20D6A0]/15 border-[#20D6A0]/40 text-[#20D6A0] dark:bg-[#00D084]/15 dark:border-[#00D084]/40 dark:text-[#00D084]';
+    let badgeClass = surplusBadge;
     let dotClass = 'bg-[#20D6A0] dark:bg-[#00D084]';
     let indicatorColor = 'text-emerald-500 dark:text-[#00D084]';
 
     if (indeks < 0.7) {
         statusLabel = 'Defisit Pakan (Perlu Suplai Eksternal / Konsentrat)';
         statusDesc = 'Daya tampung lahan pakan hijauan di bawah kebutuhan populasi, membutuhkan suplai konsentrat atau pakan dari luar wilayah';
-        badgeClass = 'bg-[#DC625F]/15 border-[#DC625F]/40 text-[#DC625F] dark:bg-rose-500/15 dark:border-rose-500/40 dark:text-rose-400';
+        badgeClass = defisitBadge;
         dotClass = 'bg-[#DC625F] dark:bg-rose-400';
         indicatorColor = 'text-rose-500 dark:text-rose-400';
     } else if (indeks < 1.0) {
         statusLabel = 'Waspada / Daya Tampung Pas-pasan';
         statusDesc = 'Daya tampung pakan mendekati batas optimal, disarankan peremajaan kebun rumput unggul dan pemanfaatan limbah pertanian';
-        badgeClass = 'bg-[#E8B84C]/15 border-[#E8B84C]/40 text-[#E8B84C] dark:bg-amber-500/15 dark:border-amber-500/40 dark:text-amber-400';
+        badgeClass = waspadaBadge;
         dotClass = 'bg-[#E8B84C] dark:bg-amber-400';
         indicatorColor = 'text-amber-500 dark:text-amber-400';
     }
@@ -343,11 +496,47 @@ const zonaConfig = computed(() => {
     }
 });
 
+function getMetricAliasKeys(metricId: string): string[] {
+    if (metricId === 'ayam_petelur') return ['ayam_petelur', 'ayam_telur'];
+    if (metricId === 'ayam_telur') return ['ayam_telur', 'ayam_petelur'];
+    return [metricId];
+}
+
 // Status Kualitatif Publik
 const qualitativeStatus = computed(() => {
     if (!props.kecamatan) return { level: 3, label: 'Kategori Sedang' };
-    const val = Number(props.kecamatan[props.selectedMetric.id]) || 0;
-    const quantiles = calculateQuantiles(KECAMATAN_LIST, props.selectedMetric.id);
+    const k = props.kecamatan;
+    const metricKey = String(props.selectedMetric.id);
+    const katKey = props.selectedMetric.kategori.toLowerCase();
+
+    if (isQualitativeMode.value) {
+        const keys = [...getMetricAliasKeys(metricKey), katKey];
+        const tierLabel = keys.map((key) => k.category_tiers?.[key]).find(Boolean);
+        const tierNum = keys.map((key) => k.qualitative_tiers?.[key]).find((v) => typeof v === 'number');
+        if (tierLabel) {
+            return {
+                level: typeof tierNum === 'number' ? tierNum : 3,
+                label: tierLabel,
+            };
+        }
+    }
+
+    const val = Number(k[props.selectedMetric.id]) || 0;
+    const intervals = getIntervalsByCategory(
+        props.thematicIntervals && props.thematicIntervals.length > 0 ? props.thematicIntervals : DEFAULT_5TIER_INTERVALS,
+        katKey
+    );
+    if (intervals.length > 0) {
+        const resolved = resolveThematicTier(val, intervals);
+        if (resolved) {
+            return {
+                level: resolved.tier,
+                label: resolved.label,
+            };
+        }
+    }
+
+    const quantiles = calculateQuantiles(props.kecamatanList ?? KECAMATAN_LIST, props.selectedMetric.id);
     const lvl = getClassLevel(val, quantiles);
     const labels = [
         'Kategori Sangat Rendah',
@@ -442,7 +631,7 @@ function exportRegionCsv() {
         k.ayam_petelur || 0,
         k.pmk || 0,
         k.lsd || 0,
-        k.poskeswan || 0,
+        k.fasilitas_total ?? ((k.poskeswan || 0) + (k.rph || 0) + (k.pasar_hewan || 0)),
         k.luas_hmt_ha || 0,
         k.lat,
         k.lng
@@ -460,7 +649,7 @@ function exportRegionCsv() {
             d.sapi_potong || 0,
             d.sapi_perah || 0,
             d.kambing || 0,
-            0,
+            d.kambing_perah || 0,
             d.domba || 0,
             d.ayam_potong || 0,
             d.ayam_petelur || 0,
@@ -615,18 +804,18 @@ onUnmounted(() => {
                     <!-- Total Peternak (Internal) / Status Kluster (Publik) -->
                     <div class="dark:bg-[#181818] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] rounded-xl p-2.5 flex items-center gap-3 min-w-0">
                         <div class="w-9 h-9 rounded-lg dark:bg-[#181818] dark:text-[#00D084] dark:border-[#1E1E1E] bg-[#F4F5F2] text-[#171B17] border border-[#E0E4DD] flex items-center justify-center shrink-0">
-                            <Users v-if="currentRole !== 'publik'" class="w-4 h-4" />
+                            <Users v-if="!isQualitativeMode" class="w-4 h-4" />
                             <ShieldCheck v-else class="w-4 h-4" />
                         </div>
                         <div class="min-w-0">
                             <span class="text-[10px] uppercase font-semibold dark:text-[#B3B3B3] text-[#6E776D] block tracking-wider">
-                                {{ currentRole !== 'publik' ? 'Peternak Terdata' : 'Status Kluster' }}
+                                {{ !isQualitativeMode ? 'Peternak Terdata' : 'Status Kluster' }}
                             </span>
                             <span
-                                v-if="currentRole !== 'publik'"
+                                v-if="!isQualitativeMode"
                                 class="text-sm sm:text-base font-bold font-mono dark:text-white text-[#171B17] tabular-nums truncate block"
                             >
-                                {{ formatAngka(estimatedFarmers) }} Peternak
+                                {{ registeredFarmersDisplay }}
                             </span>
                             <span
                                 v-else
@@ -648,7 +837,7 @@ onUnmounted(() => {
                             ? 'dark:bg-[#063D2D] bg-[#171B17] text-white border dark:border-[#00D084]/40 border-[#171B17] dark:text-[#00D084]'
                             : 'dark:bg-[#181818] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] dark:text-[#B3B3B3] text-[#6E776D] hover:dark:text-[#F5F5F5] hover:text-[#171B17]'"
                     >
-                        {{ currentRole === 'publik' ? 'Potensi & Komoditas' : 'Ringkasan & Surveilans' }}
+                        {{ isQualitativeMode ? 'Potensi & Komoditas' : 'Ringkasan & Surveilans' }}
                     </button>
 
                     <button
@@ -663,7 +852,7 @@ onUnmounted(() => {
                     </button>
 
                     <button
-                        v-if="currentRole !== 'publik'"
+                        v-if="!isQualitativeMode"
                         type="button"
                         @click="activeTab = 'surveilans'"
                         class="px-3.5 py-1.5 min-h-[40px] sm:min-h-0 shrink-0 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1.5"
@@ -722,18 +911,18 @@ onUnmounted(() => {
                         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 px-0.5">
                             <div>
                                 <h3 class="font-display font-bold text-sm sm:text-base dark:text-white text-[#171B17]">
-                                    {{ currentRole === 'publik' ? 'Profil Potensi Komoditas Peternakan' : 'Proporsi & Distribusi Komoditas Peternakan' }}
+                                    {{ isQualitativeMode ? 'Profil Potensi Komoditas Peternakan' : 'Proporsi & Distribusi Komoditas Peternakan' }}
                                 </h3>
                                 <p class="text-xs dark:text-[#B3B3B3] text-[#6E776D] mt-0.5">
                                     {{
-                                        currentRole === 'publik'
+                                        isQualitativeMode
                                             ? 'Gambaran kualitatif kelompok komoditas utama yang berkembang di wilayah ini.'
                                             : 'Visualisasi terpisah per kelompok komoditas untuk representasi proporsi yang proporsional tanpa distorsi skala populasi unggas.'
                                     }}
                                 </p>
                             </div>
                             <span
-                                v-if="currentRole !== 'publik'"
+                                v-if="!isQualitativeMode"
                                 class="text-xs font-mono font-semibold dark:text-[#00D084] text-[#171B17] shrink-0 self-start sm:self-center"
                             >
                                 Total: {{ formatAngka(totalPopulasi) }} ekor
@@ -747,7 +936,7 @@ onUnmounted(() => {
                         </div>
 
                         <!-- 3 Cards Grid (Quantitative for Dinas/Admin Only) -->
-                        <div v-if="currentRole !== 'publik' && categoryGroups" class="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+                        <div v-if="!isQualitativeMode && categoryGroups" class="grid grid-cols-1 md:grid-cols-3 gap-3.5">
                             <!-- Card A: Ternak Ruminansia Besar -->
                             <div class="dark:bg-[#181818] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] rounded-2xl p-4 flex flex-col justify-between space-y-3 shadow-xs">
                                 <div class="space-y-1">
@@ -922,7 +1111,7 @@ onUnmounted(() => {
                                         </h4>
                                     </div>
                                     <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold dark:bg-[#00D084]/15 dark:text-[#00D084] bg-[#171B17]/10 text-[#171B17]">
-                                        {{ categoryGroups.besar.total >= 1500 ? 'Sentra Tinggi' : categoryGroups.besar.total >= 500 ? 'Aktif Sedang' : 'Terdata' }}
+                                        {{ categoryGroups.besar.tierLabel }}
                                     </span>
                                 </div>
                                 <p class="text-[11px] dark:text-[#B3B3B3] text-[#6E776D]">
@@ -939,7 +1128,7 @@ onUnmounted(() => {
                                         </h4>
                                     </div>
                                     <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold dark:bg-[#39D6C0]/15 dark:text-[#39D6C0] bg-[#0E7490]/10 text-[#0E7490]">
-                                        {{ categoryGroups.kecil.total >= 4000 ? 'Sentra Tinggi' : categoryGroups.kecil.total >= 1500 ? 'Aktif Sedang' : 'Terdata' }}
+                                        {{ categoryGroups.kecil.tierLabel }}
                                     </span>
                                 </div>
                                 <p class="text-[11px] dark:text-[#B3B3B3] text-[#6E776D]">
@@ -956,7 +1145,7 @@ onUnmounted(() => {
                                         </h4>
                                     </div>
                                     <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold dark:bg-[#FB923C]/15 dark:text-[#FB923C] bg-[#EA580C]/10 text-[#EA580C]">
-                                        {{ categoryGroups.unggas.total >= 150000 ? 'Sentra Tinggi' : categoryGroups.unggas.total >= 50000 ? 'Aktif Sedang' : 'Terdata' }}
+                                        {{ categoryGroups.unggas.tierLabel }}
                                     </span>
                                 </div>
                                 <p class="text-[11px] dark:text-[#B3B3B3] text-[#6E776D]">
@@ -978,7 +1167,7 @@ onUnmounted(() => {
                                 </div>
                                 <p class="text-xs dark:text-[#B3B3B3] text-[#6E776D] mt-0.5">
                                     {{
-                                        currentRole === 'publik'
+                                        isQualitativeMode
                                             ? 'Status kualitatif keseimbangan ketersediaan hijauan pakan ternak di tingkat kecamatan.'
                                             : 'Analisis keseimbangan beban populasi ternak berbasis Satuan Ternak (ST) terhadap ketersediaan luas kebun HMT.'
                                     }}
@@ -991,7 +1180,7 @@ onUnmounted(() => {
                         </div>
 
                         <!-- 4 Metric Cards Strip (Internal Only) -->
-                        <div v-if="currentRole !== 'publik'" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                        <div v-if="!isQualitativeMode" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                             <div class="dark:bg-[#111111] bg-white border dark:border-[#1E1E1E] border-[#E0E4DD] rounded-xl p-3 space-y-1">
                                 <span class="text-[10px] uppercase font-bold dark:text-[#B3B3B3] text-[#6E776D] tracking-wider block">Luas Kebun HMT</span>
                                 <div class="text-base sm:text-lg font-bold font-mono dark:text-[#00D084] text-[#171B17] tabular-nums">
@@ -1005,7 +1194,7 @@ onUnmounted(() => {
                                 <div class="text-base sm:text-lg font-bold font-mono dark:text-[#39D6C0] text-[#0E7490] tabular-nums">
                                     {{ formatAngka(carryingCapacity.kapasitasTampungST) }} <span class="text-xs font-normal dark:text-[#B3B3B3] text-[#6E776D]">ST</span>
                                 </div>
-                                <span class="text-[10px] dark:text-[#888888] text-[#8C968B] block truncate">Standar 6 ST / Ha HMT</span>
+                                <span class="text-[10px] dark:text-[#888888] text-[#8C968B] block truncate">Standar {{ activeConversionFactors.hmt_multiplier }} ST / Ha HMT</span>
                             </div>
 
                             <div class="dark:bg-[#111111] bg-white border dark:border-[#1E1E1E] border-[#E0E4DD] rounded-xl p-3 space-y-1">
@@ -1013,7 +1202,7 @@ onUnmounted(() => {
                                 <div class="text-base sm:text-lg font-bold font-mono dark:text-white text-[#171B17] tabular-nums">
                                     {{ formatAngka(carryingCapacity.totalST) }} <span class="text-xs font-normal dark:text-[#B3B3B3] text-[#6E776D]">ST</span>
                                 </div>
-                                <span class="text-[10px] dark:text-[#888888] text-[#8C968B] block truncate">Sapi 1.0, Kecil 0.14, Ayam 0.01</span>
+                                <span class="text-[10px] dark:text-[#888888] text-[#8C968B] block truncate">Sapi {{ activeConversionFactors.sapi }}, Kecil {{ activeConversionFactors.kambing_domba }}, Ayam {{ activeConversionFactors.unggas }}</span>
                             </div>
 
                             <div class="dark:bg-[#111111] bg-white border dark:border-[#1E1E1E] border-[#E0E4DD] rounded-xl p-3 space-y-1">
@@ -1032,7 +1221,7 @@ onUnmounted(() => {
                                 <strong class="dark:text-white text-[#171B17] font-semibold">{{ carryingCapacity.statusLabel }}:</strong>
                                 <span class="ml-1">{{ carryingCapacity.statusDesc }}.</span>
                                 <span class="block text-[11px] mt-1 dark:text-[#888888] text-[#8C968B]">
-                                    Formula baku: Sapi (1.0 ST), Kambing/Domba (0.14 ST), Unggas (0.01 ST). Kapasitas kebun hijauan: 6 ST/Ha/Tahun.
+                                    Formula baku: Sapi ({{ activeConversionFactors.sapi }} ST), Kambing/Domba ({{ activeConversionFactors.kambing_domba }} ST), Unggas ({{ activeConversionFactors.unggas }} ST). Kapasitas kebun hijauan: {{ activeConversionFactors.hmt_multiplier }} ST/Ha/Tahun.
                                 </span>
                             </div>
                         </div>
@@ -1040,7 +1229,7 @@ onUnmounted(() => {
 
                     <!-- Role-Specific Data Blocks -->
                     <!-- PUBLIK ROLE CONTENT -->
-                    <template v-if="currentRole === 'publik'">
+                    <template v-if="isQualitativeMode">
                         <!-- Fasilitas Layanan Umum -->
                         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                             <div class="dark:bg-[#181818] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] rounded-2xl p-4 space-y-2">
@@ -1051,7 +1240,7 @@ onUnmounted(() => {
                                     </h4>
                                 </div>
                                 <p class="text-xs dark:text-[#B3B3B3] text-[#6E776D] leading-relaxed">
-                                    Wilayah ini dilayani oleh <strong class="dark:text-[#00D084] text-[#171B17] font-mono">{{ kecamatan.poskeswan }} Unit</strong> Pusat Kesehatan Hewan (Puskeswan) dan Rumah Potong Hewan (RPH) berstandar ASUH (Aman, Sehat, Utuh, dan Halal).
+                                    Wilayah ini termasuk cakupan <strong class="dark:text-[#00D084] text-[#171B17]">{{ facilityQualitativeLabel }}</strong> Pusat Kesehatan Hewan (Puskeswan) dan Rumah Potong Hewan (RPH) berstandar ASUH (Aman, Sehat, Utuh, dan Halal).
                                 </p>
                                 <div class="text-[11px] dark:text-slate-300 text-[#444C43] font-mono pt-1">
                                     ✓ Layanan Vaksinasi PMK &amp; LSD Gratis<br />
@@ -1093,7 +1282,7 @@ onUnmounted(() => {
                             <div class="dark:bg-[#181818] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] rounded-xl p-3 space-y-1">
                                 <span class="text-[10px] uppercase font-bold dark:text-[#B3B3B3] text-[#6E776D] tracking-wider">Rasio Seks Ternak</span>
                                 <div class="text-base sm:text-lg font-bold font-mono dark:text-cyan-400 text-[#171B17] tabular-nums">
-                                    1 : 4,2
+                                    {{ sexRatioDisplay }}
                                 </div>
                                 <span class="text-[10px] dark:text-[#B3B3B3] text-[#8C968B] block">Jantan : Betina Produktif</span>
                             </div>
@@ -1156,7 +1345,7 @@ onUnmounted(() => {
                                 <div class="dark:bg-[#181818] bg-white border dark:border-[#1E1E1E] border-[#E0E4DD] rounded-xl p-2.5">
                                     <span class="dark:text-[#B3B3B3] text-[#6E776D] text-[11px] block">Puskeswan / RPH:</span>
                                     <span class="font-mono font-bold dark:text-white text-[#171B17] text-sm tabular-nums">
-                                        {{ kecamatan.poskeswan || 0 }} Unit Aktif
+                                        {{ kecamatan.fasilitas_total ?? ((kecamatan.poskeswan || 0) + (kecamatan.rph || 0) + (kecamatan.pasar_hewan || 0)) }} Unit Aktif
                                     </span>
                                 </div>
                             </div>
@@ -1232,9 +1421,9 @@ onUnmounted(() => {
                                         <th class="p-3 font-semibold">Nama Desa / Kelurahan</th>
                                         <th class="p-3 font-semibold">Kode BPS</th>
                                         <th class="p-3 font-semibold text-center">Status EWS</th>
-                                        <th v-if="currentRole !== 'publik'" class="p-3 font-semibold text-right">Kasus PMK</th>
-                                        <th v-if="currentRole !== 'publik'" class="p-3 font-semibold text-right">Kasus LSD</th>
-                                        <th v-if="currentRole !== 'publik'" class="p-3 font-semibold text-right">Sapi Potong</th>
+                                        <th v-if="!isQualitativeMode" class="p-3 font-semibold text-right">Kasus PMK</th>
+                                        <th v-if="!isQualitativeMode" class="p-3 font-semibold text-right">Kasus LSD</th>
+                                        <th v-if="!isQualitativeMode" class="p-3 font-semibold text-right">Sapi Potong</th>
                                         <th class="p-3 font-semibold text-center">Aksi Peta</th>
                                     </tr>
                                 </thead>
@@ -1261,17 +1450,17 @@ onUnmounted(() => {
                                                 {{ getDesaEwsStatus(desa).label }}
                                             </span>
                                         </td>
-                                        <td v-if="currentRole !== 'publik'" class="p-3 text-right font-mono tabular-nums">
-                                            <span :class="desa.pmk > 0 ? 'text-rose-400 font-bold' : 'dark:text-[#B3B3B3] text-[#6E776D]'">
-                                                {{ desa.pmk }}
+                                        <td v-if="!isQualitativeMode" class="p-3 text-right font-mono tabular-nums">
+                                            <span :class="(desa.pmk || 0) > 0 ? 'text-rose-400 font-bold' : 'dark:text-[#B3B3B3] text-[#6E776D]'">
+                                                {{ desa.pmk || 0 }}
                                             </span>
                                         </td>
-                                        <td v-if="currentRole !== 'publik'" class="p-3 text-right font-mono tabular-nums">
-                                            <span :class="desa.lsd > 0 ? 'text-amber-400 font-bold' : 'dark:text-[#B3B3B3] text-[#6E776D]'">
-                                                {{ desa.lsd }}
+                                        <td v-if="!isQualitativeMode" class="p-3 text-right font-mono tabular-nums">
+                                            <span :class="(desa.lsd || 0) > 0 ? 'text-amber-400 font-bold' : 'dark:text-[#B3B3B3] text-[#6E776D]'">
+                                                {{ desa.lsd || 0 }}
                                             </span>
                                         </td>
-                                        <td v-if="currentRole !== 'publik'" class="p-3 text-right font-mono tabular-nums dark:text-[#00D084] text-[#171B17] font-bold">
+                                        <td v-if="!isQualitativeMode" class="p-3 text-right font-mono tabular-nums dark:text-[#00D084] text-[#171B17] font-bold">
                                             {{ formatAngka(desa.sapi_potong || 0) }} ekor
                                         </td>
                                         <td class="p-3 text-center">
@@ -1288,7 +1477,7 @@ onUnmounted(() => {
                                     </tr>
 
                                     <tr v-if="filteredDesaList.length === 0">
-                                        <td :colspan="currentRole === 'publik' ? 4 : 7" class="p-8 text-center dark:text-[#B3B3B3] text-[#6E776D]">
+                                        <td :colspan="isQualitativeMode ? 4 : 7" class="p-8 text-center dark:text-[#B3B3B3] text-[#6E776D]">
                                             Tidak ditemukan desa dengan kriteria pencarian "{{ searchDesaQuery }}".
                                         </td>
                                     </tr>
@@ -1299,7 +1488,7 @@ onUnmounted(() => {
                 </div>
 
                 <!-- TAB 3: SURVEILANS KESEHATAN HEWAN & EWS (DINAS & ADMIN ONLY) -->
-                <div v-else-if="activeTab === 'surveilans' && currentRole !== 'publik'" class="space-y-4">
+                <div v-else-if="activeTab === 'surveilans' && !isQualitativeMode" class="space-y-4">
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <!-- Card Status PMK -->
                         <div class="dark:bg-[#181818] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] rounded-2xl p-4 sm:p-5 space-y-3">
@@ -1322,7 +1511,7 @@ onUnmounted(() => {
                             <div class="p-3 dark:bg-[#181818] bg-white rounded-xl border dark:border-[#1E1E1E] border-[#E0E4DD] text-[11px] dark:text-slate-300 text-[#444C43] space-y-1 font-mono">
                                 <div class="flex justify-between">
                                     <span>Cakupan Vaksinasi:</span>
-                                    <strong class="dark:text-[#00D084] text-[#171B17]">92,4% Terpenuhi</strong>
+                                    <strong class="dark:text-[#00D084] text-[#171B17]">Belum Terdata</strong>
                                 </div>
                                 <div class="flex justify-between">
                                     <span>Isolasi Terpadu:</span>
@@ -1396,7 +1585,7 @@ onUnmounted(() => {
                                 <span class="dark:text-[#B3B3B3] text-[#6E776D] text-[11px] block font-mono">Validitas Topologi:</span>
                                 <span class="font-mono font-semibold dark:text-[#00D084] text-[#171B17] text-xs flex items-center gap-1.5">
                                     <CheckCircle2 class="w-3.5 h-3.5 dark:text-[#00D084] text-[#171B17]" />
-                                    100% Sinkron Poligon BIG/BPS
+                                    {{ kecamatan.srs_id || 'EPSG:4326' }} • {{ kecamatan.last_updated ? `Sync ${kecamatan.last_updated.slice(0, 10)}` : 'BIG/BPS KUGI 2.1' }}
                                 </span>
                             </div>
                         </div>

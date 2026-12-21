@@ -2,7 +2,35 @@ import { ref, computed, watch, onUnmounted } from 'vue';
 import { usePage } from '@inertiajs/vue3';
 import { getCsrfToken, refreshCsrfToken } from '@/lib/csrf';
 
-export type UserRoleOption = 'superadmin' | 'admin' | 'staff';
+export type CanonicalUserRole = 'superadmin' | 'admin' | 'staff';
+export type UserRoleOption = string;
+
+export interface AssignableRole {
+    slug: string;
+    name: string;
+    description: string;
+    is_system?: boolean;
+    is_active?: boolean;
+}
+
+export interface RoleMeta {
+    key: string;
+    label: string;
+    description: string;
+    badgeClass: string;
+    avatarClass: string;
+    isCustom: boolean;
+    isActive: boolean;
+}
+
+interface RbacRoleApiItem {
+    id?: number;
+    name?: string;
+    slug?: string;
+    description?: string | null;
+    is_system?: boolean;
+    is_active?: boolean | number;
+}
 
 export interface UserRecord {
     id: number;
@@ -42,7 +70,7 @@ interface ApiUserResponse {
     errors?: Record<string, string[]>;
 }
 
-export const ROLE_DESCRIPTIONS: Record<UserRoleOption, string> = {
+export const ROLE_DESCRIPTIONS: Record<string, string> = {
     superadmin:
         'Akses Penuh — Mengelola seluruh modul operasional, Dynamic RBAC, Master Data, Tata Kelola Keamanan, dan Manajemen Akun.',
     admin:
@@ -51,7 +79,33 @@ export const ROLE_DESCRIPTIONS: Record<UserRoleOption, string> = {
         'Read-Only + Ekspor Laporan — Memantau dashboard eksekutif, peta WebGIS, analitik data, dan mengunduh laporan resmi.',
 };
 
-const ROLE_META_MAP: Record<UserRoleOption, { label: string; badgeClass: string; avatarClass: string }> = {
+export const DEFAULT_ASSIGNABLE_ROLES: AssignableRole[] = [
+    {
+        slug: 'superadmin',
+        name: 'Super Admin',
+        description: ROLE_DESCRIPTIONS.superadmin,
+        is_system: true,
+        is_active: true,
+    },
+    {
+        slug: 'admin',
+        name: 'Admin Dinas',
+        description: ROLE_DESCRIPTIONS.admin,
+        is_system: true,
+        is_active: true,
+    },
+    {
+        slug: 'staff',
+        name: 'Staff Dinas',
+        description: ROLE_DESCRIPTIONS.staff,
+        is_system: true,
+        is_active: true,
+    },
+];
+
+const EXCLUDED_ROLE_SLUGS = new Set(['admin_dinas', 'stakeholder', 'publik']);
+
+const ROLE_META_MAP: Record<string, { label: string; badgeClass: string; avatarClass: string }> = {
     superadmin: {
         label: 'Super Admin',
         badgeClass: 'bg-emerald-500/15 text-emerald-700 dark:text-[#00D084] border-emerald-500/30',
@@ -69,16 +123,64 @@ const ROLE_META_MAP: Record<UserRoleOption, { label: string; badgeClass: string;
     },
 };
 
-export function normalizeRole(role: string | null | undefined): UserRoleOption {
-    const normalized = (role || '').toLowerCase().trim();
-    if (normalized === 'superadmin') return 'superadmin';
-    if (normalized === 'admin' || normalized === 'admin_dinas') return 'admin';
-    return 'staff';
+const CUSTOM_ROLE_STYLE = {
+    badgeClass: 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border-indigo-500/30',
+    avatarClass: 'bg-indigo-500/10 border-indigo-500/30 text-indigo-700 dark:text-indigo-300',
+};
+
+export function formatRoleLabel(slug: string): string {
+    const cleaned = slug.trim();
+    if (!cleaned) return 'Staff Dinas';
+    return cleaned
+        .split(/[-_\s]+/)
+        .filter(Boolean)
+        .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+        .join(' ');
 }
 
-export function getRoleMeta(role: string | null | undefined) {
+export function normalizeRole(role: string | null | undefined): UserRoleOption {
+    const normalized = (role || '').toLowerCase().trim();
+    if (!normalized) return 'staff';
+    if (normalized === 'superadmin') return 'superadmin';
+    if (normalized === 'admin' || normalized === 'admin_dinas') return 'admin';
+    if (normalized === 'staff' || normalized === 'stakeholder') return 'staff';
+    return normalized;
+}
+
+export function getRoleMeta(
+    role: string | null | undefined,
+    rolesSource?: readonly AssignableRole[]
+): RoleMeta {
     const key = normalizeRole(role);
-    return { key, ...ROLE_META_MAP[key] };
+    const matchedRole = rolesSource?.find((item) => normalizeRole(item.slug) === key);
+    const canonicalMeta = ROLE_META_MAP[key];
+
+    if (canonicalMeta) {
+        return {
+            key,
+            label: canonicalMeta.label,
+            description: matchedRole?.description?.trim() || ROLE_DESCRIPTIONS[key] || '',
+            badgeClass: canonicalMeta.badgeClass,
+            avatarClass: canonicalMeta.avatarClass,
+            isCustom: false,
+            isActive: matchedRole ? matchedRole.is_active !== false : true,
+        };
+    }
+
+    const label = matchedRole?.name?.trim() || formatRoleLabel(key);
+    const description =
+        matchedRole?.description?.trim() ||
+        `Peran kustom RBAC (${label}) — cakupan izin mengikuti konfigurasi matriks RBAC.`;
+
+    return {
+        key,
+        label,
+        description,
+        badgeClass: CUSTOM_ROLE_STYLE.badgeClass,
+        avatarClass: CUSTOM_ROLE_STYLE.avatarClass,
+        isCustom: true,
+        isActive: matchedRole ? matchedRole.is_active !== false : true,
+    };
 }
 
 export function getUserInitial(nama: string): string {
@@ -127,6 +229,9 @@ export function useUserManagement(showToast: (msg: string) => void) {
     const users = ref<UserRecord[]>([]);
     const summary = ref<UserSummary>({ total: 0, superadmin: 0, admin: 0, staff: 0, aktif: 0, nonaktif: 0 });
     const activeSuperAdminIds = ref<Set<number>>(new Set());
+    const assignableRoles = ref<AssignableRole[]>([...DEFAULT_ASSIGNABLE_ROLES]);
+    const allRoles = ref<AssignableRole[]>([...DEFAULT_ASSIGNABLE_ROLES]);
+    const isLoadingRoles = ref(false);
 
     const isLoading = ref(false);
     const hasLoadedOnce = ref(false);
@@ -225,6 +330,73 @@ export function useUserManagement(showToast: (msg: string) => void) {
             else next.delete(uid);
         }
         activeSuperAdminIds.value = next;
+    }
+
+    async function fetchAssignableRoles(): Promise<void> {
+        isLoadingRoles.value = true;
+        try {
+            const response = await fetchWithCsrf('/api/v1/internal/admin/rbac/roles', {
+                method: 'GET',
+                cache: 'no-store',
+            });
+
+            if (!response.ok) {
+                assignableRoles.value = [...DEFAULT_ASSIGNABLE_ROLES];
+                allRoles.value = [...DEFAULT_ASSIGNABLE_ROLES];
+                return;
+            }
+
+            const payload = (await response.json().catch(() => null)) as { data?: RbacRoleApiItem[] } | null;
+            const rawList = Array.isArray(payload?.data) ? payload.data : [];
+
+            if (rawList.length === 0) {
+                assignableRoles.value = [...DEFAULT_ASSIGNABLE_ROLES];
+                allRoles.value = [...DEFAULT_ASSIGNABLE_ROLES];
+                return;
+            }
+
+            const seen = new Set<string>();
+            const parsedAll: AssignableRole[] = [];
+            const parsedActive: AssignableRole[] = [];
+
+            for (const item of rawList) {
+                const slug = (item?.slug || '').toLowerCase().trim();
+                if (!slug || EXCLUDED_ROLE_SLUGS.has(slug) || seen.has(slug)) {
+                    continue;
+                }
+                seen.add(slug);
+
+                const isActive = item.is_active !== false && item.is_active !== 0;
+                const displayName = item.name?.trim() || formatRoleLabel(slug);
+                const roleItem: AssignableRole = {
+                    slug,
+                    name: displayName,
+                    description:
+                        item.description?.trim() ||
+                        ROLE_DESCRIPTIONS[slug] ||
+                        `Peran kustom RBAC (${displayName}) — cakupan izin mengikuti konfigurasi matriks RBAC.`,
+                    is_system: Boolean(item.is_system),
+                    is_active: isActive,
+                };
+
+                parsedAll.push(roleItem);
+                if (isActive) {
+                    parsedActive.push(roleItem);
+                }
+            }
+
+            allRoles.value = parsedAll.length > 0 ? parsedAll : [...DEFAULT_ASSIGNABLE_ROLES];
+            assignableRoles.value = parsedActive.length > 0 ? parsedActive : [...DEFAULT_ASSIGNABLE_ROLES];
+        } catch {
+            assignableRoles.value = [...DEFAULT_ASSIGNABLE_ROLES];
+            allRoles.value = [...DEFAULT_ASSIGNABLE_ROLES];
+        } finally {
+            isLoadingRoles.value = false;
+        }
+    }
+
+    function resolveRoleMeta(role: string | null | undefined): RoleMeta {
+        return getRoleMeta(role, allRoles.value);
     }
 
     async function fetchUsers(): Promise<void> {
@@ -339,7 +511,7 @@ export function useUserManagement(showToast: (msg: string) => void) {
             const payload: Record<string, unknown> = {
                 nama: formValues.nama.trim(),
                 email: formValues.email.trim().toLowerCase(),
-                role: formValues.role,
+                role: normalizeRole(formValues.role),
                 nip_pegawai: formValues.nip_pegawai.trim() || null,
                 nomor_telepon: formValues.nomor_telepon.trim() || null,
                 aktif: formValues.aktif,
@@ -461,11 +633,13 @@ export function useUserManagement(showToast: (msg: string) => void) {
     }
 
     return {
-        users, summary, activeSuperAdminIds, isLoading, hasLoadedOnce, loadError, togglingUserId,
+        users, summary, activeSuperAdminIds, assignableRoles, allRoles, isLoadingRoles,
+        isLoading, hasLoadedOnce, loadError, togglingUserId,
         isSubmitting, modalErrorMessage, validationErrors, isDeleting, deleteErrorMessage,
         searchQuery, roleFilter, statusFilter, hasActiveFilter,
         isSelf, isLastActiveSuperAdmin, getStatusToggleGuardReason, getDeleteGuardReason,
-        fetchWithCsrf, fetchUsers, resetFilters, clearFieldError, resetFormErrors, resetDeleteError,
+        getRoleMeta: resolveRoleMeta,
+        fetchWithCsrf, fetchAssignableRoles, fetchUsers, resetFilters, clearFieldError, resetFormErrors, resetDeleteError,
         submitForm, toggleUserStatus, confirmDeleteUser,
     };
 }

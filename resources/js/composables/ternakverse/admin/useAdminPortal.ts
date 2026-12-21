@@ -1,4 +1,4 @@
-import { ref, computed, watch, onMounted, type Ref, type ComputedRef } from 'vue';
+import { ref, computed, watch, onMounted, provide, type Ref, type ComputedRef } from 'vue';
 import { router, usePage } from '@inertiajs/vue3';
 import { KECAMATAN_LIST, type KecamatanData } from '../../../data/banyumasData';
 import { getCsrfToken, refreshCsrfToken } from '../../../lib/csrf';
@@ -11,6 +11,56 @@ export interface AdminKecamatanData extends KecamatanData {
     produksi_daging_kg: number;
     produksi_susu_liter: number;
     produksi_telur_butir: number;
+    is_unhydrated?: boolean;
+}
+
+function zeroKecamatanBase(k: KecamatanData): KecamatanData {
+    return {
+        ...k,
+        zona: 'aman',
+        ayam_potong: 0,
+        ayam_petelur: 0,
+        ayam_broiler: 0,
+        ayam_layer: 0,
+        kambing: 0,
+        kambing_perah: 0,
+        domba: 0,
+        sapi_perah: 0,
+        sapi_potong: 0,
+        jantan: 0,
+        betina: 0,
+        populasi_total: 0,
+        telur_ayam: 0,
+        daging_ayam: 0,
+        daging_sapi: 0,
+        daging_kambing: 0,
+        daging_domba: 0,
+        susu_sapi: 0,
+        susu_kambing: 0,
+        susu_domba: 0,
+        susu_liter: 0,
+        produksi_total: 0,
+        pmk: 0,
+        lsd: 0,
+        kasus_total: 0,
+        poskeswan: 0,
+        puskeswan: 0,
+        rph: 0,
+        pasar_hewan: 0,
+        fasilitas_total: 0,
+        luas_hmt_ha: 0,
+        last_updated: undefined,
+    };
+}
+
+function zeroAdminKecamatan(k: KecamatanData): AdminKecamatanData {
+    return {
+        ...zeroKecamatanBase(k),
+        produksi_daging_kg: 0,
+        produksi_susu_liter: 0,
+        produksi_telur_butir: 0,
+        is_unhydrated: true,
+    };
 }
 
 export type AdminTab =
@@ -120,6 +170,31 @@ export interface EwsParameters {
     ambangMerahMin: number;
 }
 
+export interface EwsParameterRow {
+    id: number;
+    penyakit_id: number;
+    penyakit_kode: string;
+    penyakit_nama: string;
+    jendelaHari: number;
+    ambangKuningMin: number;
+    ambangKuningMaks: number;
+    ambangMerahMin: number;
+}
+
+export interface AdminEwsThresholds {
+    ambang_kuning_min: number;
+    ambang_kuning_maks: number;
+    ambang_merah_min: number;
+    jendela_hari_aktif?: number;
+    penyakit_kode?: string;
+}
+
+export interface AdminEwsControls {
+    ewsParameterRows: Ref<EwsParameterRow[]>;
+    selectedEwsParameterId: Ref<number | null>;
+    selectEwsParameter: (id: number) => void;
+}
+
 export interface ActiveFilters {
     category: string;
     zona: string;
@@ -149,6 +224,17 @@ interface PetaKecamatanFeatureProperties {
     wadmkc?: string;
     tahun?: number | string;
     kasus_tahun?: number | string;
+    luas_hmt_ha?: number | null;
+    luas_wilayah_km2?: number | null;
+    last_updated?: string | null;
+    poskeswan?: number;
+    rph?: number;
+    pasar_hewan?: number;
+    fasilitas?: {
+        poskeswan?: number;
+        rph?: number;
+        pasar_hewan?: number;
+    };
     total_populasi?: number;
     produksi_daging_kg?: number;
     produksi_susu_liter?: number;
@@ -159,10 +245,13 @@ interface PetaKecamatanFeatureProperties {
         sapi_potong?: number;
         sapi_perah?: number;
         kambing?: number;
+        kambing_perah?: number;
         domba?: number;
         ayam_potong?: number;
         ayam_telur?: number;
         ayam_petelur?: number;
+        jantan?: number;
+        betina?: number;
         total?: number;
     };
     produksi?: {
@@ -309,7 +398,7 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
     // ----------------------------------------------------
     // MASTER DATA 27 KECAMATAN BANYUMAS
     // ----------------------------------------------------
-    const kecamatanList = ref<KecamatanData[]>([...KECAMATAN_LIST]);
+    const kecamatanList = ref<KecamatanData[]>(KECAMATAN_LIST.map(zeroKecamatanBase));
     const dataVersion = ref<number>(0);
     const dynamicSource = ref<KecamatanDataSource | null>(
         customKecamatanSource ?? null
@@ -330,10 +419,41 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
         return src.value;
     }
 
-    const activeYearFilter = ref<number | 'all'>(2026);
+    const activeYearFilter = ref<number | 'all'>('all');
     const dashboardTriwulan = ref<'all' | 1 | 2 | 3 | 4>('all');
     const yearGeoFeatures = ref<PetaKecamatanFeature[] | null>(null);
-    const yearGeoMetadata = ref<{ tahun?: number | string } | null>(null);
+    const yearGeoMetadata = ref<{
+        tahun?: number | string;
+        available_years?: number[];
+        ews_thresholds?: {
+            ambang_kuning_min?: number;
+            ambang_kuning_maks?: number;
+            ambang_merah_min?: number;
+            jendela_hari_aktif?: number;
+            penyakit_kode?: string;
+        } | null;
+        kpi_growth?: { populasi?: number | null; produksi?: number | null } | null;
+    } | null>(null);
+    const availableYears = computed<number[]>(() => {
+        const raw = yearGeoMetadata.value?.available_years;
+        if (Array.isArray(raw) && raw.length > 0) {
+            const parsed = Array.from(
+                new Set(
+                    raw
+                        .map(y => Number(y))
+                        .filter(y => Number.isInteger(y) && y >= 2000 && y <= 2100)
+                )
+            ).sort((a, b) => b - a);
+            if (parsed.length > 0) {
+                return parsed;
+            }
+        }
+        const currentYear = new Date().getFullYear();
+        return [currentYear, currentYear - 1, currentYear - 2];
+    });
+    provide('adminAvailableYears', availableYears);
+    const kpiGrowth = computed(() => yearGeoMetadata.value?.kpi_growth ?? null);
+    provide('adminKpiGrowth', kpiGrowth);
     const isFetchingYearGeo = ref(false);
     let yearFetchSequence = 0;
 
@@ -418,12 +538,7 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
         const base = kecamatanList.value;
         const features = yearGeoFeatures.value;
         if (!features || features.length === 0) {
-            return base.map((k): AdminKecamatanData => ({
-                ...k,
-                produksi_daging_kg: k.daging_sapi + k.daging_ayam + k.daging_kambing + k.daging_domba,
-                produksi_susu_liter: k.susu_liter ?? k.susu_sapi + k.susu_kambing + k.susu_domba,
-                produksi_telur_butir: k.telur_ayam,
-            }));
+            return base.map(zeroAdminKecamatan);
         }
 
         const byCode = new Map<string, PetaKecamatanFeatureProperties>();
@@ -443,43 +558,41 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
                 byCode.get(normalizeKecamatanCode(k.kode_kec)) ??
                 byName.get(normalizeKecamatanName(k.nama));
             if (!props) {
-                return {
-                    ...k,
-                    produksi_daging_kg: k.daging_sapi + k.daging_ayam + k.daging_kambing + k.daging_domba,
-                    produksi_susu_liter: k.susu_liter ?? k.susu_sapi + k.susu_kambing + k.susu_domba,
-                    produksi_telur_butir: k.telur_ayam,
-                };
+                return zeroAdminKecamatan(k);
             }
 
             const pop = props.populasi;
             const prod = props.produksi;
             const keswan = props.kesehatan_hewan;
 
-            const sapiPotong = toFiniteNumber(pop?.sapi_potong, k.sapi_potong);
-            const sapiPerah = toFiniteNumber(pop?.sapi_perah, k.sapi_perah);
-            const kambing = toFiniteNumber(pop?.kambing, k.kambing);
-            const domba = toFiniteNumber(pop?.domba, k.domba);
-            const ayamPotong = toFiniteNumber(pop?.ayam_potong, k.ayam_potong);
-            const ayamPetelur = toFiniteNumber(pop?.ayam_telur ?? pop?.ayam_petelur, k.ayam_petelur);
+            const sapiPotong = toFiniteNumber(pop?.sapi_potong, 0);
+            const sapiPerah = toFiniteNumber(pop?.sapi_perah, 0);
+            const kambing = toFiniteNumber(pop?.kambing, 0);
+            const kambingPerah = toFiniteNumber(pop?.kambing_perah, 0);
+            const domba = toFiniteNumber(pop?.domba, 0);
+            const ayamPotong = toFiniteNumber(pop?.ayam_potong, 0);
+            const ayamPetelur = toFiniteNumber(pop?.ayam_telur ?? pop?.ayam_petelur, 0);
+            const jantan = toFiniteNumber(pop?.jantan, 0);
+            const betina = toFiniteNumber(pop?.betina, 0);
             const populasiTotal = toFiniteNumber(
                 pop?.total ?? props.total_populasi,
-                sapiPotong + sapiPerah + kambing + domba + ayamPotong + ayamPetelur
+                sapiPotong + sapiPerah + kambing + kambingPerah + domba + ayamPotong + ayamPetelur
             );
 
-            const dagingSapi = toFiniteNumber(prod?.daging_sapi, k.daging_sapi);
-            const dagingAyam = toFiniteNumber(prod?.daging_ayam, k.daging_ayam);
-            const dagingKambing = toFiniteNumber(prod?.daging_kambing, k.daging_kambing);
-            const dagingDomba = toFiniteNumber(prod?.daging_domba, k.daging_domba);
-            const susuSapi = toFiniteNumber(prod?.susu_sapi, k.susu_sapi);
-            const susuKambing = toFiniteNumber(prod?.susu_kambing, k.susu_kambing);
-            const susuDomba = toFiniteNumber(prod?.susu_domba, k.susu_domba);
+            const dagingSapi = toFiniteNumber(prod?.daging_sapi, 0);
+            const dagingAyam = toFiniteNumber(prod?.daging_ayam, 0);
+            const dagingKambing = toFiniteNumber(prod?.daging_kambing, 0);
+            const dagingDomba = toFiniteNumber(prod?.daging_domba, 0);
+            const susuSapi = toFiniteNumber(prod?.susu_sapi, 0);
+            const susuKambing = toFiniteNumber(prod?.susu_kambing, 0);
+            const susuDomba = toFiniteNumber(prod?.susu_domba, 0);
             const susuLiter = toFiniteNumber(
                 prod?.susu_liter ?? props.produksi_susu_liter,
-                k.susu_liter ?? susuSapi + susuKambing + susuDomba
+                susuSapi + susuKambing + susuDomba
             );
             const telurAyam = toFiniteNumber(
                 prod?.telur_ayam ?? prod?.telur_butir ?? props.produksi_telur_butir,
-                k.telur_ayam
+                0
             );
             const dagingTotal = toFiniteNumber(
                 prod?.daging_kg ?? props.produksi_daging_kg,
@@ -490,22 +603,28 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
                 dagingTotal + susuLiter + telurAyam
             );
 
-            const pmk = toFiniteNumber(keswan?.kasus_pmk, k.pmk);
-            const lsd = toFiniteNumber(keswan?.kasus_lsd, k.lsd);
+            const pmk = toFiniteNumber(keswan?.kasus_pmk, 0);
+            const lsd = toFiniteNumber(keswan?.kasus_lsd, 0);
             const kasusTotal = toFiniteNumber(keswan?.total_kasus ?? keswan?.kasus_aktif, pmk + lsd);
+            const poskeswan = toFiniteNumber(props.poskeswan ?? props.fasilitas?.poskeswan, 0);
+            const rph = toFiniteNumber(props.rph ?? props.fasilitas?.rph, 0);
+            const pasarHewan = toFiniteNumber(props.pasar_hewan ?? props.fasilitas?.pasar_hewan, 0);
             const rawYear = Number(props.kasus_tahun ?? keswan?.kasus_tahun ?? props.tahun ?? yearGeoMetadata.value?.tahun);
 
             return {
                 ...k,
-                zona: normalizeZonaStatus(props.status_zonasi_ews ?? props.status_zonasi, k.zona),
+                zona: normalizeZonaStatus(props.status_zonasi_ews ?? props.status_zonasi, 'aman'),
                 sapi_potong: sapiPotong,
                 sapi_perah: sapiPerah,
                 kambing,
+                kambing_perah: kambingPerah,
                 domba,
                 ayam_potong: ayamPotong,
                 ayam_petelur: ayamPetelur,
                 ayam_broiler: ayamPotong,
                 ayam_layer: ayamPetelur,
+                jantan,
+                betina,
                 populasi_total: populasiTotal,
                 daging_sapi: dagingSapi,
                 daging_ayam: dagingAyam,
@@ -523,6 +642,18 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
                 pmk,
                 lsd,
                 kasus_total: kasusTotal,
+                poskeswan,
+                puskeswan: poskeswan,
+                rph,
+                pasar_hewan: pasarHewan,
+                fasilitas_total: poskeswan + rph + pasarHewan,
+                luas_hmt_ha: props.luas_hmt_ha !== undefined && props.luas_hmt_ha !== null
+                    ? toFiniteNumber(props.luas_hmt_ha, 0)
+                    : 0,
+                luas_wilayah_km2: props.luas_wilayah_km2 !== undefined && props.luas_wilayah_km2 !== null
+                    ? toFiniteNumber(props.luas_wilayah_km2, k.luas_wilayah_km2 ?? 0)
+                    : k.luas_wilayah_km2,
+                last_updated: props.last_updated ?? undefined,
                 kasus_tahun: Number.isFinite(rawYear) && rawYear > 2000 ? rawYear : (k.kasus_tahun ?? 2026),
                 tahun: activeYearFilter.value === 'all' ? undefined : activeYearFilter.value,
             };
@@ -1060,13 +1191,18 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
 
         const rows = dataToExport.map((k, index) => {
             const ayamBroiler = k.ayam_broiler ?? k.ayam_potong ?? 0;
+            const ayamPetelur = k.ayam_petelur ?? k.ayam_layer ?? 0;
+            const kambingPerah = k.kambing_perah ?? 0;
             const susuLiter = k.susu_liter ?? k.susu_sapi ?? 0;
             const total =
-                (k.sapi_potong || 0) +
-                (k.sapi_perah || 0) +
-                (k.kambing || 0) +
-                (k.domba || 0) +
-                ayamBroiler;
+                k.populasi_total ??
+                ((k.sapi_potong || 0) +
+                    (k.sapi_perah || 0) +
+                    (k.kambing || 0) +
+                    kambingPerah +
+                    (k.domba || 0) +
+                    ayamBroiler +
+                    ayamPetelur);
 
             return [
                 index + 1,
@@ -1086,7 +1222,7 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
                 k.poskeswan || 0,
                 k.lat || 0,
                 k.lng || 0,
-                escapeSpreadsheetCell(k.last_updated || '2026-10-15', isExcel),
+                escapeSpreadsheetCell(k.last_updated || '-', isExcel),
             ].join(delimiter);
         });
 
@@ -1489,7 +1625,7 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
     async function loadRphFacilities(): Promise<void> {
         if (typeof window === 'undefined') return;
         try {
-            const response = await fetch('/api/v1/public/rph', {
+            const response = await fetch('/api/v1/internal/admin/rph', {
                 credentials: 'include',
                 headers: {
                     Accept: 'application/json',
@@ -1544,14 +1680,13 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
                               p.kecamatan?.nama ||
                               p.alamat_lengkap ||
                               (p.kecamatan_id ? `Kecamatan #${p.kecamatan_id}` : 'Kab. Banyumas');
-                    const defaultCap = tipe === 'Pasar Hewan' ? 1000 : tipe === 'Puskeswan' ? 50 : 20;
 
                     return {
                         id: toFiniteNumber(feature.id ?? p.id, index + 1),
                         nama: String(p.nama_rph ?? p.nama ?? `Fasilitas #${index + 1}`),
                         kecamatan: kecName,
                         pengelola: String(p.jenis_pengelola ?? p.pengelola ?? 'Dinas Pertanian Kabupaten Banyumas'),
-                        kapasitas: toFiniteNumber(p.kapasitas_potong_ekor_hari ?? p.kapasitas, defaultCap),
+                        kapasitas: toFiniteNumber(p.kapasitas_potong_ekor_hari ?? p.kapasitas, 0),
                         jenis: String(p.jenis_hewan_potong ?? p.jenis ?? (tipe === 'Puskeswan' ? 'Pelayanan Kesehatan Hewan' : 'Sapi & Kambing')),
                         status: normalizeFacilityStatus(
                             p.status_operasional,
@@ -1572,14 +1707,24 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
             } else if (Array.isArray(payload?.data)) {
                 rphList.value = payload.data.map((row, index): RphFacility => {
                     const tipe = normalizeFacilityType(String(row.tipe_fasilitas ?? row.tipe ?? 'RPH'));
-                    const defaultCap = tipe === 'Pasar Hewan' ? 1000 : tipe === 'Puskeswan' ? 50 : 20;
+                    const kecObj = row.kecamatan as { nama_kecamatan?: string; nama?: string } | string | null | undefined;
+                    const kecName =
+                        typeof kecObj === 'string'
+                            ? kecObj
+                            : kecObj?.nama_kecamatan ||
+                              kecObj?.nama ||
+                              (row.alamat_lengkap ? String(row.alamat_lengkap) : null) ||
+                              (row.kecamatan_id ? `Kecamatan #${row.kecamatan_id}` : 'Kab. Banyumas');
+                    const geomObj = (row.geom_titik ?? row.geojson) as { coordinates?: [number, number] } | null | undefined;
+                    const coords = Array.isArray(geomObj?.coordinates) ? geomObj.coordinates : null;
+
                     return {
                         id: toFiniteNumber(row.id, index + 1),
                         nama: String(row.nama_rph ?? row.nama ?? `Fasilitas #${index + 1}`),
-                        kecamatan: String(row.kecamatan ?? row.alamat_lengkap ?? 'Kab. Banyumas'),
+                        kecamatan: kecName,
                         pengelola: String(row.jenis_pengelola ?? row.pengelola ?? 'Dinas Pertanian Kabupaten Banyumas'),
-                        kapasitas: toFiniteNumber(row.kapasitas_potong_ekor_hari ?? row.kapasitas, defaultCap),
-                        jenis: String(row.jenis_hewan_potong ?? row.jenis ?? 'Sapi & Kambing'),
+                        kapasitas: toFiniteNumber(row.kapasitas_potong_ekor_hari ?? row.kapasitas, 0),
+                        jenis: String(row.jenis_hewan_potong ?? row.jenis ?? (tipe === 'Puskeswan' ? 'Pelayanan Kesehatan Hewan' : 'Sapi & Kambing')),
                         status: normalizeFacilityStatus(
                             row.status_operasional as string | undefined,
                             typeof row.status_aktif === 'boolean'
@@ -1588,8 +1733,8 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
                                   ? row.aktif
                                   : null
                         ),
-                        lat: toFiniteNumber(row.lat, -7.45),
-                        lng: toFiniteNumber(row.lng, 109.24),
+                        lat: toFiniteNumber(coords ? coords[1] : row.lat, -7.45),
+                        lng: toFiniteNumber(coords ? coords[0] : row.lng, 109.24),
                         tipe,
                         alamat_lengkap: row.alamat_lengkap ? String(row.alamat_lengkap) : undefined,
                         hari_pasaran: row.hari_pasaran ? String(row.hari_pasaran) : undefined,
@@ -1660,8 +1805,51 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
         ambangKuningMaks: 5,
         ambangMerahMin: 6,
     });
+    const ewsParameterRows = ref<EwsParameterRow[]>([]);
+    const selectedEwsParameterId = ref<number | null>(null);
     const ewsParameterIds = ref<number[]>([]);
     const loadedEwsSnapshot = ref<EwsParameters | null>(null);
+
+    const resolvedEwsThresholds = computed<AdminEwsThresholds>(() => {
+        const meta = yearGeoMetadata.value?.ews_thresholds;
+        if (meta && typeof meta.ambang_kuning_maks === 'number' && typeof meta.ambang_merah_min === 'number') {
+            return {
+                ambang_kuning_min: Math.max(1, Number(meta.ambang_kuning_min ?? 1)),
+                ambang_kuning_maks: Math.max(1, Number(meta.ambang_kuning_maks)),
+                ambang_merah_min: Math.max(2, Number(meta.ambang_merah_min)),
+                jendela_hari_aktif: meta.jendela_hari_aktif,
+                penyakit_kode: meta.penyakit_kode,
+            };
+        }
+        const kuningMaks = Math.max(1, Number(ewsParams.value.ambangKuningMaks) || 5);
+        const merahMin = Math.max(kuningMaks + 1, Number(ewsParams.value.ambangMerahMin) || 6);
+        return {
+            ambang_kuning_min: Math.max(1, Number(ewsParams.value.ambangKuningMin ?? 1)),
+            ambang_kuning_maks: kuningMaks,
+            ambang_merah_min: merahMin,
+            jendela_hari_aktif: Math.max(1, Number(ewsParams.value.jendelaHari) || 14),
+        };
+    });
+    provide('adminEwsThresholds', resolvedEwsThresholds);
+
+    function selectEwsParameter(id: number): void {
+        const target = ewsParameterRows.value.find(r => r.id === id);
+        if (!target) return;
+        selectedEwsParameterId.value = target.id;
+        ewsParams.value = {
+            jendelaHari: target.jendelaHari,
+            ambangKuningMin: target.ambangKuningMin,
+            ambangKuningMaks: target.ambangKuningMaks,
+            ambangMerahMin: target.ambangMerahMin,
+        };
+        loadedEwsSnapshot.value = { ...ewsParams.value };
+    }
+
+    provide('adminEwsControls', {
+        ewsParameterRows,
+        selectedEwsParameterId,
+        selectEwsParameter,
+    } satisfies AdminEwsControls);
 
     function computeZonaFromKasus(totalWabah: number): 'bahaya' | 'waspada' | 'aman' {
         const merahMin = Math.max(
@@ -1693,6 +1881,15 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
             const result = (await response.json().catch(() => null)) as {
                 data?: Array<{
                     id?: number;
+                    penyakit_id?: number;
+                    penyakit_kode?: string;
+                    penyakit_nama?: string;
+                    penyakit?: {
+                        id?: number;
+                        kode?: string;
+                        nama?: string;
+                    } | null;
+                    ambang_kuning_min?: number;
                     ambang_kuning_maks?: number;
                     ambang_merah_min?: number;
                     jendela_hari_aktif?: number;
@@ -1701,23 +1898,48 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
             const rows = Array.isArray(result?.data) ? result.data : [];
             if (rows.length === 0) return;
 
-            ewsParameterIds.value = rows
-                .map(r => Number(r.id))
-                .filter(id => Number.isFinite(id) && id > 0);
+            const mappedRows: EwsParameterRow[] = rows
+                .map(r => {
+                    const id = Number(r.id);
+                    if (!Number.isFinite(id) || id <= 0) return null;
+                    const kuningMin = Math.max(1, Number(r.ambang_kuning_min ?? 1));
+                    const kuningMaks = Math.max(1, Number(r.ambang_kuning_maks ?? 5));
+                    const rawMerahMin = Number(r.ambang_merah_min);
+                    const merahMin =
+                        Number.isFinite(rawMerahMin) && rawMerahMin > kuningMaks
+                            ? rawMerahMin
+                            : kuningMaks + 1;
+                    const jendelaHari = Math.max(1, Number(r.jendela_hari_aktif ?? 14));
+                    const kode = String(r.penyakit?.kode ?? r.penyakit_kode ?? `P-${id}`).toUpperCase();
+                    const nama = String(r.penyakit?.nama ?? r.penyakit_nama ?? kode);
+                    return {
+                        id,
+                        penyakit_id: Number(r.penyakit_id ?? r.penyakit?.id ?? 0),
+                        penyakit_kode: kode,
+                        penyakit_nama: nama,
+                        jendelaHari,
+                        ambangKuningMin: kuningMin,
+                        ambangKuningMaks: kuningMaks,
+                        ambangMerahMin: merahMin,
+                    };
+                })
+                .filter((row): row is EwsParameterRow => row !== null);
 
-            const primary = rows[0];
-            const kuningMaks = Math.max(1, Number(primary.ambang_kuning_maks ?? 5));
-            const rawMerahMin = Number(primary.ambang_merah_min);
-            const merahMin =
-                Number.isFinite(rawMerahMin) && rawMerahMin > kuningMaks
-                    ? rawMerahMin
-                    : kuningMaks + 1;
-            const jendelaHari = Math.max(1, Number(primary.jendela_hari_aktif ?? ewsParams.value.jendelaHari));
+            if (mappedRows.length === 0) return;
+
+            ewsParameterRows.value = mappedRows;
+            ewsParameterIds.value = mappedRows.map(r => r.id);
+
+            const currentSelected = mappedRows.find(r => r.id === selectedEwsParameterId.value);
+            const pmkRow = mappedRows.find(r => r.penyakit_kode === 'PMK');
+            const targetRow = currentSelected ?? pmkRow ?? mappedRows[0];
+
+            selectedEwsParameterId.value = targetRow.id;
             ewsParams.value = {
-                jendelaHari,
-                ambangKuningMin: 1,
-                ambangKuningMaks: kuningMaks,
-                ambangMerahMin: merahMin,
+                jendelaHari: targetRow.jendelaHari,
+                ambangKuningMin: targetRow.ambangKuningMin,
+                ambangKuningMaks: targetRow.ambangKuningMaks,
+                ambangMerahMin: targetRow.ambangMerahMin,
             };
             loadedEwsSnapshot.value = { ...ewsParams.value };
         } catch {
@@ -1797,15 +2019,18 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
         const { effectiveKuningMaks, effectiveMerahMin, effectiveJendelaHari } = normalizeEwsParams();
 
         try {
+            const targetId = selectedEwsParameterId.value ?? ewsParameterIds.value[0] ?? null;
             const paramPayload =
-                ewsParameterIds.value.length > 0
+                targetId !== null
                     ? {
-                          parameters: ewsParameterIds.value.map(id => ({
-                              id,
-                              ambang_kuning_maks: effectiveKuningMaks,
-                              ambang_merah_min: effectiveMerahMin,
-                              jendela_hari_aktif: effectiveJendelaHari,
-                          })),
+                          parameters: [
+                              {
+                                  id: targetId,
+                                  ambang_kuning_maks: effectiveKuningMaks,
+                                  ambang_merah_min: effectiveMerahMin,
+                                  jendela_hari_aktif: effectiveJendelaHari,
+                              },
+                          ],
                       }
                     : {
                           ambang_kuning_maks: effectiveKuningMaks,
@@ -1839,6 +2064,19 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
             }
 
             loadedEwsSnapshot.value = { ...ewsParams.value };
+            if (targetId !== null) {
+                ewsParameterRows.value = ewsParameterRows.value.map(row =>
+                    row.id === targetId
+                        ? {
+                              ...row,
+                              jendelaHari: ewsParams.value.jendelaHari,
+                              ambangKuningMin: ewsParams.value.ambangKuningMin ?? 1,
+                              ambangKuningMaks: ewsParams.value.ambangKuningMaks,
+                              ambangMerahMin: ewsParams.value.ambangMerahMin,
+                          }
+                        : row
+                );
+            }
 
             const didRecalculate =
                 paramResult?.recalculated === true || paramResult?.data?.recalculated === true;
@@ -2109,6 +2347,7 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
         kecamatanList,
         activeKecamatanList,
         activeYearFilter,
+        availableYears,
         isFetchingYearGeo,
         fetchKecamatanByYear,
         handleYearFilter,
@@ -2163,6 +2402,9 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
         rphList,
         toggleRphStatus,
         ewsParams,
+        ewsParameterRows,
+        selectedEwsParameterId,
+        selectEwsParameter,
         saveEwsThresholds,
         recalculateZonasi,
         broadcastEwsAlert,

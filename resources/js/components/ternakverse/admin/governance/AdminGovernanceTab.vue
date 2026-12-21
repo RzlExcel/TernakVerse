@@ -28,6 +28,7 @@ import {
     Eye,
     Copy,
     AlertCircle,
+    ChevronDown,
     ChevronLeft,
     ChevronRight,
     Map as MapIcon,
@@ -46,6 +47,7 @@ import {
     type SystemLogItem,
     type IntegrationsConfig,
 } from '../../../../composables/ternakverse/admin/useAdminGovernance';
+import { DEFAULT_5TIER_INTERVALS, getIntervalsByCategory } from '@/data/banyumasData';
 
 const emit = defineEmits<{
     (e: 'showToast', message: string): void;
@@ -190,67 +192,17 @@ const KATEGORI_OPTIONS = [
 type IntervalKategori = 'populasi' | 'produksi' | 'penyakit' | 'fasilitas';
 
 function buildDefaultTiersForCategory(kategori: IntervalKategori): ThematicInterval[] {
-    const presetMap: Record<
-        IntervalKategori,
-        { satuan: string; ranges: Array<[number, number | null]> }
-    > = {
-        populasi: {
-            satuan: 'ekor',
-            ranges: [
-                [0, 100],
-                [101, 500],
-                [501, 1500],
-                [1501, 3500],
-                [3501, null],
-            ],
-        },
-        produksi: {
-            satuan: 'kg',
-            ranges: [
-                [0, 500],
-                [501, 2000],
-                [2001, 5000],
-                [5001, 10000],
-                [10001, null],
-            ],
-        },
-        penyakit: {
-            satuan: 'kasus',
-            ranges: [
-                [0, 0],
-                [1, 3],
-                [4, 10],
-                [11, 25],
-                [26, null],
-            ],
-        },
-        fasilitas: {
-            satuan: 'unit',
-            ranges: [
-                [0, 1],
-                [2, 3],
-                [4, 6],
-                [7, 10],
-                [11, null],
-            ],
-        },
-    };
-
-    const labels = ['Sangat Rendah', 'Rendah', 'Sedang', 'Tinggi', 'Sangat Tinggi'];
-    const colors = ['#10B981', '#3B82F6', '#F59E0B', '#EF4444', '#7C3AED'];
-    const preset = presetMap[kategori];
-
-    return preset.ranges.map(([minVal, maxVal], index) => ({
+    return getIntervalsByCategory(DEFAULT_5TIER_INTERVALS, kategori).map((item) => ({
         id: null,
         kategori,
-        tier: index + 1,
-        label: labels[index],
-        min_value: minVal,
-        max_value: maxVal,
-        color_hex: colors[index],
-        satuan: preset.satuan,
-        calculation_mode: 'manual',
-        is_active: true,
+        tier: item.tier,
+        label: item.label,
+        min_value: item.min_value,
+        max_value: item.max_value,
+        color_hex: item.color_hex,
+        satuan: item.satuan,
+        calculation_mode: item.calculation_mode ?? 'manual',
+        is_active: item.is_active ?? true,
     }));
 }
 
@@ -494,6 +446,29 @@ async function handleToggleFeature(featureKey: string, currentValue: boolean): P
     }
 }
 
+const RUNTIME_FEATURE_FLAG_KEYS = new Set<string>([
+    'ai_chatbot',
+    'public_registration',
+    'maintenance_banner',
+    'dark_mode_forced',
+]);
+
+const showReserveFeatureFlags = ref<boolean>(false);
+
+const activeRuntimeFeatureFlags = computed<Array<{ key: string; enabled: boolean }>>(() => {
+    const features = systemState.value?.features ?? {};
+    return Array.from(RUNTIME_FEATURE_FLAG_KEYS)
+        .filter((key) => Object.prototype.hasOwnProperty.call(features, key))
+        .map((key) => ({ key, enabled: Boolean(features[key]) }));
+});
+
+const reserveFeatureFlags = computed<Array<{ key: string; enabled: boolean }>>(() => {
+    const features = systemState.value?.features ?? {};
+    return Object.entries(features)
+        .filter(([key]) => !RUNTIME_FEATURE_FLAG_KEYS.has(key))
+        .map(([key, val]) => ({ key, enabled: Boolean(val) }));
+});
+
 // -----------------------------------------------------------------------------
 // 3. KETAHANAN & BACKUP LOGIC
 // -----------------------------------------------------------------------------
@@ -696,13 +671,65 @@ function openEditIntegration(gateway: 'whatsapp' | 'smtp' | 'geoportal' | 'bps')
     isEditIntegrationModalOpen.value = true;
 }
 
+function isGatewayConfigured(gateway: 'whatsapp' | 'smtp' | 'geoportal' | 'bps'): boolean {
+    if (gateway === 'whatsapp') {
+        const cfg = integrations.value.whatsapp;
+        return Boolean(cfg?.endpoint_url?.trim() && (cfg?.api_key?.trim() || cfg?.sender_number?.trim()));
+    }
+    if (gateway === 'smtp') {
+        const cfg = integrations.value.smtp;
+        return Boolean(cfg?.host?.trim() && Number(cfg?.port) > 0 && cfg?.from_address?.trim());
+    }
+    if (gateway === 'geoportal') {
+        const cfg = integrations.value.geoportal;
+        return Boolean(cfg?.endpoint_url?.trim());
+    }
+    const cfg = integrations.value.bps;
+    return Boolean(cfg?.api_url?.trim());
+}
+
+function getIntegrationStatusBadge(gateway: 'whatsapp' | 'smtp' | 'geoportal' | 'bps'): {
+    label: string;
+    badgeClass: string;
+} {
+    const probe = testResults.value[gateway];
+    if (probe) {
+        if (probe.connected) {
+            return {
+                label: 'KONEKSI TERVERIFIKASI',
+                badgeClass: 'bg-emerald-500/10 text-emerald-600 dark:text-[#00D084] border border-emerald-500/20',
+            };
+        }
+        return {
+            label: 'PROBE GAGAL',
+            badgeClass: 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20',
+        };
+    }
+
+    if (isGatewayConfigured(gateway)) {
+        return {
+            label: 'KONFIGURASI TERSIMPAN (BELUM DIUJI)',
+            badgeClass: 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20',
+        };
+    }
+
+    return {
+        label: 'BELUM DIATUR',
+        badgeClass: 'bg-slate-500/10 text-slate-500 dark:text-slate-400 border border-slate-500/20',
+    };
+}
+
 async function handleSaveIntegration(): Promise<void> {
     if (!editingGateway.value) return;
+    const savedGateway = editingGateway.value;
     try {
         const payload = {
-            [editingGateway.value]: integrationForm.value,
+            [savedGateway]: integrationForm.value,
         };
         const msg = await updateIntegrations(payload);
+        const nextResults = { ...testResults.value };
+        delete nextResults[savedGateway];
+        testResults.value = nextResults;
         isEditIntegrationModalOpen.value = false;
         triggerToast(msg);
     } catch (e: unknown) {
@@ -1072,7 +1099,7 @@ onMounted(async () => {
                     </div>
 
                     <div class="p-4 rounded-xl bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#242424] space-y-2">
-                        <label class="text-[11px] font-bold text-[#171B17] dark:text-[#F5F5F5]">Kebutuhan Pakan HMT / ST</label>
+                        <label class="text-[11px] font-bold text-[#171B17] dark:text-[#F5F5F5]">Kapasitas Tampung HMT / Ha</label>
                         <div class="flex items-center gap-2">
                             <input
                                 v-model.number="localFactors.hmt_multiplier"
@@ -1080,9 +1107,9 @@ onMounted(async () => {
                                 step="0.5"
                                 class="w-full h-8 px-2.5 rounded-lg bg-white dark:bg-[#111111] border border-[#E0E4DD] dark:border-[#242424] text-xs font-mono font-bold text-[#171B17] dark:text-[#F5F5F5]"
                             />
-                            <span class="text-xs text-[#737B71] dark:text-[#858585] font-semibold">Ton/Thn</span>
+                            <span class="text-xs text-[#737B71] dark:text-[#858585] font-semibold">ST/Ha</span>
                         </div>
-                        <p class="text-[10px] text-[#737B71] dark:text-[#858585]">Standar: 6.0 Ton HMT / ST / Thn</p>
+                        <p class="text-[10px] text-[#737B71] dark:text-[#858585]">Standar: 6.0 ST / Ha</p>
                     </div>
                 </div>
             </div>
@@ -1408,55 +1435,134 @@ onMounted(async () => {
 
             <!-- Feature Flags Switchboard -->
             <div class="p-5 rounded-2xl bg-white dark:bg-[#111111] border border-[#E0E4DD] dark:border-[#1E1E1E] shadow-xs space-y-4">
-                <div>
-                    <h2 class="font-display font-bold text-base text-[#171B17] dark:text-[#F5F5F5] flex items-center gap-2">
-                        <Key class="w-4 h-4 text-[#00D084]" />
-                        <span>Papan Kendali Fitur Sistem (Feature Flags)</span>
-                    </h2>
-                    <p class="text-xs text-[#737B71] dark:text-[#858585] mt-0.5">
-                        Aktifkan atau nonaktifkan fitur spesifik tanpa perlu deployment ulang kode server.
-                    </p>
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div>
+                        <h2 class="font-display font-bold text-base text-[#171B17] dark:text-[#F5F5F5] flex items-center gap-2">
+                            <Key class="w-4 h-4 text-[#00D084]" />
+                            <span>Papan Kendali Fitur Sistem (Feature Flags)</span>
+                        </h2>
+                        <p class="text-xs text-[#737B71] dark:text-[#858585] mt-0.5">
+                            Flag aktif di bawah terhubung langsung ke runtime aplikasi. Flag cadangan disimpan untuk kesiapan rilis berikutnya.
+                        </p>
+                    </div>
+                    <span class="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-500/10 text-emerald-600 dark:text-[#00D084] border border-emerald-500/20 self-start sm:self-auto">
+                        {{ activeRuntimeFeatureFlags.length }} AKTIF RUNTIME
+                    </span>
                 </div>
 
-                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                <!-- Active Runtime Feature Flags (4 flags) -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                     <div
-                        v-for="(val, key) in systemState.features"
-                        :key="key"
-                        class="p-3.5 rounded-xl bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#242424] flex items-center justify-between"
+                        v-for="flag in activeRuntimeFeatureFlags"
+                        :key="flag.key"
+                        class="p-3.5 rounded-xl bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#242424] flex items-center justify-between gap-2"
                     >
-                        <div>
-                            <div class="font-mono text-xs font-bold text-[#171B17] dark:text-[#F5F5F5]">{{ key }}</div>
+                        <div class="min-w-0">
+                            <div class="font-mono text-xs font-bold text-[#171B17] dark:text-[#F5F5F5] truncate">{{ flag.key }}</div>
                             <div class="text-[10px] text-[#737B71] dark:text-[#858585]">
-                                Status: <span :class="val ? 'text-[#00D084] font-semibold' : 'text-slate-400'">{{ val ? 'ENABLED' : 'DISABLED' }}</span>
+                                Status: <span :class="flag.enabled ? 'text-[#00D084] font-semibold' : 'text-slate-400'">{{ flag.enabled ? 'ENABLED' : 'DISABLED' }}</span>
                             </div>
                         </div>
                         <button
                             type="button"
                             role="switch"
-                            :aria-checked="Boolean(val)"
-                            :aria-label="`Sakelar fitur ${String(key)}`"
+                            :aria-checked="flag.enabled"
+                            :aria-label="`Sakelar fitur ${flag.key}`"
                             :disabled="Boolean(actionLoading['update_features'])"
                             class="relative inline-flex h-6 w-14 flex-shrink-0 cursor-pointer items-center rounded-full p-0.5 border transition-colors duration-200 ease-in-out focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084] disabled:opacity-50 disabled:cursor-not-allowed"
-                            :class="Boolean(val) ? 'bg-[#171B17] border-[#171B17] dark:bg-[#00D084] dark:border-[#00D084]' : 'bg-slate-200 border-[#CBD2C8] dark:bg-[#181818] dark:border-[#282828]'"
-                            @click.stop="handleToggleFeature(String(key), Boolean(val))"
+                            :class="flag.enabled ? 'bg-[#171B17] border-[#171B17] dark:bg-[#00D084] dark:border-[#00D084]' : 'bg-slate-200 border-[#CBD2C8] dark:bg-[#181818] dark:border-[#282828]'"
+                            @click.stop="handleToggleFeature(flag.key, flag.enabled)"
                         >
                             <span
                                 class="absolute text-[9px] font-black tracking-wider transition-all duration-200"
-                                :class="Boolean(val) ? 'left-1.5 text-white dark:text-[#062117]' : 'right-1.5 text-[#737B71] dark:text-[#858585]'"
+                                :class="flag.enabled ? 'left-1.5 text-white dark:text-[#062117]' : 'right-1.5 text-[#737B71] dark:text-[#858585]'"
                             >
-                                {{ Boolean(val) ? 'ON' : 'OFF' }}
+                                {{ flag.enabled ? 'ON' : 'OFF' }}
                             </span>
                             <span
                                 aria-hidden="true"
                                 class="pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-md transition duration-200 ease-in-out flex items-center justify-center"
-                                :class="Boolean(val) ? 'translate-x-8' : 'translate-x-0'"
+                                :class="flag.enabled ? 'translate-x-8' : 'translate-x-0'"
                             >
                                 <span
                                     class="w-1.5 h-1.5 rounded-full"
-                                    :class="Boolean(val) ? 'bg-[#00D084]' : 'bg-slate-400'"
+                                    :class="flag.enabled ? 'bg-[#00D084]' : 'bg-slate-400'"
                                 ></span>
                             </span>
                         </button>
+                    </div>
+                </div>
+
+                <!-- Collapsible Reserve Feature Flags (Unconnected to Runtime) -->
+                <div v-if="reserveFeatureFlags.length > 0" class="rounded-xl border border-[#E0E4DD] dark:border-[#242424] bg-[#F8F9F6] dark:bg-[#141414] overflow-hidden">
+                    <button
+                        type="button"
+                        @click="showReserveFeatureFlags = !showReserveFeatureFlags"
+                        :aria-expanded="showReserveFeatureFlags"
+                        class="w-full px-4 py-3 flex items-center justify-between text-left hover:bg-[#EDEFEB] dark:hover:bg-[#1A1A1A] transition-colors cursor-pointer"
+                    >
+                        <div class="flex items-center gap-2 min-w-0">
+                            <ChevronDown
+                                class="w-4 h-4 text-[#737B71] dark:text-[#858585] transition-transform duration-200 shrink-0"
+                                :class="{ '-rotate-90': !showReserveFeatureFlags }"
+                            />
+                            <span class="text-xs font-bold text-[#171B17] dark:text-[#F5F5F5]">
+                                Flag Cadangan (Belum Terhubung ke Runtime)
+                            </span>
+                            <span class="px-2 py-0.5 rounded-full text-[10px] font-mono bg-slate-500/10 text-slate-500 dark:text-slate-400 border border-slate-500/20">
+                                {{ reserveFeatureFlags.length }} flag
+                            </span>
+                        </div>
+                        <span class="text-[10px] font-semibold text-[#737B71] dark:text-[#858585] shrink-0">
+                            {{ showReserveFeatureFlags ? 'Sembunyikan' : 'Tampilkan' }}
+                        </span>
+                    </button>
+
+                    <div v-if="showReserveFeatureFlags" class="p-4 pt-2 border-t border-[#E0E4DD] dark:border-[#242424] space-y-3">
+                        <p class="text-[11px] text-[#737B71] dark:text-[#858585]">
+                            Perubahan nilai tetap tersimpan di konfigurasi sistem, namun belum dibaca oleh logika runtime aplikasi saat ini.
+                        </p>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                            <div
+                                v-for="flag in reserveFeatureFlags"
+                                :key="flag.key"
+                                class="p-3.5 rounded-xl bg-white dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#242424] flex items-center justify-between gap-2"
+                            >
+                                <div class="min-w-0">
+                                    <div class="font-mono text-xs font-bold text-[#171B17] dark:text-[#F5F5F5] truncate">{{ flag.key }}</div>
+                                    <div class="text-[10px] text-[#737B71] dark:text-[#858585]">
+                                        Status: <span :class="flag.enabled ? 'text-[#00D084] font-semibold' : 'text-slate-400'">{{ flag.enabled ? 'ENABLED' : 'DISABLED' }}</span>
+                                    </div>
+                                </div>
+                                <button
+                                    type="button"
+                                    role="switch"
+                                    :aria-checked="flag.enabled"
+                                    :aria-label="`Sakelar fitur cadangan ${flag.key}`"
+                                    :disabled="Boolean(actionLoading['update_features'])"
+                                    class="relative inline-flex h-6 w-14 flex-shrink-0 cursor-pointer items-center rounded-full p-0.5 border transition-colors duration-200 ease-in-out focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084] disabled:opacity-50 disabled:cursor-not-allowed"
+                                    :class="flag.enabled ? 'bg-[#171B17] border-[#171B17] dark:bg-[#00D084] dark:border-[#00D084]' : 'bg-slate-200 border-[#CBD2C8] dark:bg-[#181818] dark:border-[#282828]'"
+                                    @click.stop="handleToggleFeature(flag.key, flag.enabled)"
+                                >
+                                    <span
+                                        class="absolute text-[9px] font-black tracking-wider transition-all duration-200"
+                                        :class="flag.enabled ? 'left-1.5 text-white dark:text-[#062117]' : 'right-1.5 text-[#737B71] dark:text-[#858585]'"
+                                    >
+                                        {{ flag.enabled ? 'ON' : 'OFF' }}
+                                    </span>
+                                    <span
+                                        aria-hidden="true"
+                                        class="pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-md transition duration-200 ease-in-out flex items-center justify-center"
+                                        :class="flag.enabled ? 'translate-x-8' : 'translate-x-0'"
+                                    >
+                                        <span
+                                            class="w-1.5 h-1.5 rounded-full"
+                                            :class="flag.enabled ? 'bg-[#00D084]' : 'bg-slate-400'"
+                                        ></span>
+                                    </span>
+                                </button>
+                            </div>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -2188,21 +2294,21 @@ onMounted(async () => {
                                 </h3>
                             </div>
                             <span
-                                class="px-2.5 py-0.5 rounded-full text-[10px] font-bold"
-                                :class="integrations.whatsapp.enabled ? 'bg-emerald-500/10 text-emerald-600 dark:text-[#00D084]' : 'bg-slate-500/10 text-slate-400'"
+                                class="px-2.5 py-0.5 rounded-full text-[10px] font-bold whitespace-nowrap"
+                                :class="getIntegrationStatusBadge('whatsapp').badgeClass"
                             >
-                                {{ integrations.whatsapp.enabled ? 'AKTIF' : 'NONAKTIF' }}
+                                {{ getIntegrationStatusBadge('whatsapp').label }}
                             </span>
                         </div>
 
                         <div class="space-y-1.5 text-xs">
                             <div class="flex justify-between">
                                 <span class="text-[#737B71] dark:text-[#858585]">Endpoint URL:</span>
-                                <span class="font-mono text-[#171B17] dark:text-[#F5F5F5] truncate max-w-xs">{{ integrations.whatsapp.endpoint_url }}</span>
+                                <span class="font-mono text-[#171B17] dark:text-[#F5F5F5] truncate max-w-xs">{{ integrations.whatsapp.endpoint_url || '-' }}</span>
                             </div>
                             <div class="flex justify-between">
                                 <span class="text-[#737B71] dark:text-[#858585]">Nomor Pengirim:</span>
-                                <span class="font-mono text-[#171B17] dark:text-[#F5F5F5]">{{ integrations.whatsapp.sender_number }}</span>
+                                <span class="font-mono text-[#171B17] dark:text-[#F5F5F5]">{{ integrations.whatsapp.sender_number || '-' }}</span>
                             </div>
                             <div class="flex justify-between">
                                 <span class="text-[#737B71] dark:text-[#858585]">API Key:</span>
@@ -2211,9 +2317,9 @@ onMounted(async () => {
                         </div>
 
                         <!-- Test result display -->
-                        <div v-if="testResults['whatsapp']" class="p-2.5 rounded-lg text-[11px] bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#242424] flex items-center justify-between">
-                            <span class="text-[#00D084] font-semibold">{{ testResults['whatsapp'].message }}</span>
-                            <span class="font-mono text-[10px] text-slate-400">~{{ testResults['whatsapp'].latency_ms }}ms</span>
+                        <div v-if="testResults['whatsapp']" class="p-2.5 rounded-lg text-[11px] bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#242424] flex items-center justify-between gap-2">
+                            <span :class="testResults['whatsapp'].connected ? 'text-[#00D084]' : 'text-rose-500'" class="font-semibold">{{ testResults['whatsapp'].message }}</span>
+                            <span class="font-mono text-[10px] text-slate-400 shrink-0">~{{ testResults['whatsapp'].latency_ms }}ms</span>
                         </div>
                     </div>
 
@@ -2247,15 +2353,18 @@ onMounted(async () => {
                                     SMTP Mailer &amp; EWS Dispatcher
                                 </h3>
                             </div>
-                            <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-[#00D084]">
-                                SIAP
+                            <span
+                                class="px-2.5 py-0.5 rounded-full text-[10px] font-bold whitespace-nowrap"
+                                :class="getIntegrationStatusBadge('smtp').badgeClass"
+                            >
+                                {{ getIntegrationStatusBadge('smtp').label }}
                             </span>
                         </div>
 
                         <div class="space-y-1.5 text-xs">
                             <div class="flex justify-between">
                                 <span class="text-[#737B71] dark:text-[#858585]">Host / Port:</span>
-                                <span class="font-mono text-[#171B17] dark:text-[#F5F5F5]">{{ integrations.smtp.host }}:{{ integrations.smtp.port }}</span>
+                                <span class="font-mono text-[#171B17] dark:text-[#F5F5F5]">{{ integrations.smtp.host ? `${integrations.smtp.host}:${integrations.smtp.port}` : '-' }}</span>
                             </div>
                             <div class="flex justify-between">
                                 <span class="text-[#737B71] dark:text-[#858585]">Username:</span>
@@ -2263,13 +2372,13 @@ onMounted(async () => {
                             </div>
                             <div class="flex justify-between">
                                 <span class="text-[#737B71] dark:text-[#858585]">Pengirim Resmi:</span>
-                                <span class="font-mono text-[#171B17] dark:text-[#F5F5F5]">{{ integrations.smtp.from_address }}</span>
+                                <span class="font-mono text-[#171B17] dark:text-[#F5F5F5]">{{ integrations.smtp.from_address || '-' }}</span>
                             </div>
                         </div>
 
-                        <div v-if="testResults['smtp']" class="p-2.5 rounded-lg text-[11px] bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#242424] flex items-center justify-between">
-                            <span class="text-[#00D084] font-semibold">{{ testResults['smtp'].message }}</span>
-                            <span class="font-mono text-[10px] text-slate-400">~{{ testResults['smtp'].latency_ms }}ms</span>
+                        <div v-if="testResults['smtp']" class="p-2.5 rounded-lg text-[11px] bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#242424] flex items-center justify-between gap-2">
+                            <span :class="testResults['smtp'].connected ? 'text-[#00D084]' : 'text-rose-500'" class="font-semibold">{{ testResults['smtp'].message }}</span>
+                            <span class="font-mono text-[10px] text-slate-400 shrink-0">~{{ testResults['smtp'].latency_ms }}ms</span>
                         </div>
                     </div>
 
@@ -2303,19 +2412,22 @@ onMounted(async () => {
                                     GeoPortal Pemkab Banyumas (WFS)
                                 </h3>
                             </div>
-                            <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-500/10 text-blue-500">
-                                WFS READY
+                            <span
+                                class="px-2.5 py-0.5 rounded-full text-[10px] font-bold whitespace-nowrap"
+                                :class="getIntegrationStatusBadge('geoportal').badgeClass"
+                            >
+                                {{ getIntegrationStatusBadge('geoportal').label }}
                             </span>
                         </div>
 
                         <div class="space-y-1.5 text-xs">
                             <div class="flex justify-between">
                                 <span class="text-[#737B71] dark:text-[#858585]">WFS Endpoint:</span>
-                                <span class="font-mono text-[#171B17] dark:text-[#F5F5F5] truncate max-w-xs">{{ integrations.geoportal.endpoint_url }}</span>
+                                <span class="font-mono text-[#171B17] dark:text-[#F5F5F5] truncate max-w-xs">{{ integrations.geoportal.endpoint_url || '-' }}</span>
                             </div>
                             <div class="flex justify-between">
                                 <span class="text-[#737B71] dark:text-[#858585]">Layer Batas:</span>
-                                <span class="font-mono text-[#171B17] dark:text-[#F5F5F5]">{{ integrations.geoportal.layer_id }}</span>
+                                <span class="font-mono text-[#171B17] dark:text-[#F5F5F5]">{{ integrations.geoportal.layer_id || '-' }}</span>
                             </div>
                             <div class="flex justify-between">
                                 <span class="text-[#737B71] dark:text-[#858585]">Token Akses:</span>
@@ -2323,9 +2435,9 @@ onMounted(async () => {
                             </div>
                         </div>
 
-                        <div v-if="testResults['geoportal']" class="p-2.5 rounded-lg text-[11px] bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#242424] flex items-center justify-between">
-                            <span class="text-[#00D084] font-semibold">{{ testResults['geoportal'].message }}</span>
-                            <span class="font-mono text-[10px] text-slate-400">~{{ testResults['geoportal'].latency_ms }}ms</span>
+                        <div v-if="testResults['geoportal']" class="p-2.5 rounded-lg text-[11px] bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#242424] flex items-center justify-between gap-2">
+                            <span :class="testResults['geoportal'].connected ? 'text-[#00D084]' : 'text-rose-500'" class="font-semibold">{{ testResults['geoportal'].message }}</span>
+                            <span class="font-mono text-[10px] text-slate-400 shrink-0">~{{ testResults['geoportal'].latency_ms }}ms</span>
                         </div>
                     </div>
 
@@ -2359,15 +2471,18 @@ onMounted(async () => {
                                     BPS Satu Data Banyumas API
                                 </h3>
                             </div>
-                            <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/10 text-amber-500">
-                                SINKRONISASI
+                            <span
+                                class="px-2.5 py-0.5 rounded-full text-[10px] font-bold whitespace-nowrap"
+                                :class="getIntegrationStatusBadge('bps').badgeClass"
+                            >
+                                {{ getIntegrationStatusBadge('bps').label }}
                             </span>
                         </div>
 
                         <div class="space-y-1.5 text-xs">
                             <div class="flex justify-between">
                                 <span class="text-[#737B71] dark:text-[#858585]">API Endpoint:</span>
-                                <span class="font-mono text-[#171B17] dark:text-[#F5F5F5] truncate max-w-xs">{{ integrations.bps.api_url }}</span>
+                                <span class="font-mono text-[#171B17] dark:text-[#F5F5F5] truncate max-w-xs">{{ integrations.bps.api_url || '-' }}</span>
                             </div>
                             <div class="flex justify-between">
                                 <span class="text-[#737B71] dark:text-[#858585]">API Key:</span>
@@ -2379,9 +2494,9 @@ onMounted(async () => {
                             </div>
                         </div>
 
-                        <div v-if="testResults['bps']" class="p-2.5 rounded-lg text-[11px] bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#242424] flex items-center justify-between">
-                            <span class="text-[#00D084] font-semibold">{{ testResults['bps'].message }}</span>
-                            <span class="font-mono text-[10px] text-slate-400">~{{ testResults['bps'].latency_ms }}ms</span>
+                        <div v-if="testResults['bps']" class="p-2.5 rounded-lg text-[11px] bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#242424] flex items-center justify-between gap-2">
+                            <span :class="testResults['bps'].connected ? 'text-[#00D084]' : 'text-rose-500'" class="font-semibold">{{ testResults['bps'].message }}</span>
+                            <span class="font-mono text-[10px] text-slate-400 shrink-0">~{{ testResults['bps'].latency_ms }}ms</span>
                         </div>
                     </div>
 

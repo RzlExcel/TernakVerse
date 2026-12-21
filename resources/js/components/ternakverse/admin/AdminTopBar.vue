@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
+import { ref, computed, watch, inject, onMounted, onUnmounted, type Ref, type ComputedRef } from 'vue';
 import { router, usePage } from '@inertiajs/vue3';
 import {
     Search,
@@ -581,12 +581,35 @@ function handleUnreadCountUpdate(count: number): void {
 }
 
 // Interactive Date Range Dropdown Popover
+const injectedAvailableYears = inject<Ref<number[]> | ComputedRef<number[]> | null>('adminAvailableYears', null);
+const availableYears = computed<number[]>(() => {
+    const raw = injectedAvailableYears?.value;
+    if (Array.isArray(raw) && raw.length > 0) {
+        const parsed = Array.from(
+            new Set(
+                raw
+                    .map((y) => Number(y))
+                    .filter((y) => Number.isInteger(y) && y >= 2000 && y <= 2100)
+            )
+        ).sort((a, b) => b - a);
+        if (parsed.length > 0) {
+            return parsed;
+        }
+    }
+    const currentYear = new Date().getFullYear();
+    return [currentYear, currentYear - 1, currentYear - 2];
+});
+const latestAvailableYear = computed<number>(() => availableYears.value[0] ?? new Date().getFullYear());
+const earliestAvailableYear = computed<number>(
+    () => availableYears.value[availableYears.value.length - 1] ?? latestAvailableYear.value
+);
+
 const isDateDropdownOpen = ref(false);
-const selectedDateRange = ref('Tahun 2026 (Terbaru)');
+const selectedDateRange = ref(`Tahun ${latestAvailableYear.value} (Terbaru)`);
 const dateDropdownRef = ref<HTMLElement | null>(null);
 
-const startDateInput = ref('2026-01-01');
-const endDateInput = ref('2026-12-31');
+const startDateInput = ref(`${latestAvailableYear.value}-01-01`);
+const endDateInput = ref(`${latestAvailableYear.value}-12-31`);
 
 export interface DateRangePreset {
     id: string;
@@ -597,40 +620,50 @@ export interface DateRangePreset {
     year: number | 'all';
 }
 
-const DATE_RANGE_PRESETS: DateRangePreset[] = [
-    {
-        id: 'all',
-        label: 'Semua Periode (2024 - 2026)',
-        sublabel: 'Rentang Arsip Lengkap 3 Tahun',
-        startDate: '2024-01-01',
-        endDate: '2026-12-31',
-        year: 'all',
-    },
-    {
-        id: '2026',
-        label: 'Tahun 2026 (Terbaru)',
-        sublabel: 'Data Berjalan Terkini (1 Okt 2026 - 31 Okt 2026)',
-        startDate: '2026-01-01',
-        endDate: '2026-12-31',
-        year: 2026,
-    },
-    {
-        id: '2025',
-        label: 'Tahun 2025',
-        sublabel: 'Data Tahunan Konsolidasi',
-        startDate: '2025-01-01',
-        endDate: '2025-12-31',
-        year: 2025,
-    },
-    {
-        id: '2024',
-        label: 'Tahun 2024 (Data Awal)',
-        sublabel: 'Data Historis Awal Pencatatan',
-        startDate: '2024-01-01',
-        endDate: '2024-12-31',
-        year: 2024,
-    },
-];
+const dateRangePresets = computed<DateRangePreset[]>(() => {
+    const years = availableYears.value;
+    const latest = latestAvailableYear.value;
+    const earliest = earliestAvailableYear.value;
+    const rangeLabel = earliest === latest ? String(latest) : `${earliest} - ${latest}`;
+
+    const presets: DateRangePreset[] = [
+        {
+            id: 'all',
+            label: `Semua Periode (${rangeLabel})`,
+            sublabel: `Rentang Arsip Lengkap ${years.length} Tahun`,
+            startDate: `${earliest}-01-01`,
+            endDate: `${latest}-12-31`,
+            year: 'all',
+        },
+    ];
+
+    years.forEach((year, idx) => {
+        const isLatest = idx === 0;
+        const isEarliest = idx === years.length - 1 && years.length > 1;
+        const label = isLatest
+            ? `Tahun ${year} (Terbaru)`
+            : isEarliest
+                ? `Tahun ${year} (Data Awal)`
+                : `Tahun ${year}`;
+        const sublabel = year === 2026
+            ? 'Data Berjalan Terkini (1 Okt 2026 - 31 Okt 2026)'
+            : isLatest
+                ? 'Data Berjalan Terkini'
+                : isEarliest
+                    ? 'Data Historis Awal Pencatatan'
+                    : 'Data Tahunan Konsolidasi';
+        presets.push({
+            id: String(year),
+            label,
+            sublabel,
+            startDate: `${year}-01-01`,
+            endDate: `${year}-12-31`,
+            year,
+        });
+    });
+
+    return presets;
+});
 
 function formatDateDisplay(isoDate: string): string {
     if (!isoDate) return '';
@@ -674,8 +707,9 @@ function applyCustomDateRange(): void {
     const label = `${startFormatted} - ${endFormatted}`;
     selectedDateRange.value = label;
 
-    const startYear = parseInt(start.split('-')[0] ?? '2026', 10);
-    const endYear = parseInt(end.split('-')[0] ?? '2026', 10);
+    const fallbackYearStr = String(latestAvailableYear.value);
+    const startYear = parseInt(start.split('-')[0] ?? fallbackYearStr, 10);
+    const endYear = parseInt(end.split('-')[0] ?? fallbackYearStr, 10);
     const year = startYear === endYear ? startYear : 'all';
 
     emit('dateRangeChanged', {
@@ -1090,7 +1124,7 @@ onUnmounted(() => {
                             Rentang Waktu Data
                         </span>
                         <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#00D084]/15 text-[#00D084] font-medium border border-[#00D084]/20">
-                            2024 &ndash; 2026
+                            {{ earliestAvailableYear }} &ndash; {{ latestAvailableYear }}
                         </span>
                     </div>
 
@@ -1100,7 +1134,7 @@ onUnmounted(() => {
                             Pilihan Periode Standar
                         </div>
                         <button
-                            v-for="preset in DATE_RANGE_PRESETS"
+                            v-for="preset in dateRangePresets"
                             :key="preset.id"
                             type="button"
                             role="menuitem"
@@ -1144,8 +1178,8 @@ onUnmounted(() => {
                                     aria-label="Tanggal Mulai"
                                     v-model="startDateInput"
                                     type="date"
-                                    min="2024-01-01"
-                                    max="2026-12-31"
+                                    :min="`${earliestAvailableYear}-01-01`"
+                                    :max="`${latestAvailableYear}-12-31`"
                                     class="w-full h-8 px-2 text-xs rounded-md bg-white dark:bg-[#1E1E1E] border border-[#CBD2C8] dark:border-[#333333] text-[#171B17] dark:text-[#F5F5F5] focus:outline-none focus:ring-1 focus:ring-[#00D084] focus:border-[#00D084] transition-colors [color-scheme:light] dark:[color-scheme:dark]"
                                 />
                             </div>
@@ -1158,8 +1192,8 @@ onUnmounted(() => {
                                     aria-label="Tanggal Selesai"
                                     v-model="endDateInput"
                                     type="date"
-                                    min="2024-01-01"
-                                    max="2026-12-31"
+                                    :min="`${earliestAvailableYear}-01-01`"
+                                    :max="`${latestAvailableYear}-12-31`"
                                     class="w-full h-8 px-2 text-xs rounded-md bg-white dark:bg-[#1E1E1E] border border-[#CBD2C8] dark:border-[#333333] text-[#171B17] dark:text-[#F5F5F5] focus:outline-none focus:ring-1 focus:ring-[#00D084] focus:border-[#00D084] transition-colors [color-scheme:light] dark:[color-scheme:dark]"
                                 />
                             </div>
@@ -1395,7 +1429,7 @@ onUnmounted(() => {
                             <span class="text-[10px] font-mono text-[#00D084] truncate max-w-[140px]">{{ selectedDateRange }}</span>
                         </div>
                         <button
-                            v-for="preset in DATE_RANGE_PRESETS"
+                            v-for="preset in dateRangePresets"
                             :key="`mobile-${preset.id}`"
                             type="button"
                             role="menuitem"

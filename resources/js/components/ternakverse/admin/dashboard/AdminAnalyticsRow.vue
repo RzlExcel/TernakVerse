@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue';
+import { ref, computed, inject, type Ref, type ComputedRef } from 'vue';
 import { Download, FileSpreadsheet, Lock } from 'lucide-vue-next';
 import { useAppearance } from '@/composables/useAppearance';
 import { usePermissions } from '@/composables/ternakverse/usePermissions';
@@ -25,9 +25,32 @@ const props = withDefaults(defineProps<Props>(), {
     selectedCardId: 'card-populasi',
     kecamatanList: () => [],
     rphList: () => [],
-    selectedYear: 2026,
-    dateRangeLabel: 'Tahun 2026 (Terbaru)',
+    selectedYear: undefined,
+    dateRangeLabel: '',
 });
+
+const injectedAvailableYears = inject<Ref<number[]> | ComputedRef<number[]> | null>('adminAvailableYears', null);
+const availableYears = computed<number[]>(() => {
+    const raw = injectedAvailableYears?.value;
+    if (Array.isArray(raw) && raw.length > 0) {
+        const parsed = Array.from(
+            new Set(
+                raw
+                    .map((y) => Number(y))
+                    .filter((y) => Number.isInteger(y) && y >= 2000 && y <= 2100)
+            )
+        ).sort((a, b) => b - a);
+        if (parsed.length > 0) {
+            return parsed;
+        }
+    }
+    const currentYear = new Date().getFullYear();
+    return [currentYear, currentYear - 1, currentYear - 2];
+});
+const latestAvailableYear = computed<number>(() => availableYears.value[0] ?? new Date().getFullYear());
+const earliestAvailableYear = computed<number>(
+    () => availableYears.value[availableYears.value.length - 1] ?? latestAvailableYear.value
+);
 
 const { resolvedAppearance } = useAppearance();
 const { can, canAny } = usePermissions();
@@ -78,7 +101,7 @@ const activeKecamatanList = computed<KecamatanData[]>(() => {
 });
 
 const activeRphList = computed<RphItem[]>(() => {
-    if (props.rphList && props.rphList.length > 0) {
+    if (props.rphList !== undefined) {
         return props.rphList;
     }
     return DEFAULT_RPH_LIST;
@@ -124,12 +147,18 @@ interface TopBarData {
     fontSize?: string;
 }
 
-// Dynamic year label based on selectedYear
+// Dynamic year label based on selectedYear + adminAvailableYears
 const yearLabel = computed(() => {
-    if (props.selectedYear === 2024) return '2024';
-    if (props.selectedYear === 2025) return '2025';
-    if (props.selectedYear === 'all') return 'Arsip 2024-2026';
-    return '2026';
+    if (props.selectedYear === 'all') {
+        const range = earliestAvailableYear.value === latestAvailableYear.value
+            ? String(latestAvailableYear.value)
+            : `${earliestAvailableYear.value}-${latestAvailableYear.value}`;
+        return `Arsip ${range}`;
+    }
+    if (typeof props.selectedYear === 'number' && Number.isFinite(props.selectedYear)) {
+        return String(props.selectedYear);
+    }
+    return String(latestAvailableYear.value);
 });
 
 // Col 1 Title & Subtitles
@@ -186,6 +215,7 @@ const rawBarData = computed<RawBarItem[]>(() => {
     }
     if (normalizedCardId.value === 'card-fasilitas') {
         return activeRphList.value
+            .filter(rph => (rph.tipe ?? 'RPH') === 'RPH')
             .slice()
             .sort((a, b) => b.kapasitas - a.kapasitas)
             .slice(0, 5)
@@ -232,7 +262,7 @@ const rawBarData = computed<RawBarItem[]>(() => {
             name: k.nama,
             value:
                 k.populasi_total ??
-                (k.ayam_potong + k.ayam_petelur + k.kambing + k.domba + k.sapi_potong + k.sapi_perah),
+                (k.ayam_potong + k.ayam_petelur + k.kambing + (k.kambing_perah || 0) + k.domba + k.sapi_potong + k.sapi_perah),
         }))
         .sort((a, b) => b.value - a.value)
         .slice(0, 5);
@@ -322,11 +352,12 @@ const aggregatedMetrics = computed(() => {
     // 1. Populasi
     const ayamPotong = kList.reduce((acc, k) => acc + (k.ayam_potong || k.ayam_broiler || 0), 0);
     const kambing = kList.reduce((acc, k) => acc + (k.kambing || 0), 0);
+    const kambingPerah = kList.reduce((acc, k) => acc + (k.kambing_perah || 0), 0);
     const ayamPetelur = kList.reduce((acc, k) => acc + (k.ayam_petelur || k.ayam_layer || 0), 0);
     const domba = kList.reduce((acc, k) => acc + (k.domba || 0), 0);
     const sapiPotong = kList.reduce((acc, k) => acc + (k.sapi_potong || 0), 0);
     const sapiPerah = kList.reduce((acc, k) => acc + (k.sapi_perah || 0), 0);
-    const totalPop = ayamPotong + kambing + ayamPetelur + domba + sapiPotong + sapiPerah;
+    const totalPop = ayamPotong + kambing + kambingPerah + ayamPetelur + domba + sapiPotong + sapiPerah;
 
     // 2. Produksi
     const dagingAyam = kList.reduce((acc, k) => acc + (k.daging_ayam || 0), 0);
@@ -342,13 +373,19 @@ const aggregatedMetrics = computed(() => {
     const totalWabah = totalPmk + totalLsd;
 
     // 4. Fasilitas
-    const rphCount = rList.length || 5;
-    const poskeswanCount = kList.reduce((acc, k) => acc + (k.poskeswan || 0), 0) || 12;
+    const hasRphList = props.rphList && props.rphList.length > 0;
+    const rphCount = hasRphList
+        ? rList.filter(r => (r.tipe ?? 'RPH') === 'RPH').length
+        : kList.reduce((acc, k) => acc + (k.rph || 0), 0);
+    const poskeswanCount = hasRphList
+        ? rList.filter(r => r.tipe === 'Puskeswan').length
+        : kList.reduce((acc, k) => acc + (k.puskeswan ?? k.poskeswan ?? 0), 0);
     const totalFasilitas = rphCount + poskeswanCount;
 
     return {
         ayamPotong,
         kambing,
+        kambingPerah,
         ayamPetelur,
         domba,
         sapiPotong,
@@ -519,6 +556,13 @@ const rawDonutSegments = computed<RawDonutSegment[]>(() => {
                     count: formatAngka(m.kambing),
                     color: '#32B9D0',
                     rawCount: m.kambing,
+                },
+                {
+                    label: 'Kambing Perah',
+                    percentage: tot > 0 ? Math.round((m.kambingPerah / tot) * 1000) / 10 : 0,
+                    count: formatAngka(m.kambingPerah),
+                    color: '#0EA5E9',
+                    rawCount: m.kambingPerah,
                 },
                 {
                     label: 'Ayam Petelur/Layer',

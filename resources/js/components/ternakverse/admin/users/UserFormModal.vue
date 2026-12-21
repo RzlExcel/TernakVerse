@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { ref, watch, nextTick, onUnmounted } from 'vue';
+import { ref, computed, watch, nextTick, onUnmounted } from 'vue';
 import { Plus, UserCog, X, AlertTriangle, Lock, Eye, EyeOff, Check } from 'lucide-vue-next';
 import {
-    ROLE_DESCRIPTIONS,
+    DEFAULT_ASSIGNABLE_ROLES,
+    getRoleMeta,
+    normalizeRole,
+    type AssignableRole,
     type UserFormState,
     type UserRecord,
     type UserRoleOption,
@@ -18,6 +21,8 @@ const props = defineProps<{
     errorMessage: string | null;
     validationErrors: Record<string, string[]>;
     form: UserFormState;
+    assignableRoles?: AssignableRole[];
+    allRoles?: AssignableRole[];
 }>();
 
 const emit = defineEmits<{
@@ -31,6 +36,38 @@ const namaInputRef = ref<HTMLInputElement | null>(null);
 const showPassword = ref(false);
 const showPasswordConfirm = ref(false);
 let lastFocusedElement: HTMLElement | null = null;
+
+const roleOptions = computed<AssignableRole[]>(() => {
+    const base = props.assignableRoles && props.assignableRoles.length > 0
+        ? props.assignableRoles
+        : DEFAULT_ASSIGNABLE_ROLES;
+
+    const currentRole = normalizeRole(props.form.role);
+    if (!currentRole || base.some((item) => normalizeRole(item.slug) === currentRole)) {
+        return base;
+    }
+
+    const meta = getRoleMeta(currentRole, props.allRoles);
+    const preservedLabel = meta.isActive ? meta.label : `${meta.label} (Nonaktif)`;
+
+    return [
+        ...base,
+        {
+            slug: currentRole,
+            name: preservedLabel,
+            description: meta.description,
+            is_system: !meta.isCustom,
+            is_active: meta.isActive,
+        },
+    ];
+});
+
+const selectedRoleMeta = computed(() => {
+    const sources: AssignableRole[] = [];
+    if (props.allRoles) sources.push(...props.allRoles);
+    if (props.assignableRoles) sources.push(...props.assignableRoles);
+    return getRoleMeta(props.form.role, sources);
+});
 
 function handleClose(): void {
     if (!props.isSubmitting) {
@@ -219,12 +256,16 @@ function inputBorderClass(field: string): string {
                         :aria-describedby="firstFieldError('role') ? 'user-form-role-error' : 'user-form-role-hint'"
                         class="w-full h-9 px-3 rounded-lg bg-white dark:bg-[#090909] border border-[#E0E4DD] dark:border-[#1E1E1E] text-[#171B17] dark:text-[#F5F5F5] focus:outline-none focus:border-[#171B17] dark:focus:border-[#00D084] disabled:opacity-60 disabled:cursor-not-allowed"
                     >
-                        <option value="superadmin">Super Admin (Penuh)</option>
-                        <option value="admin">Admin Dinas (Operasional + Input/Edit)</option>
-                        <option value="staff">Staff Dinas (Read-Only + Ekspor Laporan)</option>
+                        <option
+                            v-for="roleItem in roleOptions"
+                            :key="roleItem.slug"
+                            :value="roleItem.slug"
+                        >
+                            {{ roleItem.name }}
+                        </option>
                     </select>
                     <p id="user-form-role-hint" class="text-[11px] text-[#737B71] dark:text-[#858585] mt-1.5 leading-relaxed bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-lg px-2.5 py-2">
-                        {{ ROLE_DESCRIPTIONS[form.role] }}
+                        {{ selectedRoleMeta.description }}
                     </p>
                     <p v-if="firstFieldError('role')" id="user-form-role-error" class="text-[11px] text-rose-600 dark:text-rose-400 mt-1">
                         {{ firstFieldError('role') }}

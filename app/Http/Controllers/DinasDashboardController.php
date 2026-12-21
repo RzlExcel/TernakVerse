@@ -135,6 +135,7 @@ class DinasDashboardController extends Controller
                     ->sum('kasus_aktif');
 
                 $totalRphAktifLive = (int) DB::table('fasilitas_rph')
+                    ->where('tipe_fasilitas', 'RPH')
                     ->where('status_operasional', 'Aktif')
                     ->count();
 
@@ -441,12 +442,15 @@ class DinasDashboardController extends Controller
                 });
             });
 
+            $availableYears = $this->analyticsService->getAvailableYears();
+
             $payload = $this->redactPayloadForUser([
                 'filterState' => [
                     'tahun' => $tahun,
                     'triwulan' => $triwulan,
                     'komoditas' => $komoditasKode,
                 ],
+                'availableYears' => $availableYears,
                 'kpiCards' => $dashboardData['kpiCards'],
                 'chartData' => $dashboardData['chartData'],
                 'geoChoropleth' => $dashboardData['geoChoropleth'],
@@ -471,12 +475,25 @@ class DinasDashboardController extends Controller
      */
     protected function getFallbackPayload(int $tahun, ?int $triwulan, string $komoditasKode): array
     {
+        $availableYears = [$tahun];
+        try {
+            $years = $this->analyticsService->getAvailableYears();
+            if ($years !== []) {
+                $availableYears = $years;
+            }
+        } catch (\Throwable) {
+            $currentYear = (int) date('Y');
+            $availableYears = array_values(array_unique([$currentYear, max(2024, $tahun), 2025, 2024]));
+            rsort($availableYears, SORT_NUMERIC);
+        }
+
         return [
             'filterState' => [
                 'tahun' => $tahun,
                 'triwulan' => $triwulan,
                 'komoditas' => $komoditasKode,
             ],
+            'availableYears' => $availableYears,
             'kpiCards' => [
                 'total_populasi_ternak' => 342895,
                 'total_produksi_daging_kg' => 48250.50,

@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Services\SystemGovernanceService;
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Symfony\Component\HttpFoundation\Response;
 
 class CheckIpAccessAndMaintenance
@@ -115,15 +116,76 @@ class CheckIpAccessAndMaintenance
         }
 
         // 3 & 4. Kebijakan batas waktu sesi dan wajib 2FA hanya berlaku untuk pengguna terautentikasi
-        if ($user instanceof User) {
-            $configuredLifetime = $this->governanceService->get('security.session_lifetime_minutes');
-            if (is_numeric($configuredLifetime) && (int) $configuredLifetime >= 1) {
-                config(['session.lifetime' => (int) $configuredLifetime]);
-            }
+        $configuredLifetime = $this->governanceService->get('security.session_lifetime_minutes')
+            ?? $this->governanceService->get('security.session_timeout_minutes');
+        $timeoutMinutes = (is_numeric($configuredLifetime) && (int) $configuredLifetime >= 5)
+            ? (int) $configuredLifetime
+            : max(5, (int) config('session.lifetime', 120));
+        config(['session.lifetime' => $timeoutMinutes]);
 
+        $twoFactorRequired = (bool) (
+            $this->governanceService->get('security.two_factor_required')
+            ?? $this->governanceService->get('security.force_2fa', false)
+        );
+        config(['security.two_factor_required' => $twoFactorRequired]);
+
+        if ((Auth::check() || $user instanceof User) && $request->hasSession()) {
+            $isSessionTimeoutExempt = $request->is(
+                'up',
+                'login',
+                'logout',
+                'csrf-token',
+                'internal/login',
+                'internal/logout',
+                $opaquePrefix,
+                $opaquePrefix.'/auth',
+                $opaquePrefix.'/keluar'
+            );
+
+            if (! $isSessionTimeoutExempt) {
+                $lastActivity = $request->session()->get('tv_last_activity_at');
+                if ($lastActivity !== null && (time() - (int) $lastActivity) > ($timeoutMinutes * 60)) {
+                    try {
+                        Auth::guard('web')->logout();
+                    } catch (\Throwable) {
+                        // Non-session guards do not support logout()
+                    }
+
+                    $request->session()->forget([
+                        'authenticated_user_id',
+                        'authenticated_role',
+                        'authenticated_email',
+                        'authenticated_name',
+                        'tv_last_activity_at',
+                    ]);
+                    $request->session()->invalidate();
+                    $request->session()->regenerateToken();
+
+                    if ($request->expectsJson()) {
+                        return response()->json([
+                            'status' => 'error',
+                            'error_code' => 'SESSION_IDLE_TIMEOUT',
+                            'message' => 'Sesi Anda telah berakhir karena tidak ada aktivitas. Silakan masuk kembali.',
+                        ], Response::HTTP_UNAUTHORIZED);
+                    }
+
+                    $loginUrl = (bool) config('portal.hide_legacy_paths', false)
+                        ? '/'.$opaquePrefix
+                        : route('internal.login');
+
+                    return redirect($loginUrl)->withErrors([
+                        'email' => 'Sesi Anda telah berakhir karena tidak ada aktivitas. Silakan masuk kembali.',
+                    ]);
+                }
+
+                $request->session()->put('tv_last_activity_at', time());
+            }
+        }
+
+        if ($user instanceof User) {
             if (
                 ! app()->runningUnitTests()
-                && (bool) $this->governanceService->get('security.two_factor_required', false)
+                && $twoFactorRequired
             ) {
                 $hasConfirmed2fa = method_exists($user, 'hasEnabledTwoFactorAuthentication')
                     ? $user->hasEnabledTwoFactorAuthentication()

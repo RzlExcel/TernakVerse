@@ -2,13 +2,21 @@
 import { ref, computed } from 'vue';
 import type {
     KecamatanData,
-    MetricDefinition
+    MetricDefinition,
+    ThematicIntervalItem,
+    ConversionFactorsPolicy,
+    EwsThresholdPolicy,
 } from '../../data/banyumasData';
 import {
     formatAngka,
     calculateQuantiles,
     getClassLevel,
-    KECAMATAN_LIST
+    KECAMATAN_LIST,
+    DEFAULT_CONVERSION_FACTORS,
+    DEFAULT_5TIER_INTERVALS,
+    getIntervalsByCategory,
+    resolveThematicTier,
+    formatThematicRange,
 } from '../../data/banyumasData';
 import { getDesaByKecamatan, getDesaStatus, type DesaData } from '../../data/banyumasDesaData';
 import {
@@ -33,6 +41,11 @@ const props = withDefaults(defineProps<{
     selectedMetric: MetricDefinition;
     currentRole?: 'publik' | 'dinas' | 'admin';
     selectedDesaId?: string | null;
+    desaList?: DesaData[];
+    thematicIntervals?: ThematicIntervalItem[];
+    conversionFactors?: ConversionFactorsPolicy;
+    ewsThresholds?: EwsThresholdPolicy;
+    kecamatanList?: KecamatanData[];
 }>(), {
     currentRole: 'publik',
     selectedDesaId: null
@@ -54,6 +67,9 @@ const searchDesaQuery = ref('');
 
 // Data Desa & Kelurahan di Kecamatan ini
 const desaList = computed(() => {
+    if (Array.isArray(props.desaList)) {
+        return props.desaList;
+    }
     return getDesaByKecamatan(props.kecamatan.id);
 });
 
@@ -97,16 +113,22 @@ const KECAMATAN_LUAS: Record<string, string> = {
 };
 
 const formattedArea = computed(() => {
+    const dbArea = props.kecamatan.luas_wilayah_km2;
+    if (typeof dbArea === 'number' && dbArea > 0) {
+        return `${dbArea.toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} km²`;
+    }
     const kId = props.kecamatan.id.toLowerCase();
     if (KECAMATAN_LUAS[kId]) return KECAMATAN_LUAS[kId];
     return `${(desaList.value.length * 3.65).toFixed(2).replace('.', ',')} km²`;
 });
 
-// Estimasi peternak resmi terdata
-const estimatedFarmers = computed(() => {
-    const k = props.kecamatan;
-    const totalTernak = (k.sapi_potong || 0) + (k.sapi_perah || 0) + Math.round(((k.kambing || 0) + (k.domba || 0) + (k.kambing_perah || 0)) / 2.5);
-    return Math.max(120, Math.round(totalTernak / 4));
+// Jumlah peternak terdata (tanpa estimasi fiktif)
+const peternakDisplay = computed(() => {
+    const raw = (props.kecamatan as KecamatanData & { peternak?: number }).peternak;
+    if (typeof raw === 'number' && raw >= 0) {
+        return formatAngka(raw);
+    }
+    return 'Belum Terdata';
 });
 
 // Nilai metrik aktif
@@ -142,7 +164,7 @@ const activeValue = computed(() => {
         );
     }
     if (mId === 'fasilitas_total') {
-        return k.fasilitas_total ?? ((k.poskeswan || 0) + (k.rph || 0));
+        return k.fasilitas_total ?? ((k.poskeswan || 0) + (k.rph || 0) + (k.pasar_hewan || 0));
     }
     return Number(k[mId]) || 0;
 });
@@ -150,19 +172,26 @@ const activeValue = computed(() => {
 function getDesaMetricValue(d: DesaData): number {
     const mId = props.selectedMetric.id;
     if (mId === 'populasi_total') {
+        if (typeof d.populasi_total === 'number') {
+            return d.populasi_total;
+        }
         return (
             (d.sapi_potong || 0) +
             (d.sapi_perah || 0) +
             (d.kambing || 0) +
+            (d.kambing_perah || 0) +
             (d.domba || 0) +
             (d.ayam_potong || 0) +
             (d.ayam_petelur || 0)
         );
     }
     if (mId === 'kasus_total') {
-        return (d.pmk || 0) + (d.lsd || 0);
+        return d.kasus_aktif ?? d.kasus_total ?? ((d.pmk || 0) + (d.lsd || 0));
     }
     if (mId === 'produksi_total') {
+        if (typeof d.produksi_total === 'number') {
+            return d.produksi_total;
+        }
         return (
             (d.telur_ayam || 0) +
             (d.daging_ayam || 0) +
@@ -201,9 +230,105 @@ const zonaConfig = computed(() => {
     }
 });
 
+const isQualitativeMode = computed(
+    () => props.currentRole === 'publik' || Boolean(props.kecamatan.is_qualitative_only)
+);
+
+const activeCategoryIntervals = computed<ThematicIntervalItem[]>(() => {
+    const kat = props.selectedMetric.kategori.toLowerCase();
+    const source =
+        Array.isArray(props.thematicIntervals) && props.thematicIntervals.length > 0
+            ? props.thematicIntervals
+            : DEFAULT_5TIER_INTERVALS;
+    return getIntervalsByCategory(source, kat);
+});
+
+const populasiRuleIntervals = computed<ThematicIntervalItem[]>(() => {
+    const source =
+        Array.isArray(props.thematicIntervals) && props.thematicIntervals.length > 0
+            ? props.thematicIntervals
+            : DEFAULT_5TIER_INTERVALS;
+    return [...getIntervalsByCategory(source, 'populasi')].sort((a, b) => b.tier - a.tier);
+});
+
+const activeConversionFactors = computed<ConversionFactorsPolicy>(() => ({
+    sapi: props.conversionFactors?.sapi ?? DEFAULT_CONVERSION_FACTORS.sapi,
+    kambing_domba: props.conversionFactors?.kambing_domba ?? DEFAULT_CONVERSION_FACTORS.kambing_domba,
+    unggas: props.conversionFactors?.unggas ?? DEFAULT_CONVERSION_FACTORS.unggas,
+    hmt_multiplier: props.conversionFactors?.hmt_multiplier ?? DEFAULT_CONVERSION_FACTORS.hmt_multiplier,
+}));
+
+const activeEwsThresholds = computed<EwsThresholdPolicy>(() => ({
+    jendela_hari_aktif: props.ewsThresholds?.jendela_hari_aktif ?? 14,
+    ambang_kuning_maks: props.ewsThresholds?.ambang_kuning_maks ?? 5,
+    ambang_merah_min: props.ewsThresholds?.ambang_merah_min ?? 6,
+    penyakit_kode: props.ewsThresholds?.penyakit_kode ?? 'PMK & LSD',
+}));
+
+function getMetricAliasKeys(metricId: string): string[] {
+    if (metricId === 'ayam_petelur') return ['ayam_petelur', 'ayam_telur'];
+    if (metricId === 'ayam_telur') return ['ayam_telur', 'ayam_petelur'];
+    return [metricId];
+}
+
+function getQualitativeTierFromMap(
+    tiers: Record<string, number> | undefined,
+    metricId: string,
+    fallbackKey?: string
+): number | undefined {
+    if (!tiers) return undefined;
+    for (const key of getMetricAliasKeys(metricId)) {
+        if (typeof tiers[key] === 'number') return tiers[key];
+    }
+    if (fallbackKey && typeof tiers[fallbackKey] === 'number') {
+        return tiers[fallbackKey];
+    }
+    return undefined;
+}
+
+function mapQualitativeTierToCategoryLabel(tier?: number): string | undefined {
+    if (typeof tier !== 'number' || tier < 1) return undefined;
+    if (tier >= 4) return 'Sentra Tinggi';
+    if (tier >= 2) return 'Aktif Sedang';
+    return 'Terdata';
+}
+
 // Kualitatif level & label untuk Publik
 const qualitativeStatus = computed(() => {
-    const quantiles = calculateQuantiles(KECAMATAN_LIST, props.selectedMetric.id);
+    if (props.kecamatan.is_qualitative_only && props.kecamatan.qualitative_tiers) {
+        const tier =
+            getQualitativeTierFromMap(
+                props.kecamatan.qualitative_tiers,
+                props.selectedMetric.id,
+                props.selectedMetric.kategori.toLowerCase()
+            ) ?? 3;
+        const matched = activeCategoryIntervals.value.find((i) => i.tier === tier);
+        const fallbackLabels = [
+            'Kategori Sangat Rendah',
+            'Kategori Rendah',
+            'Kategori Sedang',
+            'Kategori Tinggi',
+            'Sentra Unggulan',
+        ];
+        return {
+            level: tier,
+            label: matched?.label ?? fallbackLabels[tier - 1] ?? 'Kategori Sedang',
+        };
+    }
+
+    if (Array.isArray(props.thematicIntervals) && props.thematicIntervals.length > 0) {
+        const resolved = resolveThematicTier(activeValue.value, activeCategoryIntervals.value);
+        if (resolved) {
+            return {
+                level: resolved.tier,
+                label: resolved.label,
+            };
+        }
+    }
+
+    const listForQuantiles =
+        props.kecamatanList && props.kecamatanList.length > 0 ? props.kecamatanList : KECAMATAN_LIST;
+    const quantiles = calculateQuantiles(listForQuantiles, props.selectedMetric.id);
     const lvl = getClassLevel(activeValue.value, quantiles);
     const labels = [
         'Kategori Sangat Rendah',
@@ -248,24 +373,67 @@ const categoryBreakdown = computed(() => {
         besar,
         kecil,
         unggas,
-        kambingPerah
+        kambingPerah,
+        tierBesar:
+            k.category_tiers?.besar ??
+            k.category_tiers?.ruminansia_besar ??
+            mapQualitativeTierToCategoryLabel(
+                k.qualitative_tiers?.besar ?? k.qualitative_tiers?.ruminansia_besar
+            ) ??
+            getPublicCategoryTier(besar, 500, 1500),
+        tierKecil:
+            k.category_tiers?.kecil ??
+            k.category_tiers?.ruminansia_kecil ??
+            mapQualitativeTierToCategoryLabel(
+                k.qualitative_tiers?.kecil ?? k.qualitative_tiers?.ruminansia_kecil
+            ) ??
+            getPublicCategoryTier(kecil, 1500, 4000),
+        tierUnggas:
+            k.category_tiers?.unggas ??
+            mapQualitativeTierToCategoryLabel(k.qualitative_tiers?.unggas) ??
+            getPublicCategoryTier(unggas, 50000, 150000),
     };
 });
 
 // Analisis Daya Dukung Pakan (Carrying Capacity)
 const carryingCapacity = computed(() => {
     const k = props.kecamatan;
+
+    if (isQualitativeMode.value && k.carrying_capacity_status) {
+        const status = k.carrying_capacity_status;
+        const lower = status.toLowerCase();
+        let statusClass = 'text-emerald-500 bg-emerald-500/10 border-emerald-500/30';
+        let dotClass = 'bg-emerald-500';
+        if (lower.includes('defisit')) {
+            statusClass = 'text-rose-500 bg-rose-500/10 border-rose-500/30';
+            dotClass = 'bg-rose-500';
+        } else if (lower.includes('waspada') || lower.includes('seimbang')) {
+            statusClass = 'text-amber-500 bg-amber-500/10 border-amber-500/30';
+            dotClass = 'bg-amber-500';
+        }
+        return {
+            totalST: 0,
+            luasHmt: 0,
+            kapasitasTampungST: 0,
+            indeks: 1.0,
+            status,
+            statusClass,
+            dotClass,
+        };
+    }
+
+    const factors = activeConversionFactors.value;
     const sapi = (k.sapi_potong || 0) + (k.sapi_perah || 0);
     const kecil = (k.kambing || 0) + (k.domba || 0) + (k.kambing_perah || 0);
     const unggas = (k.ayam_potong || 0) + (k.ayam_petelur || 0);
 
-    const stSapi = sapi * 1.0;
-    const stKecil = kecil * 0.14;
-    const stUnggas = unggas * 0.01;
+    const stSapi = sapi * factors.sapi;
+    const stKecil = kecil * factors.kambing_domba;
+    const stUnggas = unggas * factors.unggas;
     const totalST = Number((stSapi + stKecil + stUnggas).toFixed(1));
 
     const luasHmt = k.luas_hmt_ha || 0;
-    const kapasitasTampungST = Number((luasHmt * 6).toFixed(1));
+    const kapasitasTampungST = Number((luasHmt * factors.hmt_multiplier).toFixed(1));
 
     const indeks = totalST > 0 ? Number((kapasitasTampungST / totalST).toFixed(2)) : 1.0;
 
@@ -369,7 +537,7 @@ const carryingCapacity = computed(() => {
 
                     <div class="flex items-baseline justify-between mt-0.5">
                         <div
-                            v-if="currentRole !== 'publik'"
+                            v-if="!isQualitativeMode"
                             class="text-lg font-bold font-mono dark:text-[#00D084] text-[#171B17] tabular-nums"
                         >
                             {{ formatAngka(activeValue) }}
@@ -381,12 +549,12 @@ const carryingCapacity = computed(() => {
                         >
                             {{ selectedMetric.kategori === 'Penyakit' ? `Zona ${zonaConfig.label}` : qualitativeStatus.label }}
                         </div>
-                        <span v-if="currentRole === 'publik'" class="text-xs px-1.5 py-0.5 rounded dark:bg-[#00D084]/10 bg-[#171B17]/10 dark:text-[#00D084] text-[#171B17] font-medium">
+                        <span v-if="isQualitativeMode" class="text-xs px-1.5 py-0.5 rounded dark:bg-[#00D084]/10 bg-[#171B17]/10 dark:text-[#00D084] text-[#171B17] font-medium">
                             Publik
                         </span>
                     </div>
 
-                    <div v-if="currentRole !== 'publik'" class="text-xs dark:text-[#39D6C0] text-[#171B17] font-medium flex items-center gap-1.5 mt-0.5">
+                    <div v-if="!isQualitativeMode" class="text-xs dark:text-[#39D6C0] text-[#171B17] font-medium flex items-center gap-1.5 mt-0.5">
                         <span class="w-1.5 h-1.5 rounded-full dark:bg-[#39D6C0] bg-[#171B17]"></span>
                         <span>{{ qualitativeStatus.label }}</span>
                     </div>
@@ -409,7 +577,7 @@ const carryingCapacity = computed(() => {
                         <!-- Ternak Besar -->
                         <div class="p-2 rounded-lg dark:bg-[#121614] bg-white border dark:border-[#242B28] border-[#E5E7EB] flex flex-col items-center">
                             <span class="text-xs font-medium text-emerald-600 dark:text-[#00D084] truncate w-full">Ruminansia Besar</span>
-                            <template v-if="currentRole !== 'publik'">
+                            <template v-if="!isQualitativeMode">
                                 <span class="text-xs font-bold font-mono dark:text-[#F5F5F5] text-[#171B17] tabular-nums mt-0.5">
                                     {{ formatAngka(categoryBreakdown.besar) }}
                                 </span>
@@ -417,7 +585,7 @@ const carryingCapacity = computed(() => {
                             </template>
                             <template v-else>
                                 <span class="text-[11px] font-semibold dark:text-[#F5F5F5] text-[#171B17] mt-1">
-                                    {{ getPublicCategoryTier(categoryBreakdown.besar, 500, 1500) }}
+                                    {{ categoryBreakdown.tierBesar }}
                                 </span>
                                 <span class="text-[10px] dark:text-[#8A948E] text-[#5F675D]">Sapi</span>
                             </template>
@@ -426,7 +594,7 @@ const carryingCapacity = computed(() => {
                         <!-- Ternak Kecil -->
                         <div class="p-2 rounded-lg dark:bg-[#121614] bg-white border dark:border-[#242B28] border-[#E5E7EB] flex flex-col items-center">
                             <span class="text-xs font-medium text-cyan-600 dark:text-cyan-400 truncate w-full">Ruminansia Kecil</span>
-                            <template v-if="currentRole !== 'publik'">
+                            <template v-if="!isQualitativeMode">
                                 <span class="text-xs font-bold font-mono dark:text-[#F5F5F5] text-[#171B17] tabular-nums mt-0.5">
                                     {{ formatAngka(categoryBreakdown.kecil) }}
                                 </span>
@@ -437,7 +605,7 @@ const carryingCapacity = computed(() => {
                             </template>
                             <template v-else>
                                 <span class="text-[11px] font-semibold dark:text-[#F5F5F5] text-[#171B17] mt-1">
-                                    {{ getPublicCategoryTier(categoryBreakdown.kecil, 1500, 4000) }}
+                                    {{ categoryBreakdown.tierKecil }}
                                 </span>
                                 <span class="text-[10px] dark:text-[#8A948E] text-[#5F675D]">Kamb/Dmb</span>
                             </template>
@@ -446,7 +614,7 @@ const carryingCapacity = computed(() => {
                         <!-- Unggas -->
                         <div class="p-2 rounded-lg dark:bg-[#121614] bg-white border dark:border-[#242B28] border-[#E5E7EB] flex flex-col items-center">
                             <span class="text-xs font-medium text-amber-600 dark:text-amber-400 truncate w-full">Unggas</span>
-                            <template v-if="currentRole !== 'publik'">
+                            <template v-if="!isQualitativeMode">
                                 <span class="text-xs font-bold font-mono dark:text-[#F5F5F5] text-[#171B17] tabular-nums mt-0.5">
                                     {{ formatAngka(categoryBreakdown.unggas) }}
                                 </span>
@@ -454,7 +622,7 @@ const carryingCapacity = computed(() => {
                             </template>
                             <template v-else>
                                 <span class="text-[11px] font-semibold dark:text-[#F5F5F5] text-[#171B17] mt-1">
-                                    {{ getPublicCategoryTier(categoryBreakdown.unggas, 50000, 150000) }}
+                                    {{ categoryBreakdown.tierUnggas }}
                                 </span>
                                 <span class="text-[10px] dark:text-[#8A948E] text-[#5F675D]">Ayam</span>
                             </template>
@@ -478,7 +646,7 @@ const carryingCapacity = computed(() => {
                         </div>
                     </div>
 
-                    <template v-if="currentRole !== 'publik'">
+                    <template v-if="!isQualitativeMode">
                         <div class="grid grid-cols-2 gap-1.5 mt-0.5">
                             <div class="p-1.5 rounded-lg dark:bg-[#121212] bg-white border dark:border-[#222222] border-[#E5E7EB]">
                                 <div class="text-[10px] dark:text-[#888888] text-[#6E776D]">Kebun HMT</div>
@@ -495,7 +663,7 @@ const carryingCapacity = computed(() => {
                         </div>
 
                         <div class="text-[10px] dark:text-[#B3B3B3] text-[#6E776D] flex items-center justify-between pt-1 border-t dark:border-[#222222] border-[#E5E7EB]">
-                            <span>Kapasitas Lahan (6 ST/Ha):</span>
+                            <span>Kapasitas Lahan ({{ activeConversionFactors.hmt_multiplier }} ST/Ha):</span>
                             <span class="font-mono font-semibold dark:text-[#F5F5F5] text-[#171B17]">{{ formatAngka(carryingCapacity.kapasitasTampungST) }} ST</span>
                         </div>
                     </template>
@@ -527,10 +695,10 @@ const carryingCapacity = computed(() => {
 
                     <div class="grid grid-cols-2 gap-2">
                         <!-- Peternak (Internal) / Status Kluster (Publik) -->
-                        <div v-if="currentRole !== 'publik'" class="dark:bg-[#181818] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] rounded-xl p-2.5 flex flex-col items-center text-center">
+                        <div v-if="!isQualitativeMode" class="dark:bg-[#181818] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] rounded-xl p-2.5 flex flex-col items-center text-center">
                             <Users class="w-4 h-4 dark:text-[#39D6C0] text-[#171B17] mb-1" />
                             <span class="text-xs font-bold dark:text-[#F5F5F5] text-[#171B17] font-mono tabular-nums leading-tight">
-                                {{ formatAngka(estimatedFarmers) }}
+                                {{ peternakDisplay }}
                             </span>
                             <span class="text-[10px] dark:text-[#B3B3B3] text-[#6E776D] mt-0.5">Peternak</span>
                         </div>
@@ -688,42 +856,37 @@ const carryingCapacity = computed(() => {
             <div v-if="activeRuleTab === 'Populasi'" class="space-y-2.5">
                 <div>
                     <div class="text-xs font-semibold tracking-normal dark:text-[#B3B3B3] text-[#6E776D] mb-1.5">
-                        Kondisi Populasi Ternak (ekor)
+                        Kondisi Populasi Ternak ({{ populasiRuleIntervals[0]?.satuan || 'ekor' }})
                     </div>
                     <div class="space-y-1 text-xs">
-                        <div class="flex items-center justify-between py-0.5">
-                            <span class="dark:text-[#B3B3B3] text-[#6E776D] font-mono text-[11px]">&gt; 1.000</span>
+                        <div
+                            v-for="rule in populasiRuleIntervals"
+                            :key="rule.tier"
+                            class="flex items-center justify-between py-0.5"
+                        >
+                            <span
+                                v-if="!isQualitativeMode && typeof rule.min_value === 'number'"
+                                class="dark:text-[#B3B3B3] text-[#6E776D] font-mono text-[11px]"
+                            >
+                                {{ formatThematicRange(rule) }}
+                            </span>
+                            <span
+                                v-else
+                                class="dark:text-[#B3B3B3] text-[#6E776D] font-mono text-[11px]"
+                            >
+                                Tier {{ rule.tier }}
+                            </span>
                             <div class="flex items-center gap-1.5">
-                                <span class="w-2 h-2 rounded-full bg-[#D9784D]"></span>
-                                <span class="text-[#D9784D] font-medium text-[11px]">Sangat Tinggi</span>
-                            </div>
-                        </div>
-                        <div class="flex items-center justify-between py-0.5">
-                            <span class="dark:text-[#B3B3B3] text-[#6E776D] font-mono text-[11px]">501 - 1.000</span>
-                            <div class="flex items-center gap-1.5">
-                                <span class="w-2 h-2 rounded-full bg-[#D4A34E]"></span>
-                                <span class="text-[#D4A34E] font-medium text-[11px]">Tinggi</span>
-                            </div>
-                        </div>
-                        <div class="flex items-center justify-between py-0.5">
-                            <span class="dark:text-[#B3B3B3] text-[#6E776D] font-mono text-[11px]">201 - 500</span>
-                            <div class="flex items-center gap-1.5">
-                                <span class="w-2 h-2 rounded-full bg-[#86A65A]"></span>
-                                <span class="text-[#86A65A] font-medium text-[11px]">Sedang</span>
-                            </div>
-                        </div>
-                        <div class="flex items-center justify-between py-0.5">
-                            <span class="dark:text-[#B3B3B3] text-[#6E776D] font-mono text-[11px]">51 - 200</span>
-                            <div class="flex items-center gap-1.5">
-                                <span class="w-2 h-2 rounded-full bg-[#38A69A]"></span>
-                                <span class="text-[#38A69A] font-medium text-[11px]">Rendah</span>
-                            </div>
-                        </div>
-                        <div class="flex items-center justify-between py-0.5">
-                            <span class="dark:text-[#B3B3B3] text-[#6E776D] font-mono text-[11px]">1 - 50</span>
-                            <div class="flex items-center gap-1.5">
-                                <span class="w-2 h-2 rounded-full bg-[#3B82A0]"></span>
-                                <span class="text-[#3B82A0] font-medium text-[11px]">Sangat Rendah</span>
+                                <span
+                                    class="w-2 h-2 rounded-full"
+                                    :style="{ backgroundColor: rule.color_hex }"
+                                ></span>
+                                <span
+                                    class="font-medium text-[11px]"
+                                    :style="{ color: rule.color_hex }"
+                                >
+                                    {{ rule.label }}
+                                </span>
                             </div>
                         </div>
                     </div>
@@ -763,15 +926,18 @@ const carryingCapacity = computed(() => {
             <!-- Content Tab: Penyakit -->
             <div v-else-if="activeRuleTab === 'Penyakit'" class="space-y-2 text-xs">
                 <div class="text-xs font-semibold tracking-normal dark:text-[#B3B3B3] text-[#6E776D]">
-                    Protokol EWS PMK &amp; LSD (Tahun {{ kecamatan.kasus_tahun || kecamatan.tahun || 2026 }})
+                    Protokol EWS {{ activeEwsThresholds.penyakit_kode }} (Tahun {{ kecamatan.kasus_tahun || kecamatan.tahun || 2026 }})
                 </div>
                 <div class="p-2.5 rounded-xl dark:bg-[#181818] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] space-y-1.5">
                     <div class="flex items-center gap-1.5 text-[#DC625F] font-semibold text-[11px]">
                         <AlertTriangle class="w-3.5 h-3.5" />
                         <span>Karantina &amp; Pengetatan Pasar</span>
                     </div>
-                    <p class="text-[11px] dark:text-[#B3B3B3] text-[#6E776D] leading-relaxed">
-                        Wilayah zona merah dengan kasus aktif PMK &gt; 5 diwajibkan desinfeksi berkala dan pembatasan lalu lintas ternak antar kecamatan.
+                    <p v-if="!isQualitativeMode" class="text-[11px] dark:text-[#B3B3B3] text-[#6E776D] leading-relaxed">
+                        Wilayah zona merah dengan kasus aktif {{ activeEwsThresholds.penyakit_kode }} &ge; {{ activeEwsThresholds.ambang_merah_min }} (jendela {{ activeEwsThresholds.jendela_hari_aktif }} hari, ambang waspada &le; {{ activeEwsThresholds.ambang_kuning_maks }}) diwajibkan desinfeksi berkala dan pembatasan lalu lintas ternak antar kecamatan.
+                    </p>
+                    <p v-else class="text-[11px] dark:text-[#B3B3B3] text-[#6E776D] leading-relaxed">
+                        Wilayah berstatus zona merah {{ activeEwsThresholds.penyakit_kode }} diwajibkan desinfeksi berkala dan pembatasan lalu lintas ternak antar kecamatan.
                     </p>
                 </div>
             </div>

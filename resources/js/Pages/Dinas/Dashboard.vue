@@ -123,7 +123,7 @@
                 aria-label="Pilih Tahun Anggaran"
                 class="bg-transparent font-mono tabular-nums font-bold text-slate-900 dark:text-[#F5F5F5] focus:outline-none cursor-pointer"
               >
-                <option v-for="yr in [2024, 2025, 2026]" :key="yr" :value="yr" class="bg-white dark:bg-[#181818] dark:text-[#F5F5F5]">{{ yr }}</option>
+                <option v-for="yr in yearOptions" :key="yr" :value="yr" class="bg-white dark:bg-[#181818] dark:text-[#F5F5F5]">{{ yr }}</option>
               </select>
             </div>
 
@@ -249,7 +249,7 @@
               {{ (kpiCards?.total_produksi_daging_kg ?? 0).toLocaleString('id-ID') }}
               <span class="text-xs font-normal font-ui text-slate-500 dark:text-[#8A948E]">kg</span>
             </div>
-            <p class="text-xs text-slate-500 dark:text-[#8A948E] mt-1">Akumulasi 6 Komoditas Pangan</p>
+            <p class="text-xs text-slate-500 dark:text-[#8A948E] mt-1">Akumulasi 7 Komoditas Pangan</p>
           </div>
           <div v-else>
             <div class="text-lg font-bold font-mono dark:text-[#8A948E] text-[#6E776D]">Terkunci</div>
@@ -277,7 +277,7 @@
               {{ (kpiCards?.total_produksi_susu_liter ?? 0).toLocaleString('id-ID') }}
               <span class="text-xs font-normal font-ui text-slate-500 dark:text-[#8A948E]">liter</span>
             </div>
-            <p class="text-xs text-slate-500 dark:text-[#8A948E] mt-1">Sapi Perah, Kambing &amp; Domba</p>
+            <p class="text-xs text-slate-500 dark:text-[#8A948E] mt-1">Sapi Perah, Kambing Perah, Kambing &amp; Domba</p>
           </div>
           <div v-else>
             <div class="text-lg font-bold font-mono dark:text-[#8A948E] text-[#6E776D]">Terkunci</div>
@@ -657,7 +657,7 @@
             <div class="flex items-center justify-between gap-2 pb-3 border-b border-[#E0E4DD] dark:border-[#1E1E1E]">
               <div>
                 <span class="text-xs font-semibold tracking-normal text-teal-600 dark:text-teal-400">Distribusi Komoditas</span>
-                <h3 class="font-display font-bold text-base text-slate-900 dark:text-[#F5F5F5] mt-0.5">Proporsi Populasi 6 Komoditas</h3>
+                <h3 class="font-display font-bold text-base text-slate-900 dark:text-[#F5F5F5] mt-0.5">Proporsi Populasi 7 Komoditas</h3>
               </div>
               <div class="flex items-center gap-2">
                 <button
@@ -828,6 +828,7 @@ const props = defineProps<{
     komparasi_produksi: ChartKomparasi
   }
   geoChoropleth: GeoChoroplethItem[]
+  availableYears?: number[]
   balaiDesaPoints?: any
   auth?: AuthPayload
   flash?: FlashPayload
@@ -870,11 +871,20 @@ const showAllRanking = ref(false)
 const searchKecamatan = ref('')
 const selectedZoneFilter = ref<'SEMUA' | 'HIJAU' | 'KUNING' | 'MERAH'>('SEMUA')
 
+const yearOptions = computed<number[]>(() => {
+  if (Array.isArray(props.availableYears) && props.availableYears.length > 0) {
+    return props.availableYears
+  }
+  const currentYear = new Date().getFullYear()
+  return [currentYear, currentYear - 1, currentYear - 2]
+})
+
 const commodityOptions = [
   { kode: 'SEMUA', label: 'Semua Komoditas' },
   { kode: 'SAPI_POTONG', label: 'Sapi Potong' },
   { kode: 'SAPI_PERAH', label: 'Sapi Perah' },
   { kode: 'KAMBING', label: 'Kambing' },
+  { kode: 'KAMBING_PERAH', label: 'Kambing Perah' },
   { kode: 'DOMBA', label: 'Domba' },
   { kode: 'AYAM_POTONG', label: 'Ayam Ras Pedaging' },
   { kode: 'AYAM_TELUR', label: 'Ayam Ras Petelur' },
@@ -1015,8 +1025,8 @@ function exportRingkasanAnalitikCsv(): void {
     ['Triwulan', props.filterState?.triwulan ? `TW ${props.filterState.triwulan}` : 'Semua Triwulan', '-', 'Periode triwulan'],
     ['Komoditas Terpilih', formatKomoditasLabel(props.filterState?.komoditas), '-', props.filterState?.komoditas ?? ''],
     ['Total Populasi Ternak', props.kpiCards?.total_populasi_ternak ?? 0, 'ekor', 'Agregat 27 Kecamatan Banyumas'],
-    ['Total Produksi Daging', props.kpiCards?.total_produksi_daging_kg ?? 0, 'kg', 'Akumulasi 6 Komoditas Pangan'],
-    ['Total Produksi Susu Segar', props.kpiCards?.total_produksi_susu_liter ?? 0, 'liter', 'Sapi Perah, Kambing & Domba'],
+    ['Total Produksi Daging', props.kpiCards?.total_produksi_daging_kg ?? 0, 'kg', 'Akumulasi 7 Komoditas Pangan'],
+    ['Total Produksi Susu Segar', props.kpiCards?.total_produksi_susu_liter ?? 0, 'liter', 'Sapi Perah, Kambing Perah, Kambing & Domba'],
     ['Total Produksi Telur', props.kpiCards?.total_produksi_telur_butir ?? 0, 'butir', 'Ayam Ras Petelur (Layer)'],
     ['Kasus Aktif Wabah', props.kpiCards?.total_kasus_aktif ?? 0, 'kasus', 'Surveilans Aktif PMK & LSD'],
     ['Fasilitas RPH Aktif', props.kpiCards?.total_rph_aktif ?? 0, 'unit', 'Kapasitas Potong Bersertifikat'],

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, inject, onBeforeUnmount, ref, watch, type ComputedRef, type Ref } from 'vue';
 import { AlertCircle, CheckCircle2, Info, Loader2, Lock, MapPin } from 'lucide-vue-next';
 import type { AdminFormData } from '../../../composables/ternakverse/admin/useAdminPortal';
 import { KECAMATAN_LIST } from '../../../data/banyumasData';
@@ -73,6 +73,22 @@ const props = defineProps<{
 const sortedKecamatanOptions = computed(() =>
     [...KECAMATAN_LIST].sort((a, b) => a.nama.localeCompare(b.nama, 'id'))
 );
+
+const injectedAvailableYears = inject<Ref<number[]> | ComputedRef<number[]> | null>('adminAvailableYears', null);
+const currentYear = new Date().getFullYear();
+const yearOptions = computed<number[]>(() => {
+    const raw = injectedAvailableYears?.value;
+    const base = Array.isArray(raw) && raw.length > 0
+        ? raw.map((y) => Number(y))
+        : [currentYear - 2, currentYear - 1, currentYear];
+    const set = new Set<number>([...base, currentYear, currentYear + 1]);
+    if (typeof props.formData.tahun === 'number' && Number.isInteger(props.formData.tahun)) {
+        set.add(props.formData.tahun);
+    }
+    return Array.from(set)
+        .filter((y) => Number.isInteger(y) && y >= 2000 && y <= 2100)
+        .sort((a, b) => a - b);
+});
 
 const desaList = ref<DesaOption[]>([]);
 const isLoadingDesaList = ref(false);
@@ -659,10 +675,14 @@ onBeforeUnmount(() => {
                             v-model.number="props.formData.tahun"
                             class="w-full h-10 bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-lg px-3.5 text-sm text-[#171B17] dark:text-[#F5F5F5] outline-none focus:border-[#00D084] cursor-pointer"
                         >
-                            <option :value="2024" class="bg-white dark:bg-[#181818] text-[#171B17] dark:text-[#F5F5F5]">2024</option>
-                            <option :value="2025" class="bg-white dark:bg-[#181818] text-[#171B17] dark:text-[#F5F5F5]">2025</option>
-                            <option :value="2026" class="bg-white dark:bg-[#181818] text-[#171B17] dark:text-[#F5F5F5]">2026 (Tahun Berjalan)</option>
-                            <option :value="2027" class="bg-white dark:bg-[#181818] text-[#171B17] dark:text-[#F5F5F5]">2027</option>
+                            <option
+                                v-for="yr in yearOptions"
+                                :key="yr"
+                                :value="yr"
+                                class="bg-white dark:bg-[#181818] text-[#171B17] dark:text-[#F5F5F5]"
+                            >
+                                {{ yr === currentYear ? `${yr} (Tahun Berjalan)` : yr }}
+                            </option>
                         </select>
                     </div>
                     <div>

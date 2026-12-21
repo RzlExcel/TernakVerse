@@ -20,9 +20,11 @@ export interface DesaData {
     ayam_potong: number;
     ayam_petelur: number;
     kambing: number;
+    kambing_perah?: number;
     domba: number;
     sapi_perah: number;
     sapi_potong: number;
+    populasi_total?: number;
 
     // Produksi (kg & liter)
     telur_ayam: number;
@@ -33,10 +35,18 @@ export interface DesaData {
     susu_sapi: number;
     susu_kambing: number;
     susu_domba: number;
+    produksi_total?: number;
 
     // Penyakit (kasus)
     pmk: number;
     lsd: number;
+    kasus_aktif?: number;
+    kasus_total?: number;
+    kasus_tahun?: number;
+
+    // Status EWS (opsional dari backend)
+    status_zonasi_ews?: 'MERAH' | 'KUNING' | 'HIJAU' | string;
+    zona?: 'merah' | 'kuning' | 'hijau' | string;
 
     // Fasilitas (unit Puskeswan & RPH)
     poskeswan: number;      // unit Puskeswan (key legacy kompatibilitas)
@@ -9338,6 +9348,11 @@ export function getAllDesa(): DesaData[] {
 export type DesaStatus = 'bahaya' | 'waspada' | 'aman';
 
 export function getDesaStatus(desa: DesaData): DesaStatus {
+    const rawZona = (desa.zona || desa.status_zonasi_ews || '').toString().toLowerCase();
+    if (rawZona === 'merah') return 'bahaya';
+    if (rawZona === 'kuning') return 'waspada';
+    if (rawZona === 'hijau') return 'aman';
+
     const pmk = desa.pmk || 0;
     const lsd = desa.lsd || 0;
     if (pmk > 5 || lsd > 5) return 'bahaya';

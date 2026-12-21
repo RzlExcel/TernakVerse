@@ -5,7 +5,7 @@ import {
     Plus, Edit, KeyRound, Trash2, X, AlertTriangle, Lock, Phone, BadgeInfo,
 } from 'lucide-vue-next';
 import {
-    useUserManagement, getRoleMeta, getUserInitial, createEmptyUserForm, createUserFormFromRecord,
+    useUserManagement, getUserInitial, createEmptyUserForm, createUserFormFromRecord,
     type UserRecord, type UserFormState,
 } from './useUserManagement';
 import UserFormModal from './UserFormModal.vue';
@@ -14,11 +14,11 @@ import UserDeleteModal from './UserDeleteModal.vue';
 const emit = defineEmits<{ (e: 'showToast', msg: string): void }>();
 
 const {
-    users, summary, isLoading, hasLoadedOnce, loadError, togglingUserId,
+    users, summary, assignableRoles, allRoles, isLoading, hasLoadedOnce, loadError, togglingUserId,
     isSubmitting, modalErrorMessage, validationErrors, isDeleting, deleteErrorMessage,
     searchQuery, roleFilter, statusFilter, hasActiveFilter,
-    isSelf, isLastActiveSuperAdmin, getStatusToggleGuardReason, getDeleteGuardReason,
-    fetchUsers, resetFilters, clearFieldError, resetFormErrors, resetDeleteError,
+    isSelf, isLastActiveSuperAdmin, getStatusToggleGuardReason, getDeleteGuardReason, getRoleMeta,
+    fetchAssignableRoles, fetchUsers, resetFilters, clearFieldError, resetFormErrors, resetDeleteError,
     submitForm, toggleUserStatus, confirmDeleteUser,
 } = useUserManagement((msg) => emit('showToast', msg));
 
@@ -101,7 +101,11 @@ async function handleDeleteConfirm(): Promise<void> {
     });
 }
 
-onMounted(() => void fetchUsers());
+function handleRefresh(): void {
+    void Promise.all([fetchAssignableRoles(), fetchUsers()]);
+}
+
+onMounted(() => handleRefresh());
 </script>
 
 <template>
@@ -125,7 +129,7 @@ onMounted(() => void fetchUsers());
             <div class="flex flex-wrap items-center gap-2.5">
                 <button
                     type="button"
-                    @click="fetchUsers"
+                    @click="handleRefresh"
                     :disabled="isLoading"
                     class="h-9 px-3.5 rounded-lg bg-white dark:bg-[#181818] hover:bg-[#E8EBE5] dark:hover:bg-[#1E1E1E] border border-[#E0E4DD] dark:border-[#1E1E1E] text-xs font-semibold text-[#444C43] dark:text-[#B3B3B3] hover:text-[#171B17] dark:hover:text-[#F5F5F5] flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00D084]"
                 >
@@ -197,9 +201,13 @@ onMounted(() => void fetchUsers());
                         class="w-full h-9 px-3 rounded-lg bg-white dark:bg-[#090909] border border-[#E0E4DD] dark:border-[#1E1E1E] text-xs text-[#171B17] dark:text-[#F5F5F5] focus:outline-none focus:border-[#171B17] dark:focus:border-[#00D084]"
                     >
                         <option value="all">Semua Peran</option>
-                        <option value="superadmin">Super Admin</option>
-                        <option value="admin">Admin Dinas</option>
-                        <option value="staff">Staff Dinas</option>
+                        <option
+                            v-for="roleItem in assignableRoles"
+                            :key="roleItem.slug"
+                            :value="roleItem.slug"
+                        >
+                            {{ roleItem.name }}
+                        </option>
                     </select>
                 </div>
 
@@ -408,6 +416,8 @@ onMounted(() => void fetchUsers());
             :is-submitting="isSubmitting"
             :error-message="modalErrorMessage"
             :validation-errors="validationErrors"
+            :assignable-roles="assignableRoles"
+            :all-roles="allRoles"
             @close="closeFormModal"
             @submit="handleFormSubmit"
             @clear-field-error="clearFieldError"
