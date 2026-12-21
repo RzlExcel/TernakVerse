@@ -1,6 +1,6 @@
 # Project facts: TernakVerse
 
-Facts about this repository, checked 2026-12-16.
+Facts about this repository, checked 2026-12-17.
 
 ## Stack
 - Laravel 12 (laravel/framework ^12.0), PHP 8.2+
@@ -48,6 +48,8 @@ Facts about this repository, checked 2026-12-16.
 - Puskeswan & CS module: `Puskeswan` (renamed from `Poskeswan`) and `PuskeswanCsContact` (`/admin/api/puskeswan-cs` Super Admin CRUD, `/puskeswan-cs` public endpoint) provide live facility CS contacts for VETA chatbot
 - Opaque internal portal: `config/portal.php` (`PORTAL_OPAQUE_PREFIX` default `p/tv-8f4a2c`, `PORTAL_HIDE_LEGACY_PATHS`, `PORTAL_STAFF_SUBDOMAIN`, shared via `portal_urls` Inertia prop), `StealthLoginModal` (`Ctrl+Shift+L` / triple-click VETA logo), and `php artisan ternakverse:rotate-production-passwords`
 - RBAC catalog & Puskeswan seed: `PermissionService` defines 39 permissions across 10 modules, and `PuskeswanCsContactSeeder` seeds the 5 active Banyumas Puskeswan CS units
-- DinasAnalyticsService: canonical production KPI uses `telur_butir` (with `daging_kg`, `susu_liter`); `DinasAnalyticsService::invalidateDashboardCaches()` clears static & parameterized dashboard caches without `Cache::tags()`
+- DinasAnalyticsService: canonical production KPI uses `telur_butir` (with `daging_kg`, `susu_liter`); `getActiveThematicIntervals()` caches 5-tier intervals under `gis_thematic_intervals` (300s), and `DinasAnalyticsService::invalidateDashboardCaches()` clears `STATIC_CACHE_KEYS` (including `gis_thematic_intervals`, `public_peta_kualitatif_v1`) & parameterized dashboard caches without `Cache::tags()`
+- Public qualitative GIS: `GET /api/v1/public/peta-kualitatif` (cached 300s as `public_peta_kualitatif_v1`) returns qualitative kecamatan/desa tiers, `thematic_intervals` numeric bounds, EWS thresholds, and `ayam_petelur`/`ayam_telur` aliases; keep `desa.zona` in `'merah' | 'kuning' | 'hijau'` for `getDesaStatus()` and guard static ES dataset imports in public Vite bundles
+- CarryingCapacityService: `getPolicyFactors()` resolves dynamic ST & HMT policies via `SystemGovernanceService` (`app()->make()` fallback when unbound); `calculateKecamatan()`/`calculateKabupaten()` check `luas_hmt_ha !== null` so explicit `luas_hmt_ha = 0` is preserved instead of falling back to `100.0`
 - Audit log filtering: `AdminAuditLogController::index` (Inertia, up to 2 `*` wildcards in `action`) and `SystemGovernanceController::indexAuditLogs` (API) validate filter params before queries, accept `module` or `table_name`, and escape `LIKE` patterns (`ESCAPE '!'`); `GET /api/v1/internal/admin/audit-logs` clamps `?per_page` to `1..100` (default `50`) with `user:id,nama,email` eager-loading
 - Admin portal & governance caching: `AdminPortal.vue` caches up to 4 visited tabs with `<KeepAlive :max="4">` (rendering async `AdminCreateTab` outside `KeepAlive`), and `AdminGovernanceTab` lazily loads subtabs via `loadedSubTabs`

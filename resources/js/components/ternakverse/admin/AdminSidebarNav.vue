@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue';
+import { computed } from 'vue';
 import { usePage } from '@inertiajs/vue3';
 import {
     LayoutDashboard,
@@ -31,6 +31,8 @@ const props = defineProps<{
     isSidebarCollapsed: boolean;
     isSuperAdmin?: boolean;
     userRole?: string;
+    mapUpdatedAt?: string;
+    mapLoading?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -133,31 +135,20 @@ const visibleMonitoringNavItems = computed<NavItem[]>(() => {
     return allMonitoringNavItems.filter((item) => canViewNavItem(item.id));
 });
 
-const currentLiveTime = ref<string>('');
-
-function updateLiveTime(): void {
-    const now = new Date();
-    currentLiveTime.value = new Intl.DateTimeFormat('id-ID', {
-        day: 'numeric',
-        month: 'short',
-        year: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-    }).format(now);
-}
-
-let clockInterval: ReturnType<typeof setInterval> | null = null;
-
-onMounted(() => {
-    updateLiveTime();
-    clockInterval = setInterval(updateLiveTime, 30000);
+const syncTime = computed(() => {
+    const timestamp = Date.parse(props.mapUpdatedAt ?? '');
+    if (!Number.isFinite(timestamp)) return null;
+    return new Intl.DateTimeFormat('id-ID', {
+        day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
+    }).format(timestamp);
 });
 
-onUnmounted(() => {
-    if (clockInterval) {
-        clearInterval(clockInterval);
-    }
+const syncLabel = computed(() => {
+    if (props.mapLoading) return 'Memuat data peta';
+    return syncTime.value ? 'Sistem Berjalan Normal' : 'Status belum tersedia';
 });
+const syncDetail = computed(() => syncTime.value ? `Data peta · ${syncTime.value}` : 'Menunggu data server');
+const syncColor = computed(() => syncTime.value && !props.mapLoading ? 'bg-[#00D084]' : 'bg-slate-400');
 
 function handleNavClick(tab: ExtendedAdminTab): void {
     if (tab === 'create') {
@@ -259,22 +250,22 @@ function handleNavClick(tab: ExtendedAdminTab): void {
                 v-if="!props.isSidebarCollapsed"
                 class="p-2.5 rounded-xl dark:bg-[#181818] bg-white border dark:border-[#1E1E1E] border-[#E0E4DD] flex items-center gap-2.5 shadow-xs"
             >
-                <span class="w-2 h-2 rounded-full bg-[#00D084] shrink-0"></span>
+                <span class="w-2 h-2 rounded-full shrink-0" :class="syncColor"></span>
                 <div class="min-w-0 flex-1">
                     <div class="text-xs font-bold dark:text-[#F5F5F5] text-[#171B17] leading-tight truncate">
-                        Sistem Berjalan Normal
+                        {{ syncLabel }}
                     </div>
                     <div class="text-xs dark:text-[#8A948E] text-[#737B71] leading-tight mt-0.5 truncate">
-                        Terakhir sinkron: {{ currentLiveTime || 'Sinkronisasi...' }}
+                        {{ syncDetail }}
                     </div>
                 </div>
             </div>
             <div
                 v-else
                 class="w-full flex justify-center py-1"
-                :title="`Sistem Berjalan Normal (Terakhir sinkron: ${currentLiveTime || 'Sinkronisasi...'})`"
+                :title="`${syncLabel} · ${syncDetail}`"
             >
-                <span class="w-2.5 h-2.5 rounded-full bg-[#00D084]"></span>
+                <span class="w-2.5 h-2.5 rounded-full" :class="syncColor"></span>
             </div>
 
             <!-- Tautan Eksternal & Logout -->
@@ -452,13 +443,13 @@ function handleNavClick(tab: ExtendedAdminTab): void {
             <div class="pt-3 border-t dark:border-[#1E1E1E] border-[#E0E4DD] space-y-2 flex-shrink-0">
                 <!-- Mobile Sync Status Card -->
                 <div class="p-2.5 rounded-xl dark:bg-[#181818] bg-white border dark:border-[#1E1E1E] border-[#E0E4DD] flex items-center gap-2.5 shadow-xs">
-                    <span class="w-2 h-2 rounded-full bg-[#00D084] shrink-0"></span>
+                    <span class="w-2 h-2 rounded-full shrink-0" :class="syncColor"></span>
                     <div class="min-w-0 flex-1">
                         <div class="text-xs font-bold dark:text-[#F5F5F5] text-[#171B17] leading-tight">
-                            Sistem Berjalan Normal
+                            {{ syncLabel }}
                         </div>
                         <div class="text-xs dark:text-[#8A948E] text-[#737B71] leading-tight mt-0.5">
-                            Terakhir sinkron: {{ currentLiveTime || 'Sinkronisasi...' }}
+                            {{ syncDetail }}
                         </div>
                     </div>
                 </div>

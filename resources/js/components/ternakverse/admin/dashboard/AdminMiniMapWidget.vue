@@ -5,7 +5,7 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import banyumasKecamatanGeoJson from '@/data/banyumas_kecamatan_web.json';
 import {
-    KECAMATAN_LIST,
+    resolveEwsThresholds,
     formatAngka,
     COLOR_CLASSES,
     type KecamatanData,
@@ -34,10 +34,12 @@ const ewsThresholds = computed(() => {
         injectedEwsThresholds && typeof injectedEwsThresholds === 'object' && 'value' in injectedEwsThresholds
             ? injectedEwsThresholds.value
             : injectedEwsThresholds;
-    const kuningMin = Math.max(1, Number(raw?.ambang_kuning_min ?? 1));
-    const kuningMaks = Math.max(kuningMin, Number(raw?.ambang_kuning_maks ?? 5));
-    const merahMin = Math.max(kuningMaks + 1, Number(raw?.ambang_merah_min ?? 6));
-    return { kuningMin, kuningMaks, merahMin };
+    const policy = resolveEwsThresholds(raw ?? undefined);
+    return {
+        kuningMin: policy.ambang_kuning_min,
+        kuningMaks: policy.ambang_kuning_maks,
+        merahMin: policy.ambang_merah_min,
+    };
 });
 
 function handleOpenWebGis() {
@@ -169,7 +171,7 @@ const legendItems = computed<LegendItem[]>(() => {
             return [
                 { label: `Bahaya (>=${merahMin})`, color: '#DC625F' },
                 { label: `Waspada (${kuningMin}-${kuningMaks})`, color: '#E8B84C' },
-                { label: 'Aman (0 kasus)', color: '#00D084' },
+                { label: `Aman (<${kuningMin} kasus)`, color: '#00D084' },
             ];
         }
         case 'card-fasilitas':
@@ -200,12 +202,7 @@ const CHOROPLETH_5_CLASSES: Record<number, string> = COLOR_CLASSES || {
     5: '#D9784D', // Sangat Tinggi
 };
 
-const activeKecamatanList = computed<KecamatanData[]>(() => {
-    if (props.kecamatanList && props.kecamatanList.length > 0) {
-        return props.kecamatanList;
-    }
-    return KECAMATAN_LIST;
-});
+const activeKecamatanList = computed<KecamatanData[]>(() => props.kecamatanList ?? []);
 
 const kecDataLookup = computed(() => {
     const mapObj = new Map<string, KecamatanData>();
@@ -251,7 +248,7 @@ function getMetricValue(kec: KecamatanData): number {
     if (filter === 'populasi_total') {
         return (
             kec.populasi_total ??
-            (kec.ayam_potong + kec.ayam_petelur + kec.kambing + kec.domba + kec.sapi_potong + kec.sapi_perah)
+            (kec.ayam_potong + kec.ayam_petelur + kec.kambing + (kec.kambing_perah || 0) + kec.domba + kec.sapi_potong + kec.sapi_perah)
         );
     }
     return Number(kec[filter as keyof KecamatanData]) || 0;
@@ -290,7 +287,7 @@ function getFeatureStyle(feature: any) {
 
     if (kec) {
         if (activeMode.value === 'card-penyakit') {
-            const total = (kec.pmk || 0) + (kec.lsd || 0);
+            const total = kec.kasus_total ?? ((kec.pmk || 0) + (kec.lsd || 0));
             const { kuningMin, merahMin } = ewsThresholds.value;
             if (kec.zona === 'bahaya' || total >= merahMin) {
                 fillColor = '#DC625F';
@@ -337,7 +334,7 @@ function getTooltipContent(feature: any): string {
     const safeNama = escapeHtml(kec.nama);
     let detailHtml = '';
     if (activeMode.value === 'card-penyakit') {
-        const total = (kec.pmk || 0) + (kec.lsd || 0);
+        const total = kec.kasus_total ?? ((kec.pmk || 0) + (kec.lsd || 0));
         const { kuningMin, merahMin } = ewsThresholds.value;
         const isBahaya = kec.zona === 'bahaya' || total >= merahMin;
         const isWaspada = !isBahaya && (kec.zona === 'waspada' || total >= kuningMin);
@@ -419,6 +416,10 @@ watch(selectedFilter, () => {
 watch(() => props.selectedCardId, () => {
     updateMap();
 });
+
+watch([() => props.kecamatanList, ewsThresholds], () => {
+    updateMap();
+}, { deep: true });
 
 function initMap() {
     if (!mapContainer.value) return;

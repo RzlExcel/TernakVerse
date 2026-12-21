@@ -47,7 +47,7 @@ import {
     type SystemLogItem,
     type IntegrationsConfig,
 } from '../../../../composables/ternakverse/admin/useAdminGovernance';
-import { DEFAULT_5TIER_INTERVALS, getIntervalsByCategory } from '@/data/banyumasData';
+import { DEFAULT_CONVERSION_FACTORS, DEFAULT_5TIER_INTERVALS, getIntervalsByCategory } from '@/data/banyumasData';
 
 const emit = defineEmits<{
     (e: 'showToast', message: string): void;
@@ -141,12 +141,7 @@ const recalculateClasses = ref<number>(5);
 // Baseline local copy for editing
 const editedIntervals = ref<ThematicInterval[]>([]);
 const usedFallbackIntervals = ref<boolean>(false);
-const localFactors = ref<ConversionFactors>({
-    conversion_st_sapi: 1.0,
-    conversion_st_kambing: 0.14,
-    conversion_st_unggas: 0.01,
-    hmt_multiplier: 6.0,
-});
+const localFactors = ref<ConversionFactors>({ ...conversionFactors.value });
 const isFactorsDirty = ref<boolean>(false);
 let isSyncingFactors = false;
 
@@ -1067,7 +1062,7 @@ onMounted(async () => {
                             />
                             <span class="text-xs text-[#737B71] dark:text-[#858585] font-semibold">ST</span>
                         </div>
-                        <p class="text-[10px] text-[#737B71] dark:text-[#858585]">Standar: 1.0 ST per ekor dewasa</p>
+                        <p class="text-[10px] text-[#737B71] dark:text-[#858585]">Standar: {{ DEFAULT_CONVERSION_FACTORS.sapi }} ST per ekor dewasa</p>
                     </div>
 
                     <div class="p-4 rounded-xl bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#242424] space-y-2">
@@ -1081,7 +1076,7 @@ onMounted(async () => {
                             />
                             <span class="text-xs text-[#737B71] dark:text-[#858585] font-semibold">ST</span>
                         </div>
-                        <p class="text-[10px] text-[#737B71] dark:text-[#858585]">Standar: 0.14 ST per ekor</p>
+                        <p class="text-[10px] text-[#737B71] dark:text-[#858585]">Standar: {{ DEFAULT_CONVERSION_FACTORS.kambing_domba }} ST per ekor</p>
                     </div>
 
                     <div class="p-4 rounded-xl bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#242424] space-y-2">
@@ -1095,7 +1090,7 @@ onMounted(async () => {
                             />
                             <span class="text-xs text-[#737B71] dark:text-[#858585] font-semibold">ST</span>
                         </div>
-                        <p class="text-[10px] text-[#737B71] dark:text-[#858585]">Standar: 0.01 ST per ekor</p>
+                        <p class="text-[10px] text-[#737B71] dark:text-[#858585]">Standar: {{ DEFAULT_CONVERSION_FACTORS.unggas }} ST per ekor</p>
                     </div>
 
                     <div class="p-4 rounded-xl bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#242424] space-y-2">
@@ -1109,7 +1104,7 @@ onMounted(async () => {
                             />
                             <span class="text-xs text-[#737B71] dark:text-[#858585] font-semibold">ST/Ha</span>
                         </div>
-                        <p class="text-[10px] text-[#737B71] dark:text-[#858585]">Standar: 6.0 ST / Ha</p>
+                        <p class="text-[10px] text-[#737B71] dark:text-[#858585]">Standar: {{ DEFAULT_CONVERSION_FACTORS.hmt_multiplier }} ST / Ha</p>
                     </div>
                 </div>
             </div>

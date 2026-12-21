@@ -5,7 +5,7 @@ import 'leaflet/dist/leaflet.css';
 import banyumasKecamatanGeoJson from '../../data/banyumas_kecamatan_web.json';
 import banyumasKabupatenGeoJson from '../../data/banyumas_kabupaten_web.json';
 import {
-    KECAMATAN_LIST,
+    type EwsThresholdPolicy,
     KecamatanData,
     MetricDefinition,
     ThematicIntervalItem,
@@ -19,7 +19,7 @@ import {
     formatAngka,
     GIS_TOKENS,
 } from '../../data/banyumasData';
-import { BANYUMAS_DESA_LIST, getDesaByKecamatan, getDesaById, getDesaStatus, DesaData } from '../../data/banyumasDesaData';
+import { BANYUMAS_DESA_LIST, getDesaByKecamatan, getDesaStatus, DesaData } from '../../data/banyumasDesaData';
 import { Plus, Minus, Compass, Layers, X, Search, Crosshair, MapPin } from 'lucide-vue-next';
 
 interface FacilityItem {
@@ -72,6 +72,7 @@ const props = withDefaults(
         facilities?: FacilityItem[];
         kecamatanList?: KecamatanData[];
         desaList?: DesaPropInput[];
+        ewsThresholds?: EwsThresholdPolicy;
         thematicIntervals?: ThematicIntervalItem[];
     }>(),
     {
@@ -81,7 +82,7 @@ const props = withDefaults(
 );
 
 const activeKecamatanList = computed<KecamatanData[]>(() =>
-    props.kecamatanList && props.kecamatanList.length > 0 ? props.kecamatanList : KECAMATAN_LIST
+    props.kecamatanList ?? []
 );
 
 const hasCustomIntervals = computed(
@@ -113,7 +114,7 @@ const staticDesaGeoLookup = (() => {
 
 const effectiveDesaList = computed<DesaListEntry[]>(() => {
     if (!props.desaList || props.desaList.length === 0) {
-        return BANYUMAS_DESA_LIST;
+        return [];
     }
 
     return props.desaList.map((d) => {
@@ -746,7 +747,7 @@ function renderOfficialGeoJson() {
 
             const metricVal = getKecamatanMetricValue(kec, props.selectedMetric.id);
             const desaCount = getDesaCountForKecamatan(kec.id);
-            const kasusTahun = kec.kasus_tahun || kec.tahun || 2026;
+            const kasusTahun = kec.kasus_tahun || kec.tahun || '—';
             const zonaLabel = kec.zona === 'bahaya' ? 'Bahaya' : kec.zona === 'waspada' ? 'Waspada' : 'Aman';
             const zonaClass =
                 kec.zona === 'bahaya'
@@ -842,7 +843,8 @@ function getDesaPolygonStyle(featureId?: string, isSelected = false, activeKec?:
         };
     }
     const d = resolveDesaById(featureId);
-    const status = d ? getDesaStatus(d) : 'aman';
+    if (!d) return { fillOpacity: 0, color: '#94A3B8', weight: 1 };
+    const status = getDesaStatus(d, props.ewsThresholds);
     if (status === 'bahaya') {
         return {
             fillColor: '#DC625F',
@@ -913,9 +915,9 @@ async function renderDesaGeoJson() {
             const d = resolveDesaById(feature.properties.id);
             if (!d) return;
 
-            const status = getDesaStatus(d);
+            const status = getDesaStatus(d, props.ewsThresholds);
             const parentKec = kecDataLookup.value.get(d.kecamatan_nama.toLowerCase());
-            const kasusTahun = d.kasus_tahun || parentKec?.kasus_tahun || parentKec?.tahun || 2026;
+            const kasusTahun = d.kasus_tahun || parentKec?.kasus_tahun || parentKec?.tahun || '—';
             const activeCases = d.kasus_aktif ?? d.kasus_total ?? ((d.pmk || 0) + (d.lsd || 0));
             const statusClass =
                 status === 'bahaya'
@@ -1175,149 +1177,9 @@ function syncHeatmapLayer() {
     }
 }
 
-// 5. Fasilitas Peternakan Master Data & Layer Management (11 Fasilitas Resmi Kabupaten Banyumas)
-const BANYUMAS_FACILITIES: FacilityItem[] = [
-    // 6 RPH (Rumah Potong Hewan) Resmi
-    {
-        id: 'RPH-01',
-        nama: 'RPH Sokaraja',
-        tipe_fasilitas: 'RPH',
-        alamat: 'Sokaraja Kidul, Kecamatan Sokaraja, Kabupaten Banyumas',
-        status_operasional: 'Aktif',
-        lat: -7.4562,
-        lng: 109.2645,
-        kecamatan: 'Sokaraja',
-        kapasitas_potong_ekor_hari: 20,
-        jenis_hewan_potong: 'Sapi, Kambing',
-        nomor_kontak: '(0281) 644201',
-    },
-    {
-        id: 'RPH-02',
-        nama: 'RPH Ajibarang',
-        tipe_fasilitas: 'RPH',
-        alamat: 'Pancasan, Kecamatan Ajibarang, Kabupaten Banyumas',
-        status_operasional: 'Aktif',
-        lat: -7.4125,
-        lng: 109.0732,
-        kecamatan: 'Ajibarang',
-        kapasitas_potong_ekor_hari: 15,
-        jenis_hewan_potong: 'Sapi, Kambing',
-        nomor_kontak: '081391234567',
-    },
-    {
-        id: 'RPH-03',
-        nama: 'RPH Wangon',
-        tipe_fasilitas: 'RPH',
-        alamat: 'Wangon, Kecamatan Wangon, Kabupaten Banyumas',
-        status_operasional: 'Aktif',
-        lat: -7.5187,
-        lng: 109.0521,
-        kecamatan: 'Wangon',
-        kapasitas_potong_ekor_hari: 15,
-        jenis_hewan_potong: 'Sapi, Kambing',
-        nomor_kontak: '(0281) 657190',
-    },
-    {
-        id: 'RPH-04',
-        nama: 'RPH Cilongok',
-        tipe_fasilitas: 'RPH',
-        alamat: 'Pernasidi, Kecamatan Cilongok, Kabupaten Banyumas',
-        status_operasional: 'Aktif',
-        lat: -7.4150,
-        lng: 109.1350,
-        kecamatan: 'Cilongok',
-        kapasitas_potong_ekor_hari: 20,
-        jenis_hewan_potong: 'Sapi, Kambing',
-        nomor_kontak: '(0281) 655120',
-    },
-    {
-        id: 'RPH-05',
-        nama: 'RPH Sumpiuh',
-        tipe_fasilitas: 'RPH',
-        alamat: 'Kradenan Sumpiuh, Kecamatan Sumpiuh, Kabupaten Banyumas',
-        status_operasional: 'Aktif',
-        lat: -7.6124,
-        lng: 109.3582,
-        kecamatan: 'Sumpiuh',
-        kapasitas_potong_ekor_hari: 15,
-        jenis_hewan_potong: 'Sapi, Kambing',
-        nomor_kontak: '(0281) 689432',
-    },
-    {
-        id: 'RPH-06',
-        nama: 'RPH Purwokerto',
-        tipe_fasilitas: 'RPH',
-        alamat: 'Pasirmuncang, Purwokerto Barat, Kabupaten Banyumas',
-        status_operasional: 'Aktif',
-        lat: -7.4225,
-        lng: 109.2215,
-        kecamatan: 'Purwokerto Barat',
-        kapasitas_potong_ekor_hari: 30,
-        jenis_hewan_potong: 'Sapi, Kerbau, Kambing',
-        nomor_kontak: '(0281) 632111',
-    },
-    // 2 Pasar Hewan Resmi
-    {
-        id: 'PH-01',
-        nama: 'Pasar Hewan Ajibarang',
-        tipe_fasilitas: 'Pasar Hewan',
-        alamat: 'Jl. Pasar Wage, Ajibarang Kulon / Wetan, Kec. Ajibarang, Kab. Banyumas',
-        alamat_lengkap: 'Jl. Pasar Wage, Ajibarang Kulon / Wetan, Kec. Ajibarang, Kab. Banyumas',
-        status_operasional: 'Aktif',
-        lat: -7.40690,
-        lng: 109.07420,
-        kecamatan: 'Ajibarang',
-        hari_pasaran: 'Pon, Wage',
-        kapasitas: 1500,
-        kapasitas_tampung_ekor: 1500,
-    },
-    {
-        id: 'PH-02',
-        nama: 'Pasar Hewan Sokaraja',
-        tipe_fasilitas: 'Pasar Hewan',
-        alamat: 'Sokaraja Kidul / Tengah, Kec. Sokaraja, Kab. Banyumas',
-        alamat_lengkap: 'Sokaraja Kidul / Tengah, Kec. Sokaraja, Kab. Banyumas',
-        status_operasional: 'Aktif',
-        lat: -7.45810,
-        lng: 109.28810,
-        kecamatan: 'Sokaraja',
-        hari_pasaran: 'Pon, Kliwon',
-        kapasitas: 1000,
-        kapasitas_tampung_ekor: 1000,
-    },
-    // 2 UPT Puskeswan Resmi
-    {
-        id: 'PKW-01',
-        nama: 'UPT Puskeswan Banyumas',
-        tipe_fasilitas: 'Puskeswan',
-        alamat: 'Jl. Pemotongan No. 3, Desa Kedunguter, Kec. Banyumas, Kab. Banyumas',
-        alamat_lengkap: 'Jl. Pemotongan No. 3, Desa Kedunguter, Kec. Banyumas, Kab. Banyumas',
-        status_operasional: 'Aktif',
-        lat: -7.51860,
-        lng: 109.29830,
-        kecamatan: 'Banyumas',
-        wilayah_binaan: 'Banyumas, Somagede, Kalibagor, Patikraja, Tambak, Sumpiuh, Kemranjen',
-        penanggung_jawab: 'drh. Heni Puspitasari',
-        nomor_kontak: '(0281) 796123',
-    },
-    {
-        id: 'PKW-02',
-        nama: 'UPT Puskeswan Cilongok',
-        tipe_fasilitas: 'Puskeswan',
-        alamat: 'Jl. Nasional 9 (Jl. Raya Cilongok–Ajibarang), Desa Cikidang, Kec. Cilongok, Kab. Banyumas',
-        alamat_lengkap: 'Jl. Nasional 9 (Jl. Raya Cilongok–Ajibarang), Desa Cikidang, Kec. Cilongok, Kab. Banyumas',
-        status_operasional: 'Aktif',
-        lat: -7.40444,
-        lng: 109.12119,
-        kecamatan: 'Cilongok',
-        wilayah_binaan: 'Cilongok, Ajibarang, Gumelar, Pekuncen, Wangon, Lumbir, Jatilawang',
-        penanggung_jawab: 'drh. Agus Santoso',
-        nomor_kontak: '(0281) 655432',
-    },
-];
-
+// Fasilitas dari portal atau endpoint publik.
 async function loadPublicFacilities(): Promise<void> {
-    if (props.facilities && props.facilities.length > 0) return;
+    if (props.facilities !== undefined) return;
     try {
         const res = await fetch('/api/v1/public/rph', {
             headers: { Accept: 'application/json' },
@@ -1377,7 +1239,7 @@ async function loadPublicFacilities(): Promise<void> {
             syncFacilitiesLayer();
         }
     } catch {
-        // Fallback ke BANYUMAS_FACILITIES saat offline
+        // Jangan menampilkan titik fasilitas tanpa data dari API.
     }
 }
 
@@ -1467,7 +1329,7 @@ function buildFacilityPopupHtml(f: any): string {
     const rawAlamat = f.alamat_lengkap || f.alamat || 'Kabupaten Banyumas';
     const nama = escapeHtml(rawNama);
     const alamat = escapeHtml(rawAlamat);
-    const status = escapeHtml(f.status_operasional || 'Aktif');
+    const status = escapeHtml(f.status_operasional || 'Status belum tersedia');
 
     const typeBadgeClass =
         type === 'RPH'
@@ -1570,24 +1432,7 @@ function syncFacilitiesLayer() {
     }
 
     const markers: L.Layer[] = [];
-    const facilitySource: FacilityItem[] =
-        props.facilities && props.facilities.length > 0
-            ? props.facilities
-            : liveFacilities.value.length > 0
-              ? liveFacilities.value
-              : props.currentRole === 'publik'
-                ? BANYUMAS_FACILITIES.map(
-                      ({
-                          kapasitas_potong_ekor_hari: _kapPotong,
-                          kapasitas: _kap,
-                          kapasitas_tampung_ekor: _kapTampung,
-                          penanggung_jawab: _pj,
-                          dokter_hewan_penanggungjawab: _drh,
-                          nomor_kontak: _kontak,
-                          ...pub
-                      }) => pub
-                  )
-                : BANYUMAS_FACILITIES;
+    const facilitySource = props.facilities ?? liveFacilities.value;
 
     facilitySource.forEach((f) => {
         const type = resolveFacilityType(f);
@@ -1618,7 +1463,7 @@ function syncFacilitiesLayer() {
             `
             <div class="tv-tooltip-box">
                 <div class="tv-tooltip-title">${escapeHtml(displayName)}</div>
-                <div class="tv-tooltip-sub ${facTypeClass}">${type} · ${escapeHtml(f.status_operasional || 'Aktif')}</div>
+                <div class="tv-tooltip-sub ${facTypeClass}">${type} · ${escapeHtml(f.status_operasional || 'Status belum tersedia')}</div>
             </div>
             `,
             { className: 'custom-leaflet-tooltip', offset: [0, -10] }
@@ -1670,7 +1515,7 @@ function syncDiseaseMarkers() {
                     : props.selectedMetric.id === 'lsd'
                       ? kec.lsd
                       : getKecamatanMetricValue(kec, 'kasus_total');
-            const kasusTahun = kec.kasus_tahun || kec.tahun || 2026;
+            const kasusTahun = kec.kasus_tahun || kec.tahun || '—';
             const zonaLabel = kec.zona === 'bahaya' ? 'Bahaya' : kec.zona === 'waspada' ? 'Waspada' : 'Aman';
             const isPublic = props.currentRole === 'publik' || Boolean(kec.is_qualitative_only);
             const shouldPlot = isPublic ? kec.zona !== 'aman' : count > 0;
@@ -1748,7 +1593,7 @@ function syncSelectedBadge() {
 
     const metricVal = getKecamatanMetricValue(kec, props.selectedMetric.id);
     const isPublic = props.currentRole === 'publik' || Boolean(kec.is_qualitative_only);
-    const kasusTahun = kec.kasus_tahun || kec.tahun || 2026;
+    const kasusTahun = kec.kasus_tahun || kec.tahun || '—';
 
     let displayVal: string;
     if (isPublic) {

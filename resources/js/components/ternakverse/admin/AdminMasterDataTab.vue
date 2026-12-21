@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onActivated } from 'vue';
+import { ref, computed, inject, onMounted, onActivated, type Ref } from 'vue';
 import { getCsrfToken, refreshCsrfToken } from '@/lib/csrf';
-import { DEFAULT_CONVERSION_FACTORS } from '@/data/banyumasData';
+import { DEFAULT_CONVERSION_FACTORS, type ConversionFactorsPolicy } from '@/data/banyumasData';
 import {
     Database,
     Layers,
@@ -111,102 +111,6 @@ export interface MasterDataResponse {
 }
 
 // -----------------------------------------------------------------------------
-// DEFAULT / FALLBACK DATA FOR DISEASES & PRODUCTION
-// -----------------------------------------------------------------------------
-const defaultDiseases: DiseaseItem[] = [
-    {
-        id: 1,
-        kode: 'PMK',
-        nama: 'Penyakit Mulut dan Kuku',
-        nama_latin: 'Aphtae Epizooticae',
-        hewan_rentan: 'Sapi Potong, Sapi Perah, Kerbau, Kambing, Babi',
-        tingkat_bahaya: 'Sangat Tinggi',
-        parameter_zonasi: { jendela_hari_aktif: 14, ambang_kuning_maks: 5 },
-    },
-    {
-        id: 2,
-        kode: 'LSD',
-        nama: 'Lumpy Skin Disease',
-        nama_latin: 'Capripoxvirus bovis',
-        hewan_rentan: 'Sapi Potong, Sapi Perah, Kerbau',
-        tingkat_bahaya: 'Tinggi',
-        parameter_zonasi: { jendela_hari_aktif: 28, ambang_kuning_maks: 4 },
-    },
-    {
-        id: 3,
-        kode: 'ANTX',
-        nama: 'Antraks (Radang Limpa)',
-        nama_latin: 'Bacillus anthracis',
-        hewan_rentan: 'Sapi, Kerbau, Kambing, Domba, Kuda (Zoonosis)',
-        tingkat_bahaya: 'Sangat Tinggi',
-        parameter_zonasi: { jendela_hari_aktif: 7, ambang_kuning_maks: 1 },
-    },
-    {
-        id: 4,
-        kode: 'SE',
-        nama: 'Septicaemia Epizootica (Ngorok)',
-        nama_latin: 'Pasteurella multocida',
-        hewan_rentan: 'Kerbau, Sapi Potong, Sapi Perah',
-        tingkat_bahaya: 'Tinggi',
-        parameter_zonasi: { jendela_hari_aktif: 3, ambang_kuning_maks: 3 },
-    },
-    {
-        id: 5,
-        kode: 'AI',
-        nama: 'Avian Influenza (Flu Burung)',
-        nama_latin: 'HPAI H5N1 / H5N6',
-        hewan_rentan: 'Ayam Broiler, Ayam Layer, Itik, Unggas Air (Zoonosis)',
-        tingkat_bahaya: 'Sangat Tinggi',
-        parameter_zonasi: { jendela_hari_aktif: 7, ambang_kuning_maks: 10 },
-    },
-    {
-        id: 6,
-        kode: 'BRUC',
-        nama: 'Brucellosis (Keluron Menular)',
-        nama_latin: 'Brucella abortus',
-        hewan_rentan: 'Sapi Perah, Sapi Potong (Zoonosis)',
-        tingkat_bahaya: 'Sedang',
-        parameter_zonasi: { jendela_hari_aktif: 30, ambang_kuning_maks: 2 },
-    },
-    {
-        id: 7,
-        kode: 'CCPP',
-        nama: 'Contagious Caprine Pleuropneumonia',
-        nama_latin: 'Mycoplasma capricolum',
-        hewan_rentan: 'Kambing, Domba',
-        tingkat_bahaya: 'Sedang',
-        parameter_zonasi: { jendela_hari_aktif: 10, ambang_kuning_maks: 3 },
-    },
-    {
-        id: 8,
-        kode: 'SCAB',
-        nama: 'Scabies (Kudis Ternak)',
-        nama_latin: 'Sarcoptes scabiei',
-        hewan_rentan: 'Kambing, Domba, Kelinci, Sapi',
-        tingkat_bahaya: 'Rendah',
-        parameter_zonasi: { jendela_hari_aktif: 14, ambang_kuning_maks: 8 },
-    },
-    {
-        id: 9,
-        kode: 'HELM',
-        nama: 'Helminthiasis (Cacingan)',
-        nama_latin: 'Fasciola gigantica / Haemonchus',
-        hewan_rentan: 'Sapi Potong, Kambing, Domba',
-        tingkat_bahaya: 'Rendah',
-        parameter_zonasi: { jendela_hari_aktif: 21, ambang_kuning_maks: 15 },
-    },
-];
-
-const defaultProductionCategories: ProductionCategoryItem[] = [
-    { id: 1, kode: 'PROD-DGG', nama: 'Daging', satuan: 'kg', deskripsi: 'Produksi karkas dan daging segar ternak potong (sapi, ayam, kambing, domba)' },
-    { id: 2, kode: 'PROD-SSU', nama: 'Susu', satuan: 'liter', deskripsi: 'Produksi susu murni perah dari peternakan sapi dan kambing' },
-    { id: 3, kode: 'PROD-TLR', nama: 'Telur', satuan: 'butir', deskripsi: 'Produksi telur konsumsi dari peternakan ayam petelur dan itik' },
-    { id: 4, kode: 'PROD-MDU', nama: 'Madu', satuan: 'liter', deskripsi: 'Hasil komoditas budidaya lebah madu klanceng dan apis cerana' },
-    { id: 5, kode: 'PROD-WOL', nama: 'Wol', satuan: 'kg', deskripsi: 'Produksi serat bulu wol domba batur / garut' },
-    { id: 6, kode: 'PROD-KLT', nama: 'Kulit', satuan: 'lembar', deskripsi: 'Produksi kulit samak mentah ternak besar dan kecil' },
-];
-
-// -----------------------------------------------------------------------------
 // PROPS & EMITS
 // -----------------------------------------------------------------------------
 const emit = defineEmits<{
@@ -225,9 +129,13 @@ const fetchError = ref<string | null>(null);
 const commodities = ref<KomoditasItem[]>([]);
 const facilities = ref<FasilitasItem[]>([]);
 const kecamatanList = ref<KecamatanHmtItem[]>([]);
-const diseases = ref<DiseaseItem[]>([...defaultDiseases]);
-const productionCategories = ref<ProductionCategoryItem[]>([...defaultProductionCategories]);
-const hmtMultiplier = ref<number>(DEFAULT_CONVERSION_FACTORS.hmt_multiplier);
+const diseases = ref<DiseaseItem[]>([]);
+const productionCategories = ref<ProductionCategoryItem[]>([]);
+const mapFactors = inject<Ref<ConversionFactorsPolicy | undefined> | null>('adminConversionFactors', null);
+const governanceMultiplier = ref<number>();
+const hmtMultiplier = computed(() =>
+    governanceMultiplier.value ?? mapFactors?.value?.hmt_multiplier ?? DEFAULT_CONVERSION_FACTORS.hmt_multiplier
+);
 
 // -----------------------------------------------------------------------------
 // SEARCH & FILTER STATE
@@ -422,25 +330,24 @@ async function fetchDiseases(): Promise<void> {
         });
         if (response.ok) {
             const res = await response.json();
-            if (Array.isArray(res.data) && res.data.length > 0) {
+            if (Array.isArray(res.data)) {
                 diseases.value = res.data.map((d: any) => {
-                    const fallback = defaultDiseases.find(fd => fd.kode === d.kode || fd.id === d.id);
                     return {
                         id: d.id,
                         kode: d.kode,
                         nama: d.nama,
-                        nama_latin: d.nama_latin || fallback?.nama_latin,
-                        tingkat_bahaya: d.tingkat_bahaya || fallback?.tingkat_bahaya || 'Tinggi',
+                        nama_latin: d.nama_latin,
+                        tingkat_bahaya: d.tingkat_bahaya || 'Belum terdata',
                         fcode: d.fcode,
                         hewan_rentan: d.hewan_rentan || d.target_hewan || '',
                         deskripsi: d.deskripsi || '',
-                        parameter_zonasi: d.parameter_zonasi || d.parameterZonasi || fallback?.parameter_zonasi,
+                        parameter_zonasi: d.parameter_zonasi || d.parameterZonasi,
                     };
                 });
             }
         }
     } catch {
-        // Default diseases maintained
+        // Pertahankan data terakhir yang berhasil dimuat.
     }
 }
 
@@ -455,14 +362,11 @@ async function fetchProductionCategories(): Promise<void> {
         });
         if (response.ok) {
             const res = await response.json();
-            if (Array.isArray(res.data) && res.data.length > 0) {
+            if (Array.isArray(res.data)) {
                 productionCategories.value = res.data.map((p: any) => {
-                    const fallback = defaultProductionCategories.find(
-                        fp => fp.nama.toLowerCase() === p.nama.toLowerCase() || fp.id === p.id
-                    );
                     return {
                         id: p.id,
-                        kode: p.kode || fallback?.kode || `PROD-00${p.id}`,
+                        kode: p.kode,
                         nama: p.nama,
                         satuan: p.satuan,
                         deskripsi: p.deskripsi || '',
@@ -471,7 +375,7 @@ async function fetchProductionCategories(): Promise<void> {
             }
         }
     } catch {
-        // Default production categories maintained
+        // Pertahankan data terakhir yang berhasil dimuat.
     }
 }
 
@@ -492,7 +396,7 @@ async function fetchGovernancePolicy(): Promise<void> {
         const rawMultiplier = res?.data?.conversion_factors?.hmt_multiplier ?? res?.conversion_factors?.hmt_multiplier;
         const parsed = Number(rawMultiplier);
         if (Number.isFinite(parsed) && parsed > 0) {
-            hmtMultiplier.value = parsed;
+            governanceMultiplier.value = parsed;
         }
     } catch {
         // Fallback to DEFAULT_CONVERSION_FACTORS.hmt_multiplier maintained
@@ -1845,7 +1749,7 @@ onActivated(() => {
 
                 <div class="text-xs text-[#737B71] dark:text-[#858585] flex items-center gap-2">
                     <Shield class="w-4 h-4 text-[#00D084]" />
-                    <span>Daya Dukung: <b>1 Hektar HMT = {{ hmtMultiplier.toFixed(1) }} Satuan Ternak (ST)</b> (Standar Kementan)</span>
+                    <span>Daya Dukung: <b>1 Hektar HMT = {{ hmtMultiplier.toLocaleString('id-ID') }} Satuan Ternak (ST)</b></span>
                 </div>
             </div>
 
@@ -2659,7 +2563,7 @@ onActivated(() => {
                             <span class="text-xs font-normal text-[#171B17] dark:text-[#F5F5F5]">Satuan Ternak (ST)</span>
                         </div>
                         <div class="text-[10px] text-[#737B71] dark:text-[#858585]">
-                            1 ST setara 1 ekor sapi dewasa (350-400 kg) atau 7 ekor kambing/domba dewasa.
+                            Faktor konversi yang digunakan {{ hmtMultiplier.toLocaleString('id-ID') }} ST/Ha.
                         </div>
                     </div>
                 </div>

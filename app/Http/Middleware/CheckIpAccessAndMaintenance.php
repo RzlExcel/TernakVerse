@@ -116,77 +116,74 @@ class CheckIpAccessAndMaintenance
         }
 
         // 3 & 4. Kebijakan batas waktu sesi dan wajib 2FA hanya berlaku untuk pengguna terautentikasi
-        $configuredLifetime = $this->governanceService->get('security.session_lifetime_minutes')
-            ?? $this->governanceService->get('security.session_timeout_minutes');
-        $timeoutMinutes = (is_numeric($configuredLifetime) && (int) $configuredLifetime >= 5)
-            ? (int) $configuredLifetime
-            : max(5, (int) config('session.lifetime', 120));
-        config(['session.lifetime' => $timeoutMinutes]);
+        if (Auth::check() || $user instanceof User) {
+            $configuredLifetime = $this->governanceService->get('security.session_lifetime_minutes')
+                ?? $this->governanceService->get('security.session_timeout_minutes');
+            $timeoutMinutes = (is_numeric($configuredLifetime) && (int) $configuredLifetime >= 5)
+                ? (int) $configuredLifetime
+                : max(5, (int) config('session.lifetime', 120));
+            config(['session.lifetime' => $timeoutMinutes]);
 
-        $twoFactorRequired = (bool) (
-            $this->governanceService->get('security.two_factor_required')
-            ?? $this->governanceService->get('security.force_2fa', false)
-        );
-        config(['security.two_factor_required' => $twoFactorRequired]);
-
-        if ((Auth::check() || $user instanceof User) && $request->hasSession()) {
-            $isSessionTimeoutExempt = $request->is(
-                'up',
-                'login',
-                'logout',
-                'csrf-token',
-                'internal/login',
-                'internal/logout',
-                $opaquePrefix,
-                $opaquePrefix.'/auth',
-                $opaquePrefix.'/keluar'
+            $twoFactorRequired = (bool) (
+                $this->governanceService->get('security.two_factor_required')
+                ?? $this->governanceService->get('security.force_2fa', false)
             );
+            config(['security.two_factor_required' => $twoFactorRequired]);
 
-            if (! $isSessionTimeoutExempt) {
-                $lastActivity = $request->session()->get('tv_last_activity_at');
-                if ($lastActivity !== null && (time() - (int) $lastActivity) > ($timeoutMinutes * 60)) {
-                    try {
-                        Auth::guard('web')->logout();
-                    } catch (\Throwable) {
-                        // Non-session guards do not support logout()
+            if ($request->hasSession()) {
+                $isSessionTimeoutExempt = $request->is(
+                    'up',
+                    'login',
+                    'logout',
+                    'csrf-token',
+                    'internal/login',
+                    'internal/logout',
+                    $opaquePrefix,
+                    $opaquePrefix.'/auth',
+                    $opaquePrefix.'/keluar'
+                );
+
+                if (! $isSessionTimeoutExempt) {
+                    $lastActivity = $request->session()->get('tv_last_activity_at');
+                    if ($lastActivity !== null && (time() - (int) $lastActivity) > ($timeoutMinutes * 60)) {
+                        try {
+                            Auth::guard('web')->logout();
+                        } catch (\Throwable) {
+                            // Non-session guards do not support logout()
+                        }
+
+                        $request->session()->forget([
+                            'authenticated_user_id',
+                            'authenticated_role',
+                            'authenticated_email',
+                            'authenticated_name',
+                            'tv_last_activity_at',
+                        ]);
+                        $request->session()->invalidate();
+                        $request->session()->regenerateToken();
+
+                        if ($request->is('api/*', 'admin/api/*') || ($request->expectsJson() && ! $request->header('X-Inertia'))) {
+                            return response()->json([
+                                'status' => 'error',
+                                'error_code' => 'SESSION_IDLE_TIMEOUT',
+                                'message' => 'Sesi Anda telah berakhir karena tidak ada aktivitas. Silakan masuk kembali.',
+                            ], Response::HTTP_UNAUTHORIZED);
+                        }
+
+                        $loginUrl = (bool) config('portal.hide_legacy_paths', false)
+                            ? '/'.$opaquePrefix
+                            : route('internal.login');
+
+                        return redirect($loginUrl)->withErrors([
+                            'email' => 'Sesi Anda telah berakhir karena tidak ada aktivitas. Silakan masuk kembali.',
+                        ]);
                     }
 
-                    $request->session()->forget([
-                        'authenticated_user_id',
-                        'authenticated_role',
-                        'authenticated_email',
-                        'authenticated_name',
-                        'tv_last_activity_at',
-                    ]);
-                    $request->session()->invalidate();
-                    $request->session()->regenerateToken();
-
-                    if ($request->expectsJson()) {
-                        return response()->json([
-                            'status' => 'error',
-                            'error_code' => 'SESSION_IDLE_TIMEOUT',
-                            'message' => 'Sesi Anda telah berakhir karena tidak ada aktivitas. Silakan masuk kembali.',
-                        ], Response::HTTP_UNAUTHORIZED);
-                    }
-
-                    $loginUrl = (bool) config('portal.hide_legacy_paths', false)
-                        ? '/'.$opaquePrefix
-                        : route('internal.login');
-
-                    return redirect($loginUrl)->withErrors([
-                        'email' => 'Sesi Anda telah berakhir karena tidak ada aktivitas. Silakan masuk kembali.',
-                    ]);
+                    $request->session()->put('tv_last_activity_at', time());
                 }
-
-                $request->session()->put('tv_last_activity_at', time());
             }
-        }
 
-        if ($user instanceof User) {
-            if (
-                ! app()->runningUnitTests()
-                && $twoFactorRequired
-            ) {
+            if ($user instanceof User && $twoFactorRequired) {
                 $hasConfirmed2fa = method_exists($user, 'hasEnabledTwoFactorAuthentication')
                     ? $user->hasEnabledTwoFactorAuthentication()
                     : ! empty($user->two_factor_confirmed_at);
@@ -206,12 +203,15 @@ class CheckIpAccessAndMaintenance
                     $opaquePrefix.'/auth',
                     $opaquePrefix.'/keluar',
                     'csrf-token',
-                    'up',
-                    'admin/api/governance/security-policies'
+                    'up'
+                );
+                $isSuperAdminRecovery = $isSuperAdmin && $request->is(
+                    'admin/api/governance/security-policies',
+                    'admin/api/governance/state'
                 );
 
-                if (! $hasConfirmed2fa && $isInternalRoute && ! $is2faExempt) {
-                    if ($request->expectsJson() && ! $request->header('X-Inertia')) {
+                if (! $hasConfirmed2fa && $isInternalRoute && ! $is2faExempt && ! $isSuperAdminRecovery) {
+                    if ($request->is('api/*', 'admin/api/*') || ($request->expectsJson() && ! $request->header('X-Inertia'))) {
                         return response()->json([
                             'status' => 'error',
                             'error_code' => 'TWO_FACTOR_REQUIRED',
@@ -220,7 +220,10 @@ class CheckIpAccessAndMaintenance
                         ], Response::HTTP_FORBIDDEN);
                     }
 
-                    return redirect('/settings/security');
+                    return redirect('/settings/security')->with(
+                        'error',
+                        'Kebijakan keamanan mewajibkan aktivasi autentikasi dua faktor (2FA) sebelum mengakses portal internal.'
+                    );
                 }
             }
         }

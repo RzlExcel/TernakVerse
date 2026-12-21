@@ -29,12 +29,12 @@ class DinasDashboardController extends Controller
      */
     public function index(Request $request): Response
     {
-        $tahun = 2026;
+        $tahun = (int) date('Y');
         $triwulan = null;
         $komoditasKode = 'SAPI_POTONG';
 
         try {
-            $rawTahun = $request->query('tahun', 2026);
+            $rawTahun = $request->query('tahun', $tahun);
             if (is_scalar($rawTahun) && is_numeric($rawTahun)) {
                 $tahun = max(2020, min(2100, (int) $rawTahun));
             }
@@ -74,7 +74,7 @@ class DinasDashboardController extends Controller
                 ));
             }
 
-            // Jika tahun default (2026) tidak diminta secara eksplisit dan tidak ada di data, beralih ke periode terbaru
+            // Jika tahun berjalan tidak diminta secara eksplisit dan tidak ada di data, beralih ke periode terbaru
             if (! $request->has('tahun') && $hasPopulasiRecords && (int) $latestPopulasi->tahun !== $tahun) {
                 $yearExists = ((int) $latestPopulasi->tahun > $tahun)
                     ? DB::table('populasi_ternak')->where('tahun', $tahun)->exists()
@@ -353,11 +353,12 @@ class DinasDashboardController extends Controller
                     }
                 }
 
-                // Jika DB benar-benar kosong, gunakan fallback berkualitas tinggi
+                // Jangan tampilkan KPI atau peta tanpa data kecamatan.
                 if ($kecamatans->isEmpty()) {
                     $fallback = $this->getFallbackPayload($tahun, $triwulan, $komoditasKode);
 
                     return [
+                        'dataUnavailable' => true,
                         'kpiCards' => $fallback['kpiCards'],
                         'chartData' => $fallback['chartData'],
                         'geoChoropleth' => $fallback['geoChoropleth'],
@@ -451,6 +452,7 @@ class DinasDashboardController extends Controller
                     'komoditas' => $komoditasKode,
                 ],
                 'availableYears' => $availableYears,
+                'dataUnavailable' => $dashboardData['dataUnavailable'] ?? false,
                 'kpiCards' => $dashboardData['kpiCards'],
                 'chartData' => $dashboardData['chartData'],
                 'geoChoropleth' => $dashboardData['geoChoropleth'],
@@ -483,7 +485,7 @@ class DinasDashboardController extends Controller
             }
         } catch (\Throwable) {
             $currentYear = (int) date('Y');
-            $availableYears = array_values(array_unique([$currentYear, max(2024, $tahun), 2025, 2024]));
+            $availableYears = array_values(array_unique([$currentYear, $tahun]));
             rsort($availableYears, SORT_NUMERIC);
         }
 
@@ -494,417 +496,27 @@ class DinasDashboardController extends Controller
                 'komoditas' => $komoditasKode,
             ],
             'availableYears' => $availableYears,
+            'dataUnavailable' => true,
             'kpiCards' => [
-                'total_populasi_ternak' => 342895,
-                'total_produksi_daging_kg' => 48250.50,
-                'total_produksi_susu_liter' => 125400.00,
-                'total_produksi_telur_butir' => 842100.00,
-                'total_kasus_aktif' => 84,
-                'total_rph_aktif' => 8,
-                'carrying_capacity' => [
-                    'total_st' => 22000.0,
-                    'luas_hmt_ha' => 2700.0,
-                    'kapasitas_tampung_st' => 16200.0,
-                    'indeks' => 0.74,
-                    'status' => 'WASPADA',
-                    'status_label' => 'Waspada / Daya Tampung Pas-pasan',
-                    'by_kecamatan' => [],
-                ],
-                'daya_dukung_pakan' => [
-                    'total_st' => 22000.0,
-                    'luas_hmt_ha' => 2700.0,
-                    'kapasitas_tampung_st' => 16200.0,
-                    'indeks' => 0.74,
-                    'status' => 'WASPADA',
-                    'status_label' => 'Waspada / Daya Tampung Pas-pasan',
-                    'by_kecamatan' => [],
-                ],
+                'total_populasi_ternak' => null,
+                'total_produksi_daging_kg' => null,
+                'total_produksi_susu_liter' => null,
+                'total_produksi_telur_butir' => null,
+                'total_kasus_aktif' => null,
+                'total_rph_aktif' => null,
+                'carrying_capacity' => null,
+                'daya_dukung_pakan' => null,
             ],
             'chartData' => [
-                'ranking_kecamatan' => [
-                    'categories' => ['Wangon', 'Sumbang', 'Baturraden', 'Purwokerto Selatan', 'Kedungbanteng', 'Ajibarang', 'Cilongok', 'Gumelar', 'Kebasen', 'Kembaran'],
-                    'series' => [
-                        [
-                            'name' => 'Populasi (Ekor)',
-                            'data' => [52480, 43226, 28915, 24760, 22381, 19450, 18200, 15340, 14200, 12890],
-                        ],
-                    ],
-                ],
-                'proporsi_komoditas' => [
-                    ['name' => 'Sapi Potong', 'value' => 185000, 'kode' => 'SAPI_POTONG'],
-                    ['name' => 'Sapi Perah', 'value' => 20642, 'kode' => 'SAPI_PERAH'],
-                    ['name' => 'Kambing', 'value' => 125000, 'kode' => 'KAMBING'],
-                    ['name' => 'Kambing Perah', 'value' => 12253, 'kode' => 'KAMBING_PERAH'],
-                ],
-                'tren_penyakit' => [
-                    'categories' => ['Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt'],
-                    'series' => [
-                        [
-                            'name' => 'Kasus PMK',
-                            'kode' => 'PMK',
-                            'data' => [12, 18, 25, 42, 60, 52],
-                            'color' => '#EF4444',
-                        ],
-                        [
-                            'name' => 'Kasus LSD',
-                            'kode' => 'LSD',
-                            'data' => [5, 8, 14, 20, 28, 32],
-                            'color' => '#F59E0B',
-                        ],
-                    ],
-                ],
-                'komparasi_produksi' => [
-                    'susu' => [
-                        ['name' => 'Baturraden', 'value' => 54000, 'kode' => '330218'],
-                        ['name' => 'Sumbang', 'value' => 42000, 'kode' => '330219'],
-                        ['name' => 'Kedungbanteng', 'value' => 29400, 'kode' => '330217'],
-                    ],
-                    'daging' => [
-                        ['name' => 'Wangon', 'value' => 22000, 'kode' => '330204'],
-                        ['name' => 'Ajibarang', 'value' => 16500, 'kode' => '330209'],
-                        ['name' => 'Cilongok', 'value' => 9750, 'kode' => '330208'],
-                    ],
-                ],
+                'ranking_kecamatan' => ['categories' => [], 'series' => []],
+                'proporsi_komoditas' => [],
+                'tren_penyakit' => ['categories' => [], 'series' => []],
+                'komparasi_produksi' => ['susu' => [], 'daging' => []],
             ],
-            'geoChoropleth' => $this->getFallbackGeoChoropleth(),
+            'geoChoropleth' => [],
             'balaiDesaPoints' => [
                 'type' => 'FeatureCollection',
                 'features' => [],
-            ],
-        ];
-    }
-
-    /**
-     * Fallback spasial matriks 27 kecamatan Kabupaten Banyumas.
-     *
-     * @return list<array<string, mixed>>
-     */
-    protected function getFallbackGeoChoropleth(): array
-    {
-        return [
-            [
-                'objectid' => 5021,
-                'kode_kecamatan' => '33.02.02',
-                'nama_kecamatan' => 'Wangon',
-                'total_populasi' => 52480,
-                'produksi_daging_kg' => 22000.50,
-                'produksi_susu_liter' => 0.00,
-                'produksi_telur_butir' => 150000.00,
-                'status_zonasi_ews' => 'MERAH',
-                'color_hex' => '#39FF14',
-                'class_tier' => 5,
-            ],
-            [
-                'objectid' => 5101,
-                'kode_kecamatan' => '33.02.21',
-                'nama_kecamatan' => 'Sumbang',
-                'total_populasi' => 43226,
-                'produksi_daging_kg' => 0.00,
-                'produksi_susu_liter' => 42000.00,
-                'produksi_telur_butir' => 180000.00,
-                'status_zonasi_ews' => 'MERAH',
-                'color_hex' => '#39FF14',
-                'class_tier' => 5,
-            ],
-            [
-                'objectid' => 5102,
-                'kode_kecamatan' => '33.02.22',
-                'nama_kecamatan' => 'Baturraden',
-                'total_populasi' => 28915,
-                'produksi_daging_kg' => 0.00,
-                'produksi_susu_liter' => 54000.00,
-                'produksi_telur_butir' => 0.00,
-                'status_zonasi_ews' => 'MERAH',
-                'color_hex' => '#39FF14',
-                'class_tier' => 5,
-            ],
-            [
-                'objectid' => 5093,
-                'kode_kecamatan' => '33.02.24',
-                'nama_kecamatan' => 'Purwokerto Selatan',
-                'total_populasi' => 24760,
-                'produksi_daging_kg' => 0.00,
-                'produksi_susu_liter' => 0.00,
-                'produksi_telur_butir' => 0.00,
-                'status_zonasi_ews' => 'HIJAU',
-                'color_hex' => '#19F5D4',
-                'class_tier' => 4,
-            ],
-            [
-                'objectid' => 5092,
-                'kode_kecamatan' => '33.02.23',
-                'nama_kecamatan' => 'Kedungbanteng',
-                'total_populasi' => 22381,
-                'produksi_daging_kg' => 0.00,
-                'produksi_susu_liter' => 29400.00,
-                'produksi_telur_butir' => 50000.00,
-                'status_zonasi_ews' => 'KUNING',
-                'color_hex' => '#19F5D4',
-                'class_tier' => 4,
-            ],
-            [
-                'objectid' => 5048,
-                'kode_kecamatan' => '33.02.14',
-                'nama_kecamatan' => 'Ajibarang',
-                'total_populasi' => 19450,
-                'produksi_daging_kg' => 16500.00,
-                'produksi_susu_liter' => 0.00,
-                'produksi_telur_butir' => 150000.00,
-                'status_zonasi_ews' => 'MERAH',
-                'color_hex' => '#19F5D4',
-                'class_tier' => 4,
-            ],
-            [
-                'objectid' => 5064,
-                'kode_kecamatan' => '33.02.17',
-                'nama_kecamatan' => 'Cilongok',
-                'total_populasi' => 18200,
-                'produksi_daging_kg' => 9750.00,
-                'produksi_susu_liter' => 0.00,
-                'produksi_telur_butir' => 142100.00,
-                'status_zonasi_ews' => 'KUNING',
-                'color_hex' => '#19F5D4',
-                'class_tier' => 4,
-            ],
-            [
-                'objectid' => 5051,
-                'kode_kecamatan' => '33.02.15',
-                'nama_kecamatan' => 'Gumelar',
-                'total_populasi' => 15340,
-                'produksi_daging_kg' => 0.00,
-                'produksi_susu_liter' => 0.00,
-                'produksi_telur_butir' => 0.00,
-                'status_zonasi_ews' => 'HIJAU',
-                'color_hex' => '#06B6D4',
-                'class_tier' => 3,
-            ],
-            [
-                'objectid' => 5026,
-                'kode_kecamatan' => '33.02.05',
-                'nama_kecamatan' => 'Kebasen',
-                'total_populasi' => 14200,
-                'produksi_daging_kg' => 0.00,
-                'produksi_susu_liter' => 0.00,
-                'produksi_telur_butir' => 0.00,
-                'status_zonasi_ews' => 'HIJAU',
-                'color_hex' => '#06B6D4',
-                'class_tier' => 3,
-            ],
-            [
-                'objectid' => 5104,
-                'kode_kecamatan' => '33.02.20',
-                'nama_kecamatan' => 'Kembaran',
-                'total_populasi' => 12890,
-                'produksi_daging_kg' => 0.00,
-                'produksi_susu_liter' => 0.00,
-                'produksi_telur_butir' => 120000.00,
-                'status_zonasi_ews' => 'KUNING',
-                'color_hex' => '#06B6D4',
-                'class_tier' => 3,
-            ],
-            [
-                'objectid' => 5061,
-                'kode_kecamatan' => '33.02.19',
-                'nama_kecamatan' => 'Sokaraja',
-                'total_populasi' => 11450,
-                'produksi_daging_kg' => 0.00,
-                'produksi_susu_liter' => 0.00,
-                'produksi_telur_butir' => 50000.00,
-                'status_zonasi_ews' => 'MERAH',
-                'color_hex' => '#06B6D4',
-                'class_tier' => 3,
-            ],
-            [
-                'objectid' => 5071,
-                'kode_kecamatan' => '33.02.11',
-                'nama_kecamatan' => 'Banyumas',
-                'total_populasi' => 10200,
-                'produksi_daging_kg' => 0.00,
-                'produksi_susu_liter' => 0.00,
-                'produksi_telur_butir' => 0.00,
-                'status_zonasi_ews' => 'MERAH',
-                'color_hex' => '#06B6D4',
-                'class_tier' => 3,
-            ],
-            [
-                'objectid' => 5054,
-                'kode_kecamatan' => '33.02.12',
-                'nama_kecamatan' => 'Patikraja',
-                'total_populasi' => 9800,
-                'produksi_daging_kg' => 0.00,
-                'produksi_susu_liter' => 0.00,
-                'produksi_telur_butir' => 0.00,
-                'status_zonasi_ews' => 'KUNING',
-                'color_hex' => '#0E7490',
-                'class_tier' => 2,
-            ],
-            [
-                'objectid' => 5018,
-                'kode_kecamatan' => '33.02.04',
-                'nama_kecamatan' => 'Rawalo',
-                'total_populasi' => 8900,
-                'produksi_daging_kg' => 0.00,
-                'produksi_susu_liter' => 0.00,
-                'produksi_telur_butir' => 0.00,
-                'status_zonasi_ews' => 'HIJAU',
-                'color_hex' => '#0E7490',
-                'class_tier' => 2,
-            ],
-            [
-                'objectid' => 5017,
-                'kode_kecamatan' => '33.02.03',
-                'nama_kecamatan' => 'Jatilawang',
-                'total_populasi' => 8450,
-                'produksi_daging_kg' => 0.00,
-                'produksi_susu_liter' => 0.00,
-                'produksi_telur_butir' => 0.00,
-                'status_zonasi_ews' => 'KUNING',
-                'color_hex' => '#0E7490',
-                'class_tier' => 2,
-            ],
-            [
-                'objectid' => 5025,
-                'kode_kecamatan' => '33.02.08',
-                'nama_kecamatan' => 'Tambak',
-                'total_populasi' => 7800,
-                'produksi_daging_kg' => 0.00,
-                'produksi_susu_liter' => 0.00,
-                'produksi_telur_butir' => 0.00,
-                'status_zonasi_ews' => 'MERAH',
-                'color_hex' => '#0E7490',
-                'class_tier' => 2,
-            ],
-            [
-                'objectid' => 5023,
-                'kode_kecamatan' => '33.02.07',
-                'nama_kecamatan' => 'Sumpiuh',
-                'total_populasi' => 7200,
-                'produksi_daging_kg' => 0.00,
-                'produksi_susu_liter' => 0.00,
-                'produksi_telur_butir' => 0.00,
-                'status_zonasi_ews' => 'MERAH',
-                'color_hex' => '#0E7490',
-                'class_tier' => 2,
-            ],
-            [
-                'objectid' => 5027,
-                'kode_kecamatan' => '33.02.06',
-                'nama_kecamatan' => 'Kemranjen',
-                'total_populasi' => 6950,
-                'produksi_daging_kg' => 0.00,
-                'produksi_susu_liter' => 0.00,
-                'produksi_telur_butir' => 0.00,
-                'status_zonasi_ews' => 'MERAH',
-                'color_hex' => '#0E7490',
-                'class_tier' => 2,
-            ],
-            [
-                'objectid' => 5070,
-                'kode_kecamatan' => '33.02.10',
-                'nama_kecamatan' => 'Kalibagor',
-                'total_populasi' => 6400,
-                'produksi_daging_kg' => 0.00,
-                'produksi_susu_liter' => 0.00,
-                'produksi_telur_butir' => 0.00,
-                'status_zonasi_ews' => 'MERAH',
-                'color_hex' => '#0E7490',
-                'class_tier' => 2,
-            ],
-            [
-                'objectid' => 5059,
-                'kode_kecamatan' => '33.02.18',
-                'nama_kecamatan' => 'Karanglewas',
-                'total_populasi' => 5800,
-                'produksi_daging_kg' => 0.00,
-                'produksi_susu_liter' => 0.00,
-                'produksi_telur_butir' => 0.00,
-                'status_zonasi_ews' => 'MERAH',
-                'color_hex' => '#0E7490',
-                'class_tier' => 2,
-            ],
-            [
-                'objectid' => 5062,
-                'kode_kecamatan' => '33.02.16',
-                'nama_kecamatan' => 'Pekuncen',
-                'total_populasi' => 5120,
-                'produksi_daging_kg' => 0.00,
-                'produksi_susu_liter' => 0.00,
-                'produksi_telur_butir' => 0.00,
-                'status_zonasi_ews' => 'KUNING',
-                'color_hex' => '#14535E',
-                'class_tier' => 1,
-            ],
-            [
-                'objectid' => 5019,
-                'kode_kecamatan' => '33.02.01',
-                'nama_kecamatan' => 'Lumbir',
-                'total_populasi' => 4200,
-                'produksi_daging_kg' => 0.00,
-                'produksi_susu_liter' => 0.00,
-                'produksi_telur_butir' => 0.00,
-                'status_zonasi_ews' => 'MERAH',
-                'color_hex' => '#14535E',
-                'class_tier' => 1,
-            ],
-            [
-                'objectid' => 5037,
-                'kode_kecamatan' => '33.02.09',
-                'nama_kecamatan' => 'Somagede',
-                'total_populasi' => 3650,
-                'produksi_daging_kg' => 0.00,
-                'produksi_susu_liter' => 0.00,
-                'produksi_telur_butir' => 0.00,
-                'status_zonasi_ews' => 'MERAH',
-                'color_hex' => '#14535E',
-                'class_tier' => 1,
-            ],
-            [
-                'objectid' => 5056,
-                'kode_kecamatan' => '33.02.13',
-                'nama_kecamatan' => 'Purwojati',
-                'total_populasi' => 2850,
-                'produksi_daging_kg' => 0.00,
-                'produksi_susu_liter' => 0.00,
-                'produksi_telur_butir' => 0.00,
-                'status_zonasi_ews' => 'KUNING',
-                'color_hex' => '#14535E',
-                'class_tier' => 1,
-            ],
-            [
-                'objectid' => 5086,
-                'kode_kecamatan' => '33.02.25',
-                'nama_kecamatan' => 'Purwokerto Barat',
-                'total_populasi' => 1180,
-                'produksi_daging_kg' => 0.00,
-                'produksi_susu_liter' => 0.00,
-                'produksi_telur_butir' => 0.00,
-                'status_zonasi_ews' => 'HIJAU',
-                'color_hex' => '#14535E',
-                'class_tier' => 1,
-            ],
-            [
-                'objectid' => 5088,
-                'kode_kecamatan' => '33.02.26',
-                'nama_kecamatan' => 'Purwokerto Timur',
-                'total_populasi' => 820,
-                'produksi_daging_kg' => 0.00,
-                'produksi_susu_liter' => 0.00,
-                'produksi_telur_butir' => 0.00,
-                'status_zonasi_ews' => 'HIJAU',
-                'color_hex' => '#14535E',
-                'class_tier' => 1,
-            ],
-            [
-                'objectid' => 5097,
-                'kode_kecamatan' => '33.02.27',
-                'nama_kecamatan' => 'Purwokerto Utara',
-                'total_populasi' => 483,
-                'produksi_daging_kg' => 0.00,
-                'produksi_susu_liter' => 0.00,
-                'produksi_telur_butir' => 0.00,
-                'status_zonasi_ews' => 'HIJAU',
-                'color_hex' => '#14535E',
-                'class_tier' => 1,
             ],
         ];
     }

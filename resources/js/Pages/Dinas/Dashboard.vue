@@ -161,7 +161,7 @@
           <!-- Right: Live PostGIS Sync, Deferred Balai Desa Status & Export CSV -->
           <div class="flex flex-wrap items-center gap-2.5">
             <button
-              v-if="canAny(['reports.export_excel', 'reports.export_pdf', 'population.export'])"
+              v-if="!dataUnavailable && canAny(['reports.export_excel', 'reports.export_pdf', 'population.export'])"
               type="button"
               @click="exportRingkasanAnalitikCsv"
               class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition-colors shadow-xs cursor-pointer"
@@ -171,23 +171,22 @@
               <span>Ekspor Ringkasan Analitik (CSV)</span>
             </button>
 
-            <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 dark:text-emerald-400 text-xs font-semibold">
-              <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
-              <span>LIVE POSTGIS SYNC</span>
-            </div>
-
-            <div v-if="balaiDesaPoints" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-teal-500/10 border border-teal-500/30 text-teal-700 dark:text-teal-300 text-xs font-semibold">
+            <div v-if="!dataUnavailable && balaiDesaPoints" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-teal-500/10 border border-teal-500/30 text-teal-700 dark:text-teal-300 text-xs font-semibold">
               <CheckCircle2 class="w-3.5 h-3.5 text-teal-500 shrink-0" />
               <span>Deferred Spasial: <strong class="font-mono tabular-nums">{{ balaiDesaCount.toLocaleString('id-ID') }}</strong> Titik Balai Desa Aktif</span>
             </div>
-            <div v-else class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-xs font-semibold">
+            <div v-else-if="!dataUnavailable" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-xs font-semibold">
               <Loader2 class="w-3.5 h-3.5 animate-spin text-amber-500 shrink-0" />
-              <span>Streaming 331 Titik Balai Desa (Inertia Defer)...</span>
+              <span>Memuat titik balai desa…</span>
             </div>
           </div>
         </div>
       </section>
 
+      <div v-if="dataUnavailable" role="status" class="rounded-xl p-4 bg-amber-500/10 text-amber-800 dark:text-amber-300">
+        Data analitik belum tersedia. Coba muat ulang atau pilih periode lain.
+      </div>
+      <template v-else>
       <!-- ZERO STATE NOTICE -->
       <div
         v-if="can('population.view') && (kpiCards?.total_populasi_ternak ?? 0) === 0"
@@ -692,6 +691,8 @@
         </div>
       </section>
 
+      </template>
+
       <!-- ROW 4: COLLAPSIBLE DEVELOPER CONTRACT INSPECTOR (DEV ONLY, CLOSED BY DEFAULT) -->
       <section v-if="isDev" class="bg-white dark:bg-[#111111] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-xl overflow-hidden shadow-sm">
         <div class="px-5 py-3.5 flex items-center justify-between gap-4">
@@ -829,6 +830,7 @@ const props = defineProps<{
   }
   geoChoropleth: GeoChoroplethItem[]
   availableYears?: number[]
+  dataUnavailable?: boolean
   balaiDesaPoints?: any
   auth?: AuthPayload
   flash?: FlashPayload
@@ -896,9 +898,11 @@ function formatKomoditasLabel(kode?: string): string {
   return found ? found.label : kode.replace(/_/g, ' ')
 }
 
+const activeYear = computed(() => props.filterState?.tahun ?? yearOptions.value[0] ?? new Date().getFullYear())
+
 function updateFilter(key: keyof FilterState, value: number | string | null) {
   const nextQuery: Record<string, any> = {
-    tahun: props.filterState?.tahun ?? 2026,
+    tahun: activeYear.value,
     triwulan: props.filterState?.triwulan ?? '',
     komoditas: props.filterState?.komoditas ?? 'SAPI_POTONG',
     [key]: value === null ? '' : value,
@@ -906,7 +910,7 @@ function updateFilter(key: keyof FilterState, value: number | string | null) {
   router.get(portalUrls.value.dashboard, nextQuery, {
     preserveState: true,
     preserveScroll: true,
-    only: ['filterState', 'kpiCards', 'chartData', 'geoChoropleth'],
+    only: ['filterState', 'kpiCards', 'chartData', 'geoChoropleth', 'dataUnavailable', 'availableYears'],
   })
 }
 
@@ -918,7 +922,7 @@ const balaiDesaCount = computed<number>(() => {
   if (Array.isArray(props.balaiDesaPoints)) {
     return props.balaiDesaPoints.length
   }
-  return 331
+  return 0
 })
 
 const filteredChoropleth = computed<GeoChoroplethItem[]>(() => {
@@ -1021,7 +1025,7 @@ function downloadCsv(filename: string, headers: string[], rows: (string | number
 function exportRingkasanAnalitikCsv(): void {
   const headers = ['Parameter', 'Nilai', 'Satuan', 'Keterangan']
   const rows: (string | number)[][] = [
-    ['Tahun Anggaran', props.filterState?.tahun ?? 2026, 'Tahun', 'Tahun anggaran analitik aktif'],
+    ['Tahun Anggaran', activeYear.value, 'Tahun', 'Tahun anggaran analitik aktif'],
     ['Triwulan', props.filterState?.triwulan ? `TW ${props.filterState.triwulan}` : 'Semua Triwulan', '-', 'Periode triwulan'],
     ['Komoditas Terpilih', formatKomoditasLabel(props.filterState?.komoditas), '-', props.filterState?.komoditas ?? ''],
     ['Total Populasi Ternak', props.kpiCards?.total_populasi_ternak ?? 0, 'ekor', 'Agregat 27 Kecamatan Banyumas'],
@@ -1031,7 +1035,7 @@ function exportRingkasanAnalitikCsv(): void {
     ['Kasus Aktif Wabah', props.kpiCards?.total_kasus_aktif ?? 0, 'kasus', 'Surveilans Aktif PMK & LSD'],
     ['Fasilitas RPH Aktif', props.kpiCards?.total_rph_aktif ?? 0, 'unit', 'Kapasitas Potong Bersertifikat'],
   ]
-  downloadCsv(`ringkasan_analitik_dinas_${props.filterState?.tahun || 2026}.csv`, headers, rows)
+  downloadCsv(`ringkasan_analitik_dinas_${activeYear.value}.csv`, headers, rows)
 }
 
 function exportChoroplethMatrixCsv(): void {
@@ -1066,7 +1070,7 @@ function exportTrenPenyakitCsv(): void {
       rows.push([serie.name, cat, serie.data?.[idx] ?? 0])
     })
   })
-  downloadCsv(`tren_kasus_wabah_${props.filterState?.tahun || 2026}.csv`, headers, rows)
+  downloadCsv(`tren_kasus_wabah_${activeYear.value}.csv`, headers, rows)
 }
 
 function exportKomparasiProduksiCsv(): void {
@@ -1078,7 +1082,7 @@ function exportKomparasiProduksiCsv(): void {
   ;(props.chartData?.komparasi_produksi?.susu || []).forEach((item) => {
     rows.push(['Susu Segar', item.name, item.value ?? 0, 'liter'])
   })
-  downloadCsv(`komparasi_produksi_daging_susu_${props.filterState?.tahun || 2026}.csv`, headers, rows)
+  downloadCsv(`komparasi_produksi_daging_susu_${activeYear.value}.csv`, headers, rows)
 }
 
 function exportRankingCsv(): void {
@@ -1100,7 +1104,7 @@ function exportProporsiCsv(): void {
     item.value,
     `${item.share}%`,
   ])
-  downloadCsv(`proporsi_komoditas_${props.filterState?.tahun || 2026}.csv`, headers, rows)
+  downloadCsv(`proporsi_komoditas_${activeYear.value}.csv`, headers, rows)
 }
 </script>
 

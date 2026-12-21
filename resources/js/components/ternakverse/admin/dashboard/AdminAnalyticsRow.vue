@@ -5,7 +5,6 @@ import { useAppearance } from '@/composables/useAppearance';
 import { usePermissions } from '@/composables/ternakverse/usePermissions';
 import AdminMiniMapWidget from './AdminMiniMapWidget.vue';
 import {
-    KECAMATAN_LIST,
     formatAngka,
     type KecamatanData,
 } from '@/data/banyumasData';
@@ -84,28 +83,8 @@ const normalizedCardId = computed<'card-populasi' | 'card-produksi' | 'card-peny
     return 'card-populasi';
 });
 
-// Default 5 official RPH facilities in Banyumas (Tambaksogra, Sokaraja Lor, Kradenan Sumpiuh, Wangon, Ajibarang)
-const DEFAULT_RPH_LIST: RphItem[] = [
-    { id: 1, nama: 'Tambaksogra', kecamatan: 'Sumbang', pengelola: 'Pemerintah Kab. Banyumas', kapasitas: 50, jenis: 'Sapi & Kambing', status: 'Aktif Operasional', lat: -7.3852, lng: 109.2512 },
-    { id: 2, nama: 'Sokaraja Lor', kecamatan: 'Sokaraja', pengelola: 'Pemerintah Kab. Banyumas', kapasitas: 40, jenis: 'Sapi', status: 'Aktif Operasional', lat: -7.4589, lng: 109.2845 },
-    { id: 3, nama: 'Kradenan Sumpiuh', kecamatan: 'Sumpiuh', pengelola: 'Pemerintah Kab. Banyumas', kapasitas: 35, jenis: 'Sapi', status: 'Aktif Operasional', lat: -7.6120, lng: 109.3541 },
-    { id: 4, nama: 'Wangon', kecamatan: 'Wangon', pengelola: 'UPTD Dinas Pertanian', kapasitas: 30, jenis: 'Sapi & Kambing', status: 'Aktif Operasional', lat: -7.5187, lng: 109.0531 },
-    { id: 5, nama: 'Ajibarang', kecamatan: 'Ajibarang', pengelola: 'Pemerintah Kab. Banyumas', kapasitas: 25, jenis: 'Sapi', status: 'Aktif Operasional', lat: -7.4124, lng: 109.0721 },
-];
-
-const activeKecamatanList = computed<KecamatanData[]>(() => {
-    if (props.kecamatanList && props.kecamatanList.length > 0) {
-        return props.kecamatanList;
-    }
-    return KECAMATAN_LIST;
-});
-
-const activeRphList = computed<RphItem[]>(() => {
-    if (props.rphList !== undefined) {
-        return props.rphList;
-    }
-    return DEFAULT_RPH_LIST;
-});
+const activeKecamatanList = computed<KecamatanData[]>(() => props.kecamatanList ?? []);
+const activeRphList = computed<RphItem[]>(() => props.rphList ?? []);
 
 const canViewActiveDomain = computed<boolean>(() => {
     switch (normalizedCardId.value) {

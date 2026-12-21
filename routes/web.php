@@ -315,6 +315,7 @@ $unifiedLoginHandler = function (Request $request, bool $preferOpaqueRedirect = 
     $request->session()->put('authenticated_name', $authenticatedUser->nama ?? $authenticatedUser->name);
 
     $request->session()->regenerate();
+    $request->session()->put('tv_last_activity_at', time());
 
     return redirect($resolvePortalRedirect((string) $authenticatedUser->role, $preferOpaqueRedirect));
 };

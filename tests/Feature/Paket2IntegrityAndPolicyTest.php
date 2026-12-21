@@ -11,6 +11,7 @@ use App\Models\ParameterZonasi;
 use App\Models\Penyakit;
 use App\Models\PopulasiTernak;
 use App\Models\User;
+use App\Services\Chatbot\Drivers\MultiEngineLlmDriver;
 use App\Services\DinasAnalyticsService;
 use App\Services\PermissionService;
 use App\Services\SystemGovernanceService;
@@ -150,23 +151,41 @@ final class Paket2IntegrityAndPolicyTest extends TestCase
         $superadmin = $this->createSuperadmin();
         $governance = app(SystemGovernanceService::class);
 
+        // Reject session_timeout_minutes < 5
+        $this->actingAs($superadmin)
+            ->putJson('/admin/api/governance/security-policies', [
+                'session_timeout_minutes' => 2,
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['session_timeout_minutes']);
+
         $updateResponse = $this->actingAs($superadmin)
             ->putJson('/admin/api/governance/security-policies', [
                 'session_timeout_minutes' => 15,
-                'force_2fa' => true,
+                'force_2fa' => false,
             ]);
 
         $updateResponse->assertOk()
             ->assertJsonPath('status', 'success')
             ->assertJsonPath('data.session_lifetime_minutes', 15)
             ->assertJsonPath('data.session_timeout_minutes', 15)
-            ->assertJsonPath('data.two_factor_required', true)
-            ->assertJsonPath('data.force_2fa', true);
+            ->assertJsonPath('data.two_factor_required', false)
+            ->assertJsonPath('data.force_2fa', false)
+            ->assertJsonPath('data.enforce_2fa_superadmin', false);
+
+        $this->actingAs($superadmin)
+            ->getJson('/admin/api/governance/security-policies')
+            ->assertOk()
+            ->assertJsonPath('data.session_lifetime_minutes', 15)
+            ->assertJsonPath('data.session_timeout_minutes', 15)
+            ->assertJsonPath('data.two_factor_required', false)
+            ->assertJsonPath('data.force_2fa', false)
+            ->assertJsonPath('data.enforce_2fa_superadmin', false);
 
         $this->assertSame(15, (int) $governance->get('security.session_lifetime_minutes'));
         $this->assertSame(15, (int) $governance->get('security.session_timeout_minutes'));
-        $this->assertTrue((bool) $governance->get('security.two_factor_required'));
-        $this->assertTrue((bool) $governance->get('security.force_2fa'));
+        $this->assertFalse((bool) $governance->get('security.two_factor_required'));
+        $this->assertFalse((bool) $governance->get('security.force_2fa'));
 
         // Expired idle session (20 minutes > 15 minutes timeout) returns 401 SESSION_IDLE_TIMEOUT
         $expiredResponse = $this->actingAs($superadmin)
@@ -176,6 +195,25 @@ final class Paket2IntegrityAndPolicyTest extends TestCase
         $expiredResponse->assertStatus(401)
             ->assertJsonPath('error_code', 'SESSION_IDLE_TIMEOUT');
 
+        // Expired idle session on /api/v1/internal/* returns 401 JSON even without Accept: application/json
+        $expiredApiNoAccept = $this->actingAs($superadmin)
+            ->withSession(['tv_last_activity_at' => time() - (20 * 60)])
+            ->get('/api/v1/internal/peta/kabupaten');
+
+        $expiredApiNoAccept->assertStatus(401)
+            ->assertJsonPath('error_code', 'SESSION_IDLE_TIMEOUT');
+
+        // Expired idle session on HTML request redirects cleanly to login
+        $expiredHtml = $this->actingAs($superadmin)
+            ->withSession(['tv_last_activity_at' => time() - (20 * 60)])
+            ->get('/dinas/dashboard');
+
+        $expiredHtml->assertRedirect();
+        $expectedLogin = (bool) config('portal.hide_legacy_paths', false)
+            ? '/'.trim((string) config('portal.opaque_prefix', 'p/tv-8f4a2c'), '/')
+            : route('internal.login');
+        $expiredHtml->assertRedirect($expectedLogin);
+
         // Fresh idle session (2 minutes < 15 minutes timeout) succeeds
         $freshResponse = $this->actingAs($superadmin)
             ->withSession(['tv_last_activity_at' => time() - 120])
@@ -183,6 +221,121 @@ final class Paket2IntegrityAndPolicyTest extends TestCase
 
         $freshResponse->assertOk()
             ->assertJsonPath('status', 'success');
+    }
+
+    /**
+     * Login over a stale tv_last_activity_at session resets the activity timestamp so the next request stays authenticated.
+     */
+    public function test_login_resets_stale_idle_activity_timestamp_and_keeps_next_request_authenticated(): void
+    {
+        $password = 'Paket2TestPass!123';
+        $superadmin = User::create([
+            'name' => 'Paket 2 Login Reset',
+            'nama' => 'Paket 2 Login Reset',
+            'email' => 'paket2.login.'.uniqid('', true).'@banyumaskab.go.id',
+            'password' => bcrypt($password),
+            'role' => 'superadmin',
+            'aktif' => true,
+        ]);
+
+        $governance = app(SystemGovernanceService::class);
+        $governance->set('security.session_lifetime_minutes', 15, 'integer', $superadmin->id);
+        $governance->set('security.session_timeout_minutes', 15, 'integer', $superadmin->id);
+        $governance->set('security.two_factor_required', false, 'boolean', $superadmin->id);
+        $governance->set('security.force_2fa', false, 'boolean', $superadmin->id);
+
+        $beforeLogin = time();
+        $loginResponse = $this->withSession(['tv_last_activity_at' => $beforeLogin - 3600])
+            ->post(route('portal.opaque.login.store'), [
+                'email' => $superadmin->email,
+                'password' => $password,
+            ]);
+
+        $loginResponse->assertRedirect();
+        $resetTimestamp = (int) session('tv_last_activity_at');
+        $this->assertGreaterThanOrEqual($beforeLogin, $resetTimestamp);
+
+        $this->getJson('/admin/api/governance/thematic-intervals')
+            ->assertOk()
+            ->assertJsonPath('status', 'success');
+    }
+
+    /**
+     * force_2fa = true enforces 2FA on internal routes for non-SuperAdmin and SuperAdmin without 2FA,
+     * while allowing SuperAdmin recovery on /admin/api/governance/state and /admin/api/governance/security-policies.
+     */
+    public function test_force_2fa_enforces_internal_routes_and_allows_superadmin_recovery(): void
+    {
+        $superadmin = $this->createSuperadmin();
+        $admin = User::create([
+            'name' => 'Paket 2 Admin No2FA',
+            'nama' => 'Paket 2 Admin No2FA',
+            'email' => 'paket2.admin.'.uniqid('', true).'@banyumaskab.go.id',
+            'password' => bcrypt('Paket2TestPass!123'),
+            'role' => 'admin',
+            'aktif' => true,
+        ]);
+
+        $this->actingAs($superadmin)
+            ->putJson('/admin/api/governance/security-policies', [
+                'force_2fa' => true,
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.two_factor_required', true)
+            ->assertJsonPath('data.force_2fa', true)
+            ->assertJsonPath('data.enforce_2fa_superadmin', true);
+
+        $this->actingAs($admin)
+            ->getJson('/api/v1/internal/peta/kabupaten')
+            ->assertStatus(403)
+            ->assertJsonPath('error_code', 'TWO_FACTOR_REQUIRED');
+
+        $this->actingAs($superadmin)
+            ->getJson('/admin/api/governance/thematic-intervals')
+            ->assertStatus(403)
+            ->assertJsonPath('error_code', 'TWO_FACTOR_REQUIRED');
+
+        $this->actingAs($superadmin)
+            ->getJson('/admin/api/governance/state')
+            ->assertOk();
+
+        $this->actingAs($superadmin)
+            ->getJson('/admin/api/governance/security-policies')
+            ->assertOk()
+            ->assertJsonPath('data.two_factor_required', true)
+            ->assertJsonPath('data.force_2fa', true)
+            ->assertJsonPath('data.enforce_2fa_superadmin', true);
+
+        $this->actingAs($superadmin)
+            ->putJson('/admin/api/governance/security-policies', [
+                'force_2fa' => false,
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.force_2fa', false);
+    }
+
+    /**
+     * Updating EWS parameters invalidates public_peta_kualitatif_v1 cache.
+     */
+    public function test_update_ews_parameter_invalidates_public_peta_kualitatif_cache(): void
+    {
+        $superadmin = $this->createSuperadmin();
+        $param = ParameterZonasi::query()->firstOrFail();
+
+        Cache::put('public_peta_kualitatif_v1', ['cached' => true], 300);
+        $this->assertTrue(Cache::has('public_peta_kualitatif_v1'));
+
+        $this->actingAs($superadmin)
+            ->putJson('/api/v1/internal/admin/ews/parameter', [
+                'id' => $param->id,
+                'ambang_kuning_maks' => (int) $param->ambang_kuning_maks,
+                'ambang_merah_min' => max((int) $param->ambang_kuning_maks + 1, (int) $param->ambang_merah_min),
+                'jendela_hari_aktif' => (int) ($param->jendela_hari_aktif ?: 30),
+            ])
+            ->assertOk()
+            ->assertJsonPath('status', 'success');
+
+        $this->assertFalse(Cache::has('public_peta_kualitatif_v1'));
     }
 
     /**
@@ -225,7 +378,45 @@ final class Paket2IntegrityAndPolicyTest extends TestCase
             );
         }
 
-        // 4. KUGI GeoJSON export includes all 7 commodity properties including POP_KAMBINGPERAH
+        // 4. KUGI GeoJSON export includes all 7 commodity properties including real POP_KAMBINGPERAH > 0
+        $currentYear = (int) now()->year;
+        $kecamatan = Kecamatan::query()->whereHas('desa')->orderBy('id')->firstOrFail();
+        $desa = Desa::query()->where('kecamatan_id', $kecamatan->id)->orderBy('id')->firstOrFail();
+        $kambingPerah = Komoditas::query()->where('kode', 'KAMBING_PERAH')->firstOrFail();
+
+        $existingKambingPerah = (int) PopulasiTernak::query()
+            ->join('desa', 'desa.id', '=', 'populasi_ternak.desa_id')
+            ->where('desa.kecamatan_id', $kecamatan->id)
+            ->where('populasi_ternak.komoditas_id', $kambingPerah->id)
+            ->where('populasi_ternak.tahun', $currentYear)
+            ->sum('populasi_ternak.jumlah_total');
+
+        $existingRow = PopulasiTernak::query()
+            ->where('desa_id', $desa->id)
+            ->where('komoditas_id', $kambingPerah->id)
+            ->where('tahun', $currentYear)
+            ->where('triwulan', 1)
+            ->first();
+
+        $addedJantan = 13;
+        $addedBetina = 24;
+        $addedTotal = $addedJantan + $addedBetina;
+        if ($existingRow) {
+            $existingRow->update([
+                'jumlah_jantan' => (int) $existingRow->jumlah_jantan + $addedJantan,
+                'jumlah_betina' => (int) $existingRow->jumlah_betina + $addedBetina,
+            ]);
+        } else {
+            PopulasiTernak::create([
+                'desa_id' => $desa->id,
+                'komoditas_id' => $kambingPerah->id,
+                'tahun' => $currentYear,
+                'triwulan' => 1,
+                'jumlah_jantan' => $addedJantan,
+                'jumlah_betina' => $addedBetina,
+            ]);
+        }
+
         $kugiResponse = $this->actingAs($superadmin)
             ->getJson('/api/v1/internal/admin/geospasial/ekspor-kugi')
             ->assertOk()
@@ -248,6 +439,12 @@ final class Paket2IntegrityAndPolicyTest extends TestCase
         ] as $field) {
             $this->assertArrayHasKey($field, $props, "KUGI export feature must contain {$field}.");
         }
+
+        $targetFeature = collect($features)->firstWhere('id', $kecamatan->id);
+        $this->assertNotNull($targetFeature, "KUGI export must include seeded kecamatan {$kecamatan->id}.");
+        $expectedKambingPerah = $existingKambingPerah + $addedTotal;
+        $this->assertGreaterThan(0, (int) $targetFeature['properties']['POP_KAMBINGPERAH']);
+        $this->assertSame($expectedKambingPerah, (int) $targetFeature['properties']['POP_KAMBINGPERAH']);
     }
 
     /**
@@ -313,5 +510,58 @@ final class Paket2IntegrityAndPolicyTest extends TestCase
         $this->assertStringNotContainsString('59.870', $chatbotDrawer);
         $this->assertStringContainsString('Coba Lagi', $chatbotDrawer);
         $this->assertStringContainsString('Hubungi CS Puskeswan', $chatbotDrawer);
+    }
+
+    public function test_dashboard_reports_unavailable_data_without_sample_kpis_or_map_rows(): void
+    {
+        $this->partialMock(DinasAnalyticsService::class)
+            ->shouldReceive('getSummaryMetrics')->once()->andThrow(new \RuntimeException('Analytics unavailable'));
+
+        $this->actingAs($this->createSuperadmin())
+            ->get('/dinas/dashboard?tahun=2035&komoditas=ALL')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Dinas/Dashboard', false)
+                ->where('filterState.tahun', 2035)
+                ->where('dataUnavailable', true)
+                ->where('kpiCards.total_populasi_ternak', null)
+                ->where('kpiCards.carrying_capacity', null)
+                ->has('chartData.ranking_kecamatan.categories', 0)
+                ->has('chartData.tren_penyakit.series', 0)
+                ->has('geoChoropleth', 0)
+            );
+    }
+
+    public function test_veta_fallback_respects_tool_errors_empty_lists_and_real_zero_totals(): void
+    {
+        $driver = new MultiEngineLlmDriver;
+        $answer = static fn (string $name, array $data): string => $driver->generateChat([
+            ['role' => 'user', 'content' => 'Tampilkan data Banyumas'],
+            ['role' => 'tool', 'name' => $name, 'content' => json_encode($data, JSON_THROW_ON_ERROR)],
+        ], [], ['provider' => 'simulation'])['content'];
+
+        foreach (['getStatusZonasi', 'getStatistikKasus', 'getPopulasiTernak'] as $tool) {
+            $this->assertStringContainsString('belum tersedia', $answer($tool, ['status' => 'error']));
+            $this->assertStringContainsString('belum tersedia', $answer($tool, ['status' => 'success']));
+        }
+
+        $zero = $answer('getPopulasiTernak', [
+            'komoditas' => 'Semua Komoditas',
+            'grand_total' => 0,
+            'total_jantan' => 0,
+            'total_betina' => 0,
+            'rincian_komoditas' => [],
+        ]);
+        $this->assertStringContainsString('**0 ekor**', $zero);
+        $this->assertStringNotContainsString('Sapi Potong', $zero);
+        $this->assertStringContainsString('Belum ditemukan', $answer('getFasilitasRph', ['daftar_rph' => []]));
+        $this->assertStringContainsString('RPH Uji', $answer('getFasilitasRph', ['daftar_rph' => [['nama' => 'RPH Uji']]]));
+
+        $request = $driver->generateChat([
+            ['role' => 'user', 'content' => 'Statistik kasus PMK tahun 2035 di Kabupaten Banyumas'],
+        ], [['name' => 'getStatistikKasus']], ['provider' => 'simulation']);
+        $args = json_decode($request['tool_calls'][0]['function']['arguments'], true, flags: JSON_THROW_ON_ERROR);
+        $this->assertSame(2035, $args['tahun']);
+        $this->assertNull($args['nama_kecamatan']);
     }
 }

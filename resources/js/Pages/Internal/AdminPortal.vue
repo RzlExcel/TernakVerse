@@ -44,6 +44,8 @@ const {
     kecamatanList,
     activeKecamatanList,
     activeYearFilter,
+    isFetchingYearGeo,
+    mapUpdatedAt,
     handleYearFilter,
     auditLogs,
     toastMsg,
@@ -233,11 +235,7 @@ function handleGlobalCategorySelect(category: string): void {
     selectTab('data');
 }
 
-const activeDateRange = ref<{ startDate: string; endDate: string; label: string }>({
-    startDate: '2026-01-01',
-    endDate: '2026-12-31',
-    label: 'Tahun 2026 (Terbaru)',
-});
+const activeDateRange = ref<{ startDate: string; endDate: string; label: string } | null>(null);
 
 function handleDateRangeFilter(range: { startDate: string; endDate: string; label: string }): void {
     activeDateRange.value = range;
@@ -270,6 +268,8 @@ function handleDateRangeFilter(range: { startDate: string; endDate: string; labe
         <!-- ROW LAYOUT: SIDEBAR (COLLAPSIBLE DESKTOP + MOBILE DRAWER) + MAIN -->
         <div class="flex-1 min-h-0 flex w-full overflow-hidden">
             <AdminSidebarNav
+                :map-updated-at="mapUpdatedAt"
+                :map-loading="isFetchingYearGeo"
                 :currentTab="currentTab"
                 v-model:isMobileMenuOpen="isMobileMenuOpen"
                 :isSidebarCollapsed="isSidebarCollapsed"
@@ -305,7 +305,7 @@ function handleDateRangeFilter(range: { startDate: string; endDate: string; labe
                         :auditLogs="auditLogs"
                         :kecamatanList="activeKecamatanList"
                         :selectedYear="activeYearFilter"
-                        :dateRangeLabel="activeDateRange.label"
+                        :dateRangeLabel="activeDateRange?.label"
                         :rphList="rphList"
                         @search="handleDashboardSearch"
                         @openImportModal="isImportModalOpen = true"

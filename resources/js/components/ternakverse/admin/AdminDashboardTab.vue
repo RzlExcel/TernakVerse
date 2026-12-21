@@ -25,8 +25,8 @@ const props = withDefaults(defineProps<Props>(), {
     auditLogs: () => [],
     kecamatanList: () => [],
     rphList: () => [],
-    selectedYear: 2026,
-    dateRangeLabel: 'Tahun 2026 (Terbaru)',
+    selectedYear: 'all',
+    dateRangeLabel: 'Semua Periode',
 });
 
 const selectedCardId = ref<'card-populasi' | 'card-produksi' | 'card-penyakit' | 'card-fasilitas'>('card-populasi');

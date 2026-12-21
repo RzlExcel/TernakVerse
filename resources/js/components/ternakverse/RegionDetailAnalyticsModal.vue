@@ -11,13 +11,12 @@ import {
     formatAngka,
     calculateQuantiles,
     getClassLevel,
-    KECAMATAN_LIST,
     DEFAULT_CONVERSION_FACTORS,
     DEFAULT_5TIER_INTERVALS,
     getIntervalsByCategory,
     resolveThematicTier,
 } from '../../data/banyumasData';
-import { getDesaByKecamatan, getDesaStatus, type DesaData } from '../../data/banyumasDesaData';
+import { getDesaStatus, type DesaData } from '../../data/banyumasDesaData';
 import { usePermissions } from '../../composables/ternakverse/usePermissions';
 import {
     X,
@@ -109,10 +108,7 @@ const filterDesaZona = ref<'all' | 'bahaya' | 'waspada' | 'aman'>('all');
 // Daftar Desa di Kecamatan ini
 const desaList = computed<DesaData[]>(() => {
     if (!props.kecamatan) return [];
-    if (Array.isArray(props.desaList)) {
-        return props.desaList;
-    }
-    return getDesaByKecamatan(props.kecamatan.id);
+    return props.desaList ?? [];
 });
 
 // Luas Wilayah numerik (prioritaskan DB luas_wilayah_km2)
@@ -536,7 +532,7 @@ const qualitativeStatus = computed(() => {
         }
     }
 
-    const quantiles = calculateQuantiles(props.kecamatanList ?? KECAMATAN_LIST, props.selectedMetric.id);
+    const quantiles = calculateQuantiles(props.kecamatanList ?? [], props.selectedMetric.id);
     const lvl = getClassLevel(val, quantiles);
     const labels = [
         'Kategori Sangat Rendah',
@@ -558,7 +554,7 @@ const filteredDesaList = computed(() => {
             desa.nama.toLowerCase().includes(searchDesaQuery.value.toLowerCase().trim()) ||
             desa.kode_kd.includes(searchDesaQuery.value.trim());
 
-        const desaZona = getDesaStatus(desa);
+        const desaZona = getDesaStatus(desa, props.ewsThresholds);
 
         const matchesZona = filterDesaZona.value === 'all' || desaZona === filterDesaZona.value;
         return matchesQuery && matchesZona;
@@ -567,7 +563,7 @@ const filteredDesaList = computed(() => {
 
 // Helper EWS status per Desa
 function getDesaEwsStatus(desa: DesaData) {
-    const status = getDesaStatus(desa);
+    const status = getDesaStatus(desa, props.ewsThresholds);
     if (status === 'bahaya') {
         return { label: 'Bahaya', badgeClass: 'bg-rose-500/15 border-rose-500/30 text-rose-400' };
     }
@@ -639,7 +635,7 @@ function exportRegionCsv() {
 
     // Baris Tiap Desa / Kelurahan
     for (const d of desas) {
-        const ews = getDesaStatus(d).toUpperCase();
+        const ews = getDesaStatus(d, props.ewsThresholds).toUpperCase();
         rows.push([
             'Desa / Kelurahan',
             d.kode_kd,
@@ -716,13 +712,13 @@ onUnmounted(() => {
                             </h2>
                             <span class="px-2.5 py-0.5 rounded-full border text-[11px] font-semibold flex items-center gap-1.5" :class="zonaConfig.badgeClass">
                                 <span class="w-1.5 h-1.5 rounded-full bg-current"></span>
-                                <span>{{ zonaConfig.label }} (Tahun {{ kecamatan.kasus_tahun || kecamatan.tahun || 2026 }})</span>
+                                <span>{{ zonaConfig.label }} (Tahun {{ kecamatan.kasus_tahun || kecamatan.tahun || '—' }})</span>
                             </span>
                         </div>
                         <div class="flex flex-wrap items-center gap-2 sm:gap-3 text-xs dark:text-[#B3B3B3] text-[#6E776D] font-mono">
                             <span>Kode BPS: <strong class="dark:text-slate-200 text-[#171B17]">{{ kecamatan.kode_kec }}</strong></span>
                             <span>•</span>
-                            <span>Data Penyakit: <strong class="dark:text-slate-200 text-[#171B17]">Tahun {{ kecamatan.kasus_tahun || kecamatan.tahun || 2026 }}</strong></span>
+                            <span>Data Penyakit: <strong class="dark:text-slate-200 text-[#171B17]">Tahun {{ kecamatan.kasus_tahun || kecamatan.tahun || '—' }}</strong></span>
                             <span>•</span>
                             <span>Pembaruan: <strong class="dark:text-slate-200 text-[#171B17]">{{ kecamatan.last_updated }}</strong></span>
                             <span>•</span>
@@ -1498,7 +1494,7 @@ onUnmounted(() => {
                                         <AlertTriangle class="w-4 h-4" />
                                     </div>
                                     <h4 class="font-display font-bold text-sm dark:text-white text-[#171B17]">
-                                        Penyakit Mulut &amp; Kuku (PMK) — Tahun {{ kecamatan.kasus_tahun || kecamatan.tahun || 2026 }}
+                                        Penyakit Mulut &amp; Kuku (PMK) — Tahun {{ kecamatan.kasus_tahun || kecamatan.tahun || '—' }}
                                     </h4>
                                 </div>
                                 <span class="px-2.5 py-0.5 rounded-full text-xs font-mono font-bold" :class="kecamatan.pmk > 0 ? 'bg-rose-500/20 text-rose-400 border border-rose-500/30' : 'dark:bg-emerald-500/20 dark:text-emerald-400 dark:border-emerald-500/30 bg-[#F4F5F2] text-[#171B17] border border-[#E0E4DD]'">
@@ -1528,7 +1524,7 @@ onUnmounted(() => {
                                         <ShieldAlert class="w-4 h-4" />
                                     </div>
                                     <h4 class="font-display font-bold text-sm dark:text-white text-[#171B17]">
-                                        Lumpy Skin Disease (LSD) — Tahun {{ kecamatan.kasus_tahun || kecamatan.tahun || 2026 }}
+                                        Lumpy Skin Disease (LSD) — Tahun {{ kecamatan.kasus_tahun || kecamatan.tahun || '—' }}
                                     </h4>
                                 </div>
                                 <span class="px-2.5 py-0.5 rounded-full text-xs font-mono font-bold" :class="kecamatan.lsd > 0 ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30' : 'dark:bg-emerald-500/20 dark:text-emerald-400 dark:border-emerald-500/30 bg-[#F4F5F2] text-[#171B17] border border-[#E0E4DD]'">

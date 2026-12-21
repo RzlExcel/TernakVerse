@@ -788,10 +788,6 @@ class DinasAnalyticsService
 
             $currentYear = (int) date('Y');
 
-            if (count($years) < 1) {
-                $years = range(2024, max(2024, $currentYear));
-            }
-
             if ($currentYear >= 2020 && $currentYear <= 2100) {
                 $years[] = $currentYear;
             }
@@ -816,7 +812,7 @@ class DinasAnalyticsService
 
         $years = $tahun !== null
             ? [$tahun]
-            : range(2023, max(2026, (int) date('Y') + 1));
+            : range(2020, (int) date('Y') + 1);
 
         $rawCodes = array_merge(
             ['all', 'ALL', 'SEMUA'],

@@ -1,4 +1,5 @@
 import { ref, reactive } from 'vue';
+import { DEFAULT_CONVERSION_FACTORS } from '@/data/banyumasData';
 import { getCsrfToken, refreshCsrfToken } from '@/lib/csrf';
 export { getCsrfToken, refreshCsrfToken };
 
@@ -248,10 +249,10 @@ export function useAdminGovernance() {
     // 1. Kebijakan & Interval Tematik state
     const thematicIntervals = ref<ThematicInterval[]>([]);
     const conversionFactors = ref<ConversionFactors>({
-        conversion_st_sapi: 1.0,
-        conversion_st_kambing: 0.14,
-        conversion_st_unggas: 0.01,
-        hmt_multiplier: 6.0,
+        conversion_st_sapi: DEFAULT_CONVERSION_FACTORS.sapi,
+        conversion_st_kambing: DEFAULT_CONVERSION_FACTORS.kambing_domba,
+        conversion_st_unggas: DEFAULT_CONVERSION_FACTORS.unggas,
+        hmt_multiplier: DEFAULT_CONVERSION_FACTORS.hmt_multiplier,
     });
     const recalculatePreview = ref<RecalculateResult | null>(null);
 

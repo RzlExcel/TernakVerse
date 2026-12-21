@@ -91,12 +91,12 @@ let dinasMapFetchSequence = 0;
 let desaFetchSequence = 0;
 let desaAbortController: AbortController | null = null;
 const isDinasMapLoading = ref(false);
-const kecamatanList = ref<KecamatanData[]>(KECAMATAN_LIST.map(zeroKecamatanMetrics));
+const kecamatanList = ref<KecamatanData[]>([]);
 const liveDesaByKecamatan = ref<Record<string, DesaData[]>>({});
 const thematicIntervals = ref<ThematicIntervalItem[] | undefined>(undefined);
 const conversionFactors = ref<ConversionFactorsPolicy | undefined>(undefined);
 const ewsThresholds = ref<EwsThresholdPolicy | undefined>(undefined);
-const surveilansAntraks = ref<string>('Surveilans Antraks: Aktif');
+const surveilansAntraks = ref<string>('Surveilans Antraks: Belum ada data');
 const selectedKecamatanId = ref<string | undefined>(undefined);
 const selectedDesaId = ref<string | null>(null);
 const mapEngine = ref<'real' | 'vector'>('real');
@@ -228,74 +228,6 @@ function normalizeNamaDesa(nama?: string | null): string {
         .trim();
 }
 
-function zeroDesaMetrics(d: DesaData): DesaData {
-    return {
-        ...d,
-        ayam_potong: 0,
-        ayam_petelur: 0,
-        kambing: 0,
-        kambing_perah: 0,
-        domba: 0,
-        sapi_perah: 0,
-        sapi_potong: 0,
-        populasi_total: 0,
-        telur_ayam: 0,
-        daging_ayam: 0,
-        daging_sapi: 0,
-        daging_kambing: 0,
-        daging_domba: 0,
-        susu_sapi: 0,
-        susu_kambing: 0,
-        susu_domba: 0,
-        produksi_total: 0,
-        pmk: 0,
-        lsd: 0,
-        kasus_aktif: 0,
-        kasus_total: 0,
-        status_zonasi_ews: 'HIJAU',
-        zona: 'hijau',
-    };
-}
-
-function zeroKecamatanMetrics(k: KecamatanData): KecamatanData {
-    return {
-        ...k,
-        zona: 'aman',
-        ayam_potong: 0,
-        ayam_petelur: 0,
-        ayam_broiler: 0,
-        ayam_layer: 0,
-        kambing: 0,
-        kambing_perah: 0,
-        domba: 0,
-        sapi_perah: 0,
-        sapi_potong: 0,
-        jantan: 0,
-        betina: 0,
-        populasi_total: 0,
-        telur_ayam: 0,
-        daging_ayam: 0,
-        daging_sapi: 0,
-        daging_kambing: 0,
-        daging_domba: 0,
-        susu_sapi: 0,
-        susu_kambing: 0,
-        susu_domba: 0,
-        susu_liter: 0,
-        produksi_total: 0,
-        pmk: 0,
-        lsd: 0,
-        kasus_total: 0,
-        poskeswan: 0,
-        puskeswan: 0,
-        rph: 0,
-        pasar_hewan: 0,
-        fasilitas_total: 0,
-        luas_hmt_ha: 0,
-        last_updated: undefined,
-    };
-}
-
 async function syncDesaDrilldownFromDb(kecId: string): Promise<void> {
     if (!kecId) return;
     const requestSeq = ++desaFetchSequence;
@@ -311,7 +243,7 @@ async function syncDesaDrilldownFromDb(kecId: string): Promise<void> {
             params.set('triwulan', String(selectedTriwulan.value));
         }
 
-        const kec = kecamatanList.value.find((k) => k.id === kecId);
+        const kec = KECAMATAN_LIST.find((k) => k.id === kecId);
         const lookupId = kec?.kode_kec || kecId;
 
         const res = await fetch(
@@ -377,7 +309,7 @@ async function syncDesaDrilldownFromDb(kecId: string): Promise<void> {
                 ? selectedTahun.value
                 : Number(data.metadata?.tahun) || undefined;
 
-        const mergedDesas: DesaData[] = staticDesas.map((d) => {
+        const mergedDesas: DesaData[] = staticDesas.flatMap((d) => {
             const dKode = normalizeKodeKec(d.kode_kd);
             const dNama = normalizeNamaDesa(d.nama);
             const match = features.find((f) => {
@@ -390,7 +322,7 @@ async function syncDesaDrilldownFromDb(kecId: string): Promise<void> {
 
             const p = match?.properties;
             if (!p) {
-                return zeroDesaMetrics(d);
+                return [];
             }
 
             const pop = p.populasi;
@@ -405,7 +337,7 @@ async function syncDesaDrilldownFromDb(kecId: string): Promise<void> {
                 ? Number(kes.kasus_tahun)
                 : fallbackYear;
 
-            const statusEws = p.status_zonasi_ews ? String(p.status_zonasi_ews).toUpperCase() : 'HIJAU';
+            const statusEws = p.status_zonasi_ews ? String(p.status_zonasi_ews).toUpperCase() : undefined;
 
             return {
                 ...d,
@@ -435,7 +367,7 @@ async function syncDesaDrilldownFromDb(kecId: string): Promise<void> {
                         ? kasusTahunRaw
                         : undefined,
                 status_zonasi_ews: statusEws,
-                zona: statusEws.toLowerCase(),
+                zona: statusEws?.toLowerCase(),
             };
         });
 
@@ -444,7 +376,7 @@ async function syncDesaDrilldownFromDb(kecId: string): Promise<void> {
             [kecId]: mergedDesas,
         };
     } catch {
-        // Abaikan error abort atau network; fallback ke data statis
+        // Pertahankan data yang sudah dimuat saat permintaan dibatalkan atau gagal
     }
 }
 
@@ -540,6 +472,7 @@ async function syncDinasMapFromDb(): Promise<void> {
             desa?: Array<{
                 id?: number;
                 kecamatan_id?: number;
+                kode_kecamatan?: string;
                 kode_desa?: string;
                 nama_desa?: string;
                 status_zonasi_ews?: string | null;
@@ -592,18 +525,18 @@ async function syncDinasMapFromDb(): Promise<void> {
                 ? rawAntraks
                 : `Surveilans: ${rawAntraks}`;
         } else {
-            surveilansAntraks.value = 'Surveilans Antraks: Aktif';
+            surveilansAntraks.value = 'Surveilans Antraks: Belum ada data';
         }
 
         const features = Array.isArray(data?.features) ? data.features : [];
         if (features.length === 0) {
-            kecamatanList.value = kecamatanList.value.map(zeroKecamatanMetrics);
+            kecamatanList.value = [];
             return;
         }
 
         const updatedDate = data?.metadata?.updated_at?.slice(0, 10);
         const defaultTahun = Number(data?.metadata?.tahun);
-        kecamatanList.value = kecamatanList.value.map(k => {
+        kecamatanList.value = KECAMATAN_LIST.flatMap(k => {
             const kKode = normalizeKodeKec(k.kode_kec);
             const kNama = normalizeNamaKec(k.nama);
             const match = features.find(f => {
@@ -615,7 +548,7 @@ async function syncDinasMapFromDb(): Promise<void> {
             });
 
             const p = match?.properties;
-            if (!p) return zeroKecamatanMetrics(k);
+            if (!p) return [];
 
             const pop = p.populasi;
             const prod = p.produksi;
@@ -674,7 +607,7 @@ async function syncDinasMapFromDb(): Promise<void> {
                 pmk,
                 lsd,
                 kasus_total: kasusTotal,
-                kasus_tahun: Number.isFinite(rawYear) && rawYear > 2000 ? rawYear : (Number.isFinite(defaultTahun) ? defaultTahun : 2026),
+                kasus_tahun: Number.isFinite(rawYear) && rawYear > 2000 ? rawYear : (typeof selectedTahun.value === 'number' ? selectedTahun.value : undefined),
                 poskeswan: poskeswanCount,
                 puskeswan: poskeswanCount,
                 rph: rphCount,
@@ -695,9 +628,10 @@ async function syncDinasMapFromDb(): Promise<void> {
             const byNama = new Map<string, typeof dbDesas[number]>();
             for (const item of dbDesas) {
                 const kode = normalizeKodeKec(item.kode_desa);
+                const kecKey = normalizeKodeKec(item.kode_kecamatan) || (kode.length >= 6 ? kode.slice(0, 6) : '') || String(item.kecamatan_id ?? '').trim().toLowerCase();
                 const nama = normalizeNamaDesa(item.nama_desa);
                 if (kode) byKode.set(kode, item);
-                if (nama) byNama.set(nama, item);
+                if (kecKey && nama) byNama.set(`${kecKey}:${nama}`, item);
             }
 
             const grouped: Record<string, DesaData[]> = {};
@@ -706,10 +640,13 @@ async function syncDinasMapFromDb(): Promise<void> {
                 : (Number.isFinite(defaultTahun) ? defaultTahun : undefined);
 
             for (const d of BANYUMAS_DESA_LIST) {
-                const match = byKode.get(normalizeKodeKec(d.kode_kd)) ?? byNama.get(normalizeNamaDesa(d.nama));
+                const dKode = normalizeKodeKec(d.kode_kd);
+                const dKecKey = normalizeKodeKec(d.kode_kec) || (dKode.length >= 6 ? dKode.slice(0, 6) : '') || String(d.kecamatan_id ?? '').trim().toLowerCase();
+                const dNama = normalizeNamaDesa(d.nama);
+                const match = byKode.get(dKode) ?? (dKecKey && dNama ? byNama.get(`${dKecKey}:${dNama}`) : undefined);
                 let hydrated: DesaData;
                 if (!match) {
-                    hydrated = zeroDesaMetrics(d);
+                    continue;
                 } else {
                     const pop = match.populasi;
                     const prod = match.produksi;
@@ -717,7 +654,7 @@ async function syncDinasMapFromDb(): Promise<void> {
                     const dagingKg = prod ? Number(prod.daging_kg ?? 0) : 0;
                     const susuLiter = prod ? Number(prod.susu_liter ?? 0) : 0;
                     const telurButir = prod ? Number(prod.telur_butir ?? 0) : 0;
-                    const statusEws = match.status_zonasi_ews ? String(match.status_zonasi_ews).toUpperCase() : 'HIJAU';
+                    const statusEws = match.status_zonasi_ews ? String(match.status_zonasi_ews).toUpperCase() : undefined;
                     const kasusTahunRaw = kes?.kasus_tahun !== null && kes?.kasus_tahun !== undefined
                         ? Number(kes.kasus_tahun)
                         : fallbackYear;
@@ -747,7 +684,7 @@ async function syncDinasMapFromDb(): Promise<void> {
                         kasus_total: kes ? Number(kes.total_kasus ?? 0) : 0,
                         kasus_tahun: kasusTahunRaw && Number.isFinite(kasusTahunRaw) && kasusTahunRaw > 2000 ? kasusTahunRaw : undefined,
                         status_zonasi_ews: statusEws,
-                        zona: statusEws.toLowerCase(),
+                        zona: statusEws?.toLowerCase(),
                     };
                 }
                 if (!grouped[d.kecamatan_id]) {
@@ -758,7 +695,7 @@ async function syncDinasMapFromDb(): Promise<void> {
             const activeDrilldownId =
                 selectedKecamatanId.value ??
                 (isRegionDetailOpen.value ? selectedKecamatanForDetailId.value : null);
-            if (activeDrilldownId && liveDesaByKecamatan.value[activeDrilldownId]) {
+            if (activeDrilldownId && liveDesaByKecamatan.value[activeDrilldownId]?.length) {
                 grouped[activeDrilldownId] = liveDesaByKecamatan.value[activeDrilldownId];
             }
             liveDesaByKecamatan.value = grouped;
@@ -837,6 +774,9 @@ async function syncFacilityKpisFromDb(): Promise<void> {
 }
 
 watch([selectedTahun, selectedTriwulan], () => {
+    liveDesaByKecamatan.value = {};
+    kecamatanList.value = [];
+    surveilansAntraks.value = 'Surveilans Antraks: Belum ada data';
     desaFetchSequence++;
     if (desaAbortController) {
         desaAbortController.abort();
@@ -921,7 +861,7 @@ onUnmounted(() => {
                     </div>
                     <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg dark:bg-[#181818] bg-white border dark:border-[#1E1E1E] border-[#E0E4DD] dark:text-[#F5F5F5] text-[#171B17] font-mono tabular-nums whitespace-nowrap shrink-0">
                         <span class="w-2 h-2 rounded-sm dark:bg-emerald-500 bg-[#171B17] shrink-0"></span>
-                        Populasi Banyumas: <strong class="dark:text-white text-[#171B17] font-mono tabular-nums">{{ formatAngka(totalPopulasiBanyumas) }} ekor</strong>
+                        Populasi Banyumas: <strong class="dark:text-white text-[#171B17] font-mono tabular-nums">{{ kecamatanList.length ? `${formatAngka(totalPopulasiBanyumas)} ekor` : '—' }}</strong>
                     </span>
                     <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg dark:bg-[#181818] bg-white border dark:border-[#1E1E1E] border-[#E0E4DD] dark:text-[#F5F5F5] text-[#171B17] font-mono tabular-nums whitespace-nowrap shrink-0">
                         <span class="w-2 h-2 rounded-sm dark:bg-teal-400 bg-[#171B17] shrink-0"></span>
@@ -1020,6 +960,7 @@ onUnmounted(() => {
                     :layer-states="layerStates"
                     :kecamatan-list="kecamatanList"
                     :desa-list="allLiveDesaList"
+                    :ews-thresholds="ewsThresholds"
                     :thematic-intervals="thematicIntervals"
                     @select-kecamatan="selectedKecamatanId = $event"
                     @select-desa="handleSelectDesa"

@@ -233,7 +233,9 @@ class ZoningEngineService
                 'KUNING' => 0,
                 'MERAH' => 0,
             ];
-            $thresholdsByPenyakit[$penyakit->id] = $this->resolveThresholdsFromParam($penyakit->parameterZonasi);
+            $thresholdsByPenyakit[$penyakit->id] = $this->getThresholds(
+                $penyakit->parameterZonasi !== null ? $penyakit->id : null
+            );
         }
 
         // Batch load seluruh kasus aktif per kecamatan dan penyakit dalam 1 kueri JOIN + GROUP BY

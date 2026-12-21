@@ -760,6 +760,7 @@ class MultiEngineLlmDriver implements LlmDriverInterface
                 'function' => [
                     'name' => 'getStatistikKasus',
                     'arguments' => json_encode([
+                        ...((preg_match('/\b(20[0-9]{2}|2100)\b/', $query, $year) === 1) ? ['tahun' => (int) $year[1]] : []),
                         'nama_kecamatan' => $detectedKecamatan,
                         'penyakit' => $detectedPenyakit ?? 'PMK',
                     ], JSON_UNESCAPED_UNICODE),
@@ -832,7 +833,17 @@ class MultiEngineLlmDriver implements LlmDriverInterface
         $lower = strtolower($userQuery);
 
         // A. Response grounded on Tool execution results
+        $unavailable = 'Data yang diminta belum tersedia. Silakan coba lagi atau pilih wilayah dan periode lain.';
         $allToolResults = $this->extractAllToolResults($messages);
+        foreach ($allToolResults as $result) {
+            $values = $result['data'];
+            if (($values['status'] ?? '') === 'error' || $values === []) {
+                return $unavailable;
+            }
+            if ($result['name'] === 'getPopulasiTernak' && ! isset($values['total_jantan'], $values['total_betina'], $values['grand_total'])) {
+                return $unavailable;
+            }
+        }
         $populasiResults = array_values(array_filter($allToolResults, fn ($r) => ($r['name'] ?? '') === 'getPopulasiTernak'));
 
         // Check if multiple getPopulasiTernak tool results exist OR single result is 'Semua Komoditas' / 'Semua'
@@ -901,30 +912,6 @@ class MultiEngineLlmDriver implements LlmDriverInterface
                 }
             }
 
-            // Fallback default commodities if breakdown was empty
-            if (empty($breakdowns)) {
-                $defaultCommodities = [
-                    'Sapi Potong' => ['jantan' => 4250, 'betina' => 7820, 'total' => 12070],
-                    'Sapi Perah' => ['jantan' => 1120, 'betina' => 3400, 'total' => 4520],
-                    'Kambing' => ['jantan' => 8520, 'betina' => 15230, 'total' => 23750],
-                    'Domba' => ['jantan' => 5310, 'betina' => 9830, 'total' => 15140],
-                ];
-                $grandTotal = 0;
-                $totalJantan = 0;
-                $totalBetina = 0;
-                foreach ($defaultCommodities as $kName => $vals) {
-                    $breakdowns[$kName] = [
-                        'komoditas' => $kName,
-                        'jantan' => $vals['jantan'],
-                        'betina' => $vals['betina'],
-                        'total' => $vals['total'],
-                    ];
-                    $grandTotal += $vals['total'];
-                    $totalJantan += $vals['jantan'];
-                    $totalBetina += $vals['betina'];
-                }
-            }
-
             $wilayahTitle = $wilayah ? " ({$wilayah})" : ' Kabupaten Banyumas';
             $wilayahText = $wilayah ? "di {$wilayah}" : 'Kabupaten Banyumas';
 
@@ -937,7 +924,7 @@ class MultiEngineLlmDriver implements LlmDriverInterface
                 "- **Total Seluruh Ternak:** **{$formattedGrandTotal} ekor**\n".
                 "- **Total Jantan:** {$formattedTotalJantan} ekor\n".
                 "- **Total Betina:** {$formattedTotalBetina} ekor\n\n".
-                "#### Rincian Populasi per Komoditas:\n";
+                ($breakdowns === [] ? 'Rincian komoditas belum tersedia.' : "#### Rincian Populasi per Komoditas:\n");
 
             $nomor = 1;
             foreach ($breakdowns as $b) {
@@ -964,8 +951,14 @@ class MultiEngineLlmDriver implements LlmDriverInterface
                 $penyakit = strtoupper((string) ($data['penyakit'] ?? 'PMK'));
 
                 // Handle county-wide Banyumas zonasi breakdown
-                if (! empty($data['ringkasan_zona']) || str_contains($wilayah, 'Seluruh Wilayah') || str_contains($wilayah, 'Kabupaten Banyumas')) {
-                    $ringkasan = (array) ($data['ringkasan_zona'] ?? ['merah' => 0, 'kuning' => 0, 'hijau' => 0]);
+                if (! isset($data['total_kasus_aktif'])) {
+                    return $unavailable;
+                }
+                if (isset($data['ringkasan_zona'])) {
+                    $ringkasan = $data['ringkasan_zona'];
+                    if (! isset($ringkasan['merah'], $ringkasan['kuning'], $ringkasan['hijau'])) {
+                        return $unavailable;
+                    }
                     $merah = (int) ($ringkasan['merah'] ?? 0);
                     $kuning = (int) ($ringkasan['kuning'] ?? 0);
                     $hijau = (int) ($ringkasan['hijau'] ?? 0);
@@ -985,8 +978,11 @@ class MultiEngineLlmDriver implements LlmDriverInterface
                         'Lalu lintas ternak rentan keluar-masuk wilayah zona merah dibatasi ketat dan wajib disertai Surat Keterangan Kesehatan Hewan (SKKH).';
                 }
 
-                $zona = strtoupper((string) ($data['status_zona'] ?? 'MERAH'));
-                $aktif = (int) ($data['total_kasus_aktif'] ?? 35);
+                $zona = strtoupper((string) ($data['status_zona'] ?? ''));
+                if (! in_array($zona, ['MERAH', 'KUNING', 'HIJAU'], true)) {
+                    return $unavailable;
+                }
+                $aktif = (int) $data['total_kasus_aktif'];
 
                 $rekomendasi = match ($zona) {
                     'MERAH' => 'Pengawasan ketat lalu lintas ternak, pembatasan operasional pasar hewan terpadu, dan desinfeksi berkala bio-portal.',
@@ -1004,26 +1000,29 @@ class MultiEngineLlmDriver implements LlmDriverInterface
             }
 
             if ($toolName === 'getStatistikKasus') {
-                $positif = (int) ($data['total_positif'] ?? 120);
-                $sembuh = (int) ($data['total_sembuh'] ?? 85);
-                $mati = (int) ($data['total_mati'] ?? 5);
-                $aktif = (int) ($data['total_aktif'] ?? ($positif - $sembuh - $mati));
+                if (! isset($data['total_positif'], $data['total_sembuh'], $data['total_mati'], $data['total_aktif'])) {
+                    return $unavailable;
+                }
+                $positif = (int) $data['total_positif'];
+                $sembuh = (int) $data['total_sembuh'];
+                $mati = (int) $data['total_mati'];
+                $aktif = (int) $data['total_aktif'];
 
                 return "### Rekapitulasi Statistik Kasus Penyakit Hewan\n\n".
                     "Berikut adalah ringkasan data kasus yang tercatat di basis data terpadu Banyumas:\n".
                     "- **Kasus Terkonfirmasi:** {$positif} ekor\n".
                     "- **Tingkat Kesembuhan:** {$sembuh} ekor\n".
-                    "- **Kematian / Pemotongan Bersyarat:** {$mati} ekor\n".
+                    "- **Kematian:** {$mati} ekor\n".
                     "- **Kasus Aktif Saat Ini:** **{$aktif} ekor**\n\n".
                     'Tindakan surveilans aktif dan isolasi terus dilakukan oleh petugas medik veteriner di lapangan guna memutus rantai penularan.';
             }
 
             if ($toolName === 'getPopulasiTernak') {
-                $komoditas = $data['komoditas'] ?? 'Sapi Potong';
+                $komoditas = $data['komoditas'] ?? 'Ternak';
                 $namaKecamatan = ! empty($data['nama_kecamatan']) ? (string) $data['nama_kecamatan'] : null;
-                $jantan = number_format((float) ($data['total_jantan'] ?? 4250), 0, ',', '.');
-                $betina = number_format((float) ($data['total_betina'] ?? 7820), 0, ',', '.');
-                $total = number_format((float) ($data['grand_total'] ?? 12070), 0, ',', '.');
+                $jantan = number_format((float) $data['total_jantan'], 0, ',', '.');
+                $betina = number_format((float) $data['total_betina'], 0, ',', '.');
+                $total = number_format((float) $data['grand_total'], 0, ',', '.');
 
                 $header = $namaKecamatan
                     ? "### Statistik Sebaran Populasi Komoditas: {$komoditas} ({$namaKecamatan})\n\n"
@@ -1061,7 +1060,7 @@ class MultiEngineLlmDriver implements LlmDriverInterface
             }
 
             if ($toolName === 'getFasilitasRph') {
-                $fasilitasData = $data['fasilitas'] ?? [];
+                $fasilitasData = $data['fasilitas'] ?? $data['daftar_rph'] ?? [];
                 if (! empty($fasilitasData) && is_array($fasilitasData)) {
                     $total = count($fasilitasData);
                     $output = "### Fasilitas Peternakan & Pemotongan Resmi Kabupaten Banyumas\n\n".
@@ -1069,12 +1068,13 @@ class MultiEngineLlmDriver implements LlmDriverInterface
 
                     foreach ($fasilitasData as $idx => $f) {
                         $no = $idx + 1;
-                        $nama = $f['nama_rph'] ?? 'Fasilitas Ternak';
-                        $tipe = $f['tipe_fasilitas'] ?? 'RPH';
-                        $kec = $f['nama_kecamatan'] ?? 'Banyumas';
+                        $nama = $f['nama_rph'] ?? $f['nama'] ?? 'Fasilitas Ternak';
+                        $tipe = $f['tipe_fasilitas'] ?? 'Fasilitas';
+                        $kec = $f['nama_kecamatan'] ?? $f['kecamatan'] ?? '-';
                         $alamat = $f['alamat_lengkap'] ?? '-';
-                        $status = $f['status_operasional'] ?? 'Aktif';
-                        $kapasitas = ! empty($f['kapasitas_potong_harian']) ? " | Kapasitas: {$f['kapasitas_potong_harian']} ekor/hari" : '';
+                        $status = $f['status_operasional'] ?? 'Belum terdata';
+                        $kapasitasHarian = $f['kapasitas_potong_harian'] ?? $f['kapasitas_harian'] ?? null;
+                        $kapasitas = $kapasitasHarian !== null ? " | Kapasitas: {$kapasitasHarian} ekor/hari" : '';
                         $output .= "{$no}. **{$nama}** [{$tipe}]\n".
                             "   - Alamat: {$alamat} (Kec. {$kec})\n".
                             "   - Status: {$status}{$kapasitas}\n";
@@ -1085,15 +1085,7 @@ class MultiEngineLlmDriver implements LlmDriverInterface
                     return $output;
                 }
 
-                return "### Fasilitas Peternakan Resmi Kabupaten Banyumas\n\n".
-                    "Pemerintah Kabupaten Banyumas mengoperasikan fasilitas peternakan dan Rumah Potong Hewan (RPH) resmi bersertifikasi Nomor Kontrol Veteriner (NKV) dan Halal:\n".
-                    "1. **RPH Banyumas (Purwokerto Barat)**: Jl. Bobosan, kapasitas 40 ekor/hari, fasilitas antemortem dan postmortem lengkap.\n".
-                    "2. **RPH Ajibarang**: Melayani wilayah barat Banyumas dengan standar sanitasi ASUH (Aman, Sehat, Utuh, Halal).\n".
-                    "3. **RPH Sokaraja**: Melayani pemotongan sapi dan kambing untuk area timur Banyumas.\n".
-                    "4. **Pasar Hewan Ajibarang**: Pusat perdagangan ternak ruminansia Banyumas Barat (Hari Pasaran: Pon & Wage).\n".
-                    "5. **Pasar Hewan Sokaraja**: Pusat perdagangan ternak Banyumas Timur (Hari Pasaran: Kliwon).\n".
-                    "6. **UPT Puskeswan Banyumas & Cilongok**: Layanan medik veteriner, vaksinasi, dan penerbitan SKKH.\n\n".
-                    'Seluruh pemotongan wajib melalui pemeriksaan kesehatan hewan oleh medik veteriner sebelum dan sesudah dipotong.';
+                return 'Belum ditemukan fasilitas peternakan yang sesuai dengan pencarian.';
             }
         }
 
@@ -1111,10 +1103,7 @@ class MultiEngineLlmDriver implements LlmDriverInterface
                 "3. **Tutup Lubang Alami:** Sumbat lubang hidung, mulut, dan anus ternak dengan kapas atau kain yang dibasahi desinfektan pekat.\n".
                 "4. **Penguburan Aman:** Kubur bangkai sedalam minimal 2 meter di lokasi kejadian, lapisi dasar dan atas kubur dengan kapur tohor (gamping).\n".
                 "5. **Segera Lapor:** Hubungi UPT Puskeswan terdekat untuk investigasi epidemiologi resmi.\n\n".
-                "#### Kontak Darurat Puskeswan Kabupaten Banyumas:\n".
-                "- **Puskeswan Purwokerto:** 0812-3456-7890\n".
-                "- **Puskeswan Ajibarang / Cilongok:** 0812-3456-7892\n".
-                '- **Puskeswan Sokaraja:** 0812-3456-7891';
+                'Kontak resmi tersedia di menu Hubungi CS Puskeswan.';
         }
 
         // D. Clinical Triage: Bloat / Timpani / Kembung
@@ -1133,7 +1122,7 @@ class MultiEngineLlmDriver implements LlmDriverInterface
                 "4. **Gerakkan Ternak:** Ajak ternak berjalan perlahan; jangan biarkan ternak berbaring rebah.\n".
                 "5. **Hentikan Rumput Basah:** Hindari pemberian rumput muda yang basah berembun atau legum berlebihan.\n".
                 "6. **Trokar Darurat:** Pada kondisi kritis darurat asfiksia, tindakan trokarisasi hanya boleh dilakukan oleh tenaga medis veteriner terlatih.\n\n".
-                'Segera hubungi dokter hewan Puskeswan (Hotline: 0812-3456-7892) jika kembung tidak mereda dalam 30 menit.';
+                'Segera hubungi dokter hewan Puskeswan jika kembung tidak mereda dalam 30 menit.';
         }
 
         // E. Clinical Triage: Scabies / Gudik
@@ -1203,7 +1192,7 @@ class MultiEngineLlmDriver implements LlmDriverInterface
                 "3. **Wilayah Asal Aman:** Ternak harus berasal dari kecamatan non-karantina (bukan zona merah aktif).\n".
                 "4. **Desinfeksi Kendaraan:** Armada truk pengangkut wajib disemprot larutan desinfektan sebelum ternak dimuat.\n".
                 "5. **Masa Berlaku:** SKKH berlaku selama 1 sampai 3 hari sejak tanggal diterbitkan untuk perjalanan ke wilayah tujuan.\n\n".
-                'Layanan pengurusan SKKH dapat dilakukan di UPT Puskeswan Purwokerto, Ajibarang, Sokaraja, Wangon, atau Tambak.';
+                'Silakan hubungi Puskeswan terdekat melalui menu Hubungi CS Puskeswan.';
         }
 
         // I. Fasilitas Pasar Hewan & Puskeswan
@@ -1211,18 +1200,7 @@ class MultiEngineLlmDriver implements LlmDriverInterface
             str_contains($lower, 'pasar hewan') || str_contains($lower, 'puskeswan') ||
             str_contains($lower, 'poskeswan')
         ) {
-            return "### Data UPT Puskeswan & Pasar Hewan Kabupaten Banyumas\n\n".
-                "Pemerintah Kabupaten Banyumas menyediakan fasilitas kesehatan dan perdagangan ternak resmi:\n\n".
-                "#### Jaringan UPT Puskeswan Banyumas:\n".
-                "- **Puskeswan Purwokerto:** Jl. Veteran, melayani area Purwokerto Raya. Hotline: 0812-3456-7890 (Drh. Danang)\n".
-                "- **Puskeswan Ajibarang / Cilongok:** Jl. Raya Ajibarang, melayani Banyumas Barat. Hotline: 0812-3456-7892 (Drh. Bambang Susanto)\n".
-                "- **Puskeswan Sokaraja:** Melayani area timur Banyumas. Hotline: 0812-3456-7891\n".
-                "- **Puskeswan Wangon:** Melayani wilayah barat-selatan Banyumas. Hotline: 0812-3456-7893\n".
-                "- **Puskeswan Tambak:** Melayani wilayah Banyumas tenggara. Hotline: 0812-3456-7894\n\n".
-                "#### Pasar Hewan Resmi:\n".
-                "- **Pasar Hewan Ajibarang:** Pasar ruminansia terbesar wilayah barat (Hari Pasaran: Pon & Wage).\n".
-                "- **Pasar Hewan Sokaraja:** Pusat perdagangan ternak ruminansia wilayah timur (Hari Pasaran: Kliwon).\n\n".
-                'Seluruh ternak yang masuk pasar hewan diawasi secara ketat oleh petugas dinas.';
+            return 'Untuk lokasi Puskeswan dan pasar hewan, aktifkan lapisan Fasilitas pada peta. Kontak resmi tersedia di menu Hubungi CS Puskeswan.';
         }
 
         // J. Navigasi WebGIS & Peta Choropleth
@@ -1234,9 +1212,9 @@ class MultiEngineLlmDriver implements LlmDriverInterface
             return "### Panduan Navigasi & Membaca Peta WebGIS TernakVerse\n\n".
                 "Portal WebGIS TernakVerse menampilkan status geospasial tematik peternakan di 27 kecamatan Kabupaten Banyumas:\n\n".
                 "#### 1. Membaca Peta Choropleth Zonasi:\n".
-                "- **Zona Merah:** Kecamatan berisiko tinggi (> 10 kasus aktif). Wilayah ini menerapkan pembatasan ketat lalu lintas ternak.\n".
-                "- **Zona Kuning:** Wilayah waspada (1-10 kasus aktif). Dilakukan surveilans klinis aktif dan percepatan vaksinasi.\n".
-                "- **Zona Hijau:** Wilayah aman (0 kasus aktif). Perdagangan ternak normal dengan tetap melengkapi SKKH.\n\n".
+                "- **Zona Merah:** Kasus aktif mencapai ambang bahaya.\n".
+                "- **Zona Kuning:** Kasus aktif mencapai ambang waspada dan masih di bawah ambang bahaya.\n".
+                "- **Zona Hijau:** Kasus aktif di bawah ambang waspada. Lihat legenda peta untuk ambang yang berlaku.\n\n".
                 "#### 2. Fitur Interaktif WebGIS:\n".
                 "- **Filter Penyakit & Komoditas:** Pilih layer PMK, LSD, atau komoditas sapi potong, perah, kambing, domba, dan unggas pada panel kontrol.\n".
                 "- **Klik Poligon Kecamatan:** Klik pada wilayah kecamatan untuk melihat popup statistik populasi, riwayat triwulan, dan kontak Puskeswan.\n".
@@ -1255,7 +1233,7 @@ class MultiEngineLlmDriver implements LlmDriverInterface
                 "2. **Cek Suhu & Rumen:** Priksa punapa awake benter (demam) utawi wetenge kembung (blenduk).\n".
                 "3. **Paringi Ombe Toya Anget:** Campur toya anget kaliyan gendhis abrit (gula aren) lan sakedhik sarem kangge mulihaken tenaga ternak.\n".
                 "4. **Pisah Kandang:** Candhak ternak ingkang gering wonten kandang kusus supados mboten nular.\n\n".
-                'Ampun diparingi obat kimia/antibiotik sembarangan. Mangga langsung kontak Puskeswan Banyumas (Hotline: 0812-3456-7892) supados dokter hewan enggal maringi tindakan.';
+                'Ampun diparingi obat kimia/antibiotik sembarangan. Mangga langsung kontak Puskeswan Banyumas supados dokter hewan enggal maringi tindakan.';
         }
 
         // L. Out-of-Scope (Coding, Politik, Resep Masakan Umum)
@@ -1287,13 +1265,7 @@ class MultiEngineLlmDriver implements LlmDriverInterface
                 "3. **Perawatan Suportif:** Berikan pakan lunak (rumput muda dicacah halus, bekatul hangat) dan air minum bersih yang dicampur gula merah/aren untuk menjaga energi tubuh.\n".
                 "4. **Perawatan Luka Lokal:** Oleskan larutan gliserin atau boraks gliserin pada lesi bibir/lidah secara hati-hati.\n".
                 "5. **Peringatan Kritis:** **DILARANG KERAS** memberikan antibiotik sembarangan tanpa resep/petunjuk dokter hewan berwenang!\n\n".
-                "#### Kontak Darurat Puskeswan Kabupaten Banyumas:\n".
-                "- **Puskeswan Purwokerto:** 0812-3456-7890 (Purwokerto Utara, Selatan, Barat, Timur)\n".
-                "- **Puskeswan Ajibarang:** 0812-3456-7892 (Ajibarang, Cilongok, Pekuncen, Gumelar)\n".
-                "- **Puskeswan Sokaraja:** 0812-3456-7891 (Sokaraja, Banyumas, Kalibagor, Patikraja)\n".
-                "- **Puskeswan Wangon:** 0812-3456-7893 (Wangon, Jatilawang, Rawalo, Lumbir)\n".
-                "- **Puskeswan Tambak:** 0812-3456-7894 (Tambak, Sumpiuh, Kemranjen)\n\n".
-                'Segera hubungi Puskeswan di atas agar petugas medik veteriner dapat melakukan inspeksi dan penanganan resmi di lokasi.';
+                'Hubungi Puskeswan terdekat melalui menu Hubungi CS Puskeswan.';
         }
 
         // N. Clinical Triage: Warning (WASPADA) LSD / Parasit Kulit
@@ -1368,7 +1340,7 @@ class MultiEngineLlmDriver implements LlmDriverInterface
 
                 return [
                     'name' => $messages[$i]['name'] ?? '',
-                    'data' => $data ?: [],
+                    'data' => is_array($data) ? $data : [],
                 ];
             }
         }
@@ -1404,6 +1376,7 @@ class MultiEngineLlmDriver implements LlmDriverInterface
      */
     protected function detectKecamatan(string $text): ?string
     {
+        $text = (string) preg_replace('/\bKabupaten\s+Banyumas\b/i', '', $text);
         foreach ($this->kecamatanList as $kec) {
             if (stripos($text, $kec) !== false) {
                 return $kec;

@@ -1,6 +1,6 @@
 import { ref, computed, watch, onMounted, provide, type Ref, type ComputedRef } from 'vue';
 import { router, usePage } from '@inertiajs/vue3';
-import { KECAMATAN_LIST, type KecamatanData } from '../../../data/banyumasData';
+import { KECAMATAN_LIST, type ConversionFactorsPolicy, type KecamatanData } from '../../../data/banyumasData';
 import { getCsrfToken, refreshCsrfToken } from '../../../lib/csrf';
 import { usePermissions } from '../usePermissions';
 import type { User } from '../../../types/auth';
@@ -383,8 +383,8 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
     const isSidebarCollapsed = ref(false);
 
     // State Analitik & Periode (Sinkron dengan konteks portal)
-    const selectedTahun = ref<number>(2026);
-    const selectedTriwulan = ref<string>('TW2');
+    const selectedTahun = ref<number>(new Date().getFullYear());
+    const selectedTriwulan = ref<string>(`TW${Math.floor(new Date().getMonth() / 3) + 1}`);
     const selectedMetric = ref<string>('sapi_potong');
     const activeKategori = ref<'Populasi' | 'Produksi' | 'Penyakit' | 'Fasilitas'>('Populasi');
     const selectedKecamatanId = ref<string | null>(null);
@@ -425,6 +425,8 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
     const yearGeoMetadata = ref<{
         tahun?: number | string;
         available_years?: number[];
+        updated_at?: string;
+        conversion_factors?: ConversionFactorsPolicy;
         ews_thresholds?: {
             ambang_kuning_min?: number;
             ambang_kuning_maks?: number;
@@ -451,7 +453,10 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
         const currentYear = new Date().getFullYear();
         return [currentYear, currentYear - 1, currentYear - 2];
     });
+    const mapUpdatedAt = computed(() => yearGeoMetadata.value?.updated_at);
+    provide('adminConversionFactors', computed(() => yearGeoMetadata.value?.conversion_factors));
     provide('adminAvailableYears', availableYears);
+    provide('adminActiveYearFilter', activeYearFilter);
     const kpiGrowth = computed(() => yearGeoMetadata.value?.kpi_growth ?? null);
     provide('adminKpiGrowth', kpiGrowth);
     const isFetchingYearGeo = ref(false);
@@ -605,7 +610,7 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
 
             const pmk = toFiniteNumber(keswan?.kasus_pmk, 0);
             const lsd = toFiniteNumber(keswan?.kasus_lsd, 0);
-            const kasusTotal = toFiniteNumber(keswan?.total_kasus ?? keswan?.kasus_aktif, pmk + lsd);
+            const kasusTotal = toFiniteNumber(keswan?.kasus_aktif ?? keswan?.total_kasus, pmk + lsd);
             const poskeswan = toFiniteNumber(props.poskeswan ?? props.fasilitas?.poskeswan, 0);
             const rph = toFiniteNumber(props.rph ?? props.fasilitas?.rph, 0);
             const pasarHewan = toFiniteNumber(props.pasar_hewan ?? props.fasilitas?.pasar_hewan, 0);
@@ -654,7 +659,7 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
                     ? toFiniteNumber(props.luas_wilayah_km2, k.luas_wilayah_km2 ?? 0)
                     : k.luas_wilayah_km2,
                 last_updated: props.last_updated ?? undefined,
-                kasus_tahun: Number.isFinite(rawYear) && rawYear > 2000 ? rawYear : (k.kasus_tahun ?? 2026),
+                kasus_tahun: Number.isFinite(rawYear) && rawYear > 2000 ? rawYear : (activeYearFilter.value === 'all' ? undefined : activeYearFilter.value),
                 tahun: activeYearFilter.value === 'all' ? undefined : activeYearFilter.value,
             };
         });
@@ -1270,22 +1275,22 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
         desa_has_disease_record: null,
         zona: 'aman',
         kategori_utama: 'Sapi Potong',
-        tahun: 2026,
-        triwulan: 3,
-        sapi_potong: 1000,
-        sapi_perah: 150,
-        kambing: 1200,
+        tahun: selectedTahun.value,
+        triwulan: parseTriwulanNumber(selectedTriwulan.value),
+        sapi_potong: 0,
+        sapi_perah: 0,
+        kambing: 0,
         kambing_perah: 0,
-        domba: 300,
-        ayam_broiler: 5000,
+        domba: 0,
+        ayam_broiler: 0,
         ayam_petelur: 0,
-        susu_liter: 450,
-        daging_sapi: 6000,
+        susu_liter: 0,
+        daging_sapi: 0,
         pmk: 0,
         lsd: 0,
-        poskeswan: 1,
+        poskeswan: 0,
         luas_hmt_ha: 0,
-        catatan: 'Data telah diverifikasi oleh Petugas Medik Veteriner Dinas Pertanian Banyumas.',
+        catatan: '',
     });
 
     function startCreateNew(): void {
@@ -1335,9 +1340,9 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
             desa_has_population_record: null,
             desa_has_disease_record: null,
             zona: kec.zona,
-            kategori_utama: kec.sapi_perah > 100 ? 'Sapi Perah' : 'Sapi Potong',
-            tahun: kec.tahun ?? 2026,
-            triwulan: kec.triwulan ?? 3,
+            kategori_utama: kec.sapi_perah > kec.sapi_potong ? 'Sapi Perah' : 'Sapi Potong',
+            tahun: kec.tahun ?? selectedTahun.value,
+            triwulan: kec.triwulan ?? parseTriwulanNumber(selectedTriwulan.value),
             sapi_potong: kec.sapi_potong,
             sapi_perah: kec.sapi_perah,
             kambing: kec.kambing,
@@ -2093,6 +2098,20 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
                     applyServerKecamatanZoning(returnedDetails);
                 }
                 dataVersion.value++;
+            } else {
+                if (yearGeoMetadata.value) {
+                    yearGeoMetadata.value = {
+                        ...yearGeoMetadata.value,
+                        ews_thresholds: {
+                            ...yearGeoMetadata.value.ews_thresholds,
+                            ambang_kuning_min: ewsParams.value.ambangKuningMin ?? 1,
+                            ambang_kuning_maks: ewsParams.value.ambangKuningMaks,
+                            ambang_merah_min: ewsParams.value.ambangMerahMin,
+                            jendela_hari_aktif: ewsParams.value.jendelaHari,
+                        },
+                    };
+                }
+                void fetchKecamatanByYear(activeYearFilter.value, dashboardTriwulan.value);
             }
 
             auditLogs.value.unshift({
@@ -2349,6 +2368,7 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
         activeYearFilter,
         availableYears,
         isFetchingYearGeo,
+        mapUpdatedAt,
         fetchKecamatanByYear,
         handleYearFilter,
         dataVersion,

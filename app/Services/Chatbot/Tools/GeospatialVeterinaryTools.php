@@ -112,7 +112,7 @@ class GetStatusZonasiTool implements ChatbotToolInterface
                 ],
                 'tahun' => [
                     'type' => 'integer',
-                    'description' => 'Tahun snapshot data, misalnya: 2026.',
+                    'description' => 'Tahun snapshot data. Kosongkan untuk memilih snapshot terbaru.',
                 ],
             ],
             'required' => [],

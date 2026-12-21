@@ -7,6 +7,7 @@ use App\Http\Controllers\Internal\RbacManagementController;
 use App\Http\Middleware\EnsurePermission;
 use App\Http\Middleware\EnsureUserRole;
 use App\Models\AuditLog;
+use App\Services\DinasAnalyticsService;
 use App\Services\ZoningEngineService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -125,13 +126,18 @@ Route::middleware([EnsureUserRole::class.':superadmin,admin,admin_dinas,staff,st
             ->middleware(EnsurePermission::class.':ews.manage_threshold');
         Route::match(['post', 'put'], '/ews/parameters', [AdminDataController::class, 'updateParameters'])
             ->middleware(EnsurePermission::class.':ews.manage_threshold');
-        Route::post('/ews/kalkulasi-ulang', fn (Request $request, ZoningEngineService $eng) => response()->json([
-            'status' => 'success',
-            'data' => $eng->recalculateActivePeriods(
+        Route::post('/ews/kalkulasi-ulang', function (Request $request, ZoningEngineService $eng) {
+            $summary = $eng->recalculateActivePeriods(
                 $request->integer('tahun') ?: null,
                 $request->integer('triwulan') ?: null
-            ),
-        ]))->middleware(EnsurePermission::class.':ews.recalculate');
+            );
+            DinasAnalyticsService::invalidateDashboardCaches();
+
+            return response()->json([
+                'status' => 'success',
+                'data' => $summary,
+            ]);
+        })->middleware(EnsurePermission::class.':ews.recalculate');
 
         // Master Data Management Routes — Operasional Lapangan
         Route::prefix('master-data')->group(function () {

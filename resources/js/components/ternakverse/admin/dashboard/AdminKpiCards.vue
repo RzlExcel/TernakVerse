@@ -10,7 +10,7 @@ import {
 } from 'lucide-vue-next';
 import type { KecamatanData } from '../../../../data/banyumasData';
 import type { RphFacility as RphItem } from '../../../../composables/ternakverse/admin/useAdminPortal';
-import { KECAMATAN_LIST, formatAngka } from '../../../../data/banyumasData';
+import { formatAngka } from '../../../../data/banyumasData';
 import { usePermissions } from '../../../../composables/ternakverse/usePermissions';
 
 export interface KpiCardItem {
@@ -127,11 +127,7 @@ function handleCardClick(card: KpiCardItem): void {
     emit('selectCard', card.id);
 }
 
-const activeList = computed<KecamatanData[]>(() => {
-    return props.kecamatanList && props.kecamatanList.length > 0
-        ? props.kecamatanList
-        : KECAMATAN_LIST;
-});
+const activeList = computed<KecamatanData[]>(() => props.kecamatanList ?? []);
 
 // Card 1: Total Populasi
 const totalPopulasi = computed(() => {
@@ -236,13 +232,16 @@ const dynamicCards = computed<KpiCardItem[]>(() => {
         prodSuffix = `• ${formatAngka(totalSusu.value)} L susu (${resolvedYear})`;
     }
 
-    let diseaseTrend = 'Waspada EWS';
+    const ewsLabel = activeList.value.some(k => k.zona === 'bahaya')
+        ? 'Bahaya EWS'
+        : activeList.value.some(k => k.zona === 'waspada') ? 'Waspada EWS' : 'Pemantauan EWS';
+    let diseaseTrend = ewsLabel;
     let diseaseSuffix = `• ${totalPmk.value} PMK • ${totalLsd.value} LSD aktif`;
     if (isAllPeriod) {
         diseaseTrend = 'Akumulasi Kasus';
         diseaseSuffix = `• ${totalPmk.value} PMK • ${totalLsd.value} LSD (${archiveRangeLabel.value})`;
     } else if (isHistoricalYear) {
-        diseaseTrend = `Waspada EWS (${resolvedYear})`;
+        diseaseTrend = `${ewsLabel} (${resolvedYear})`;
         diseaseSuffix = `• ${totalPmk.value} PMK • ${totalLsd.value} LSD aktif`;
     }
 

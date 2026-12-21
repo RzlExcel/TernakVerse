@@ -139,8 +139,9 @@ class CarryingCapacityService
      *     status_label: string
      * }
      */
-    public function calculateKecamatan(int $kecamatanId, int $tahun = 2026, ?int $triwulan = 3): array
+    public function calculateKecamatan(int $kecamatanId, ?int $tahun = null, ?int $triwulan = null): array
     {
+        $tahun ??= (int) date('Y');
         $kecamatan = DB::table('kecamatan')->where('id', $kecamatanId)->first();
         $namaKecamatan = $kecamatan ? (string) $kecamatan->nama_kecamatan : "Kecamatan #{$kecamatanId}";
         $luasHmtHa = ($kecamatan !== null && $kecamatan->luas_hmt_ha !== null)
@@ -199,22 +200,21 @@ class CarryingCapacityService
      *     by_kecamatan: list<array<string, mixed>>
      * }
      */
-    public function calculateKabupaten(int $tahun = 2026, ?int $triwulan = 3): array
+    public function calculateKabupaten(?int $tahun = null, ?int $triwulan = null): array
     {
+        $tahun ??= (int) date('Y');
         $kecamatans = DB::table('kecamatan')->orderBy('id')->get();
 
         $hmtMultiplier = $this->getHmtMultiplier();
 
         if ($kecamatans->isEmpty()) {
-            $fallbackKapasitas = round(2700.0 * $hmtMultiplier, 2);
-
             return [
                 'total_st' => 0.0,
-                'luas_hmt_ha' => 2700.0,
-                'kapasitas_tampung_st' => $fallbackKapasitas,
-                'indeks' => $fallbackKapasitas,
-                'status' => 'SURPLUS',
-                'status_label' => 'Surplus Pakan Hijauan',
+                'luas_hmt_ha' => 0.0,
+                'kapasitas_tampung_st' => 0.0,
+                'indeks' => 0.0,
+                'status' => 'UNAVAILABLE',
+                'status_label' => 'Data kecamatan belum tersedia',
                 'by_kecamatan' => [],
             ];
         }

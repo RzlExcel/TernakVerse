@@ -11,14 +11,14 @@ import {
     formatAngka,
     calculateQuantiles,
     getClassLevel,
-    KECAMATAN_LIST,
     DEFAULT_CONVERSION_FACTORS,
+    resolveEwsThresholds,
     DEFAULT_5TIER_INTERVALS,
     getIntervalsByCategory,
     resolveThematicTier,
     formatThematicRange,
 } from '../../data/banyumasData';
-import { getDesaByKecamatan, getDesaStatus, type DesaData } from '../../data/banyumasDesaData';
+import { getDesaStatus, type DesaData } from '../../data/banyumasDesaData';
 import {
     X,
     ExternalLink,
@@ -67,10 +67,7 @@ const searchDesaQuery = ref('');
 
 // Data Desa & Kelurahan di Kecamatan ini
 const desaList = computed(() => {
-    if (Array.isArray(props.desaList)) {
-        return props.desaList;
-    }
-    return getDesaByKecamatan(props.kecamatan.id);
+    return props.desaList ?? [];
 });
 
 const filteredDesaList = computed(() => {
@@ -258,12 +255,7 @@ const activeConversionFactors = computed<ConversionFactorsPolicy>(() => ({
     hmt_multiplier: props.conversionFactors?.hmt_multiplier ?? DEFAULT_CONVERSION_FACTORS.hmt_multiplier,
 }));
 
-const activeEwsThresholds = computed<EwsThresholdPolicy>(() => ({
-    jendela_hari_aktif: props.ewsThresholds?.jendela_hari_aktif ?? 14,
-    ambang_kuning_maks: props.ewsThresholds?.ambang_kuning_maks ?? 5,
-    ambang_merah_min: props.ewsThresholds?.ambang_merah_min ?? 6,
-    penyakit_kode: props.ewsThresholds?.penyakit_kode ?? 'PMK & LSD',
-}));
+const activeEwsThresholds = computed(() => resolveEwsThresholds(props.ewsThresholds));
 
 function getMetricAliasKeys(metricId: string): string[] {
     if (metricId === 'ayam_petelur') return ['ayam_petelur', 'ayam_telur'];
@@ -326,8 +318,7 @@ const qualitativeStatus = computed(() => {
         }
     }
 
-    const listForQuantiles =
-        props.kecamatanList && props.kecamatanList.length > 0 ? props.kecamatanList : KECAMATAN_LIST;
+    const listForQuantiles = props.kecamatanList ?? [];
     const quantiles = calculateQuantiles(listForQuantiles, props.selectedMetric.id);
     const lvl = getClassLevel(activeValue.value, quantiles);
     const labels = [
@@ -351,7 +342,7 @@ function getPublicCategoryTier(value: number, medMin: number, highMin: number): 
 }
 
 function getDesaPublicStatus(d: DesaData): { label: string; badgeClass: string } {
-    const status = getDesaStatus(d);
+    const status = getDesaStatus(d, props.ewsThresholds);
     if (status === 'bahaya') {
         return { label: 'Bahaya', badgeClass: 'bg-[#DC625F]/15 text-[#DC625F] border-[#DC625F]/40' };
     }
@@ -517,10 +508,10 @@ const carryingCapacity = computed(() => {
                     <div
                         class="px-2.5 py-1 rounded-md border text-xs font-semibold flex items-center gap-1.5 shrink-0"
                         :class="zonaConfig.badgeClass"
-                        :title="`Status Zona Penyakit (Tahun ${kecamatan.kasus_tahun || kecamatan.tahun || 2026})`"
+                        :title="`Status Zona Penyakit (Tahun ${kecamatan.kasus_tahun || kecamatan.tahun || '—'})`"
                     >
                         <span class="w-1.5 h-1.5 rounded-full bg-current"></span>
-                        <span>{{ zonaConfig.label }} · {{ kecamatan.kasus_tahun || kecamatan.tahun || 2026 }}</span>
+                        <span>{{ zonaConfig.label }} · {{ kecamatan.kasus_tahun || kecamatan.tahun || '—' }}</span>
                     </div>
                 </div>
 
@@ -528,7 +519,7 @@ const carryingCapacity = computed(() => {
                 <div class="dark:bg-[#181C1A] bg-[#F4F5F2] border dark:border-[#242B28] border-[#E0E4DD] rounded-lg p-3 flex flex-col gap-1">
                     <div class="flex items-center justify-between text-xs">
                         <span class="dark:text-[#B8C0BC] text-[#5F675D] font-medium">
-                            {{ selectedMetric.kategori === 'Populasi' ? 'Populasi Ternak' : selectedMetric.kategori === 'Penyakit' ? `${selectedMetric.label} (Tahun ${kecamatan.kasus_tahun || kecamatan.tahun || 2026})` : selectedMetric.label }}
+                            {{ selectedMetric.kategori === 'Populasi' ? 'Populasi Ternak' : selectedMetric.kategori === 'Penyakit' ? `${selectedMetric.label} (Tahun ${kecamatan.kasus_tahun || kecamatan.tahun || '—'})` : selectedMetric.label }}
                         </span>
                         <span class="dark:text-[#00D084] text-[#171B17] font-semibold">
                             {{ selectedMetric.label }}
@@ -895,7 +886,7 @@ const carryingCapacity = computed(() => {
                 <!-- Section Status Wilayah (Penyakit) -->
                 <div class="pt-2 border-t dark:border-[#1E1E1E] border-[#E0E4DD]">
                     <div class="text-xs font-semibold tracking-normal dark:text-[#B3B3B3] text-[#6E776D] mb-1.5">
-                        Status Wilayah Penyakit (Tahun {{ kecamatan.kasus_tahun || kecamatan.tahun || 2026 }})
+                        Status Wilayah Penyakit (Tahun {{ kecamatan.kasus_tahun || kecamatan.tahun || '—' }})
                     </div>
                     <div class="space-y-1">
                         <div class="flex items-center justify-between text-xs py-0.5">
@@ -926,7 +917,7 @@ const carryingCapacity = computed(() => {
             <!-- Content Tab: Penyakit -->
             <div v-else-if="activeRuleTab === 'Penyakit'" class="space-y-2 text-xs">
                 <div class="text-xs font-semibold tracking-normal dark:text-[#B3B3B3] text-[#6E776D]">
-                    Protokol EWS {{ activeEwsThresholds.penyakit_kode }} (Tahun {{ kecamatan.kasus_tahun || kecamatan.tahun || 2026 }})
+                    Protokol EWS {{ activeEwsThresholds.penyakit_kode }} (Tahun {{ kecamatan.kasus_tahun || kecamatan.tahun || '—' }})
                 </div>
                 <div class="p-2.5 rounded-xl dark:bg-[#181818] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] space-y-1.5">
                     <div class="flex items-center gap-1.5 text-[#DC625F] font-semibold text-[11px]">

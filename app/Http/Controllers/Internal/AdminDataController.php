@@ -768,6 +768,8 @@ class AdminDataController extends Controller
             );
         }
 
+        DinasAnalyticsService::invalidateDashboardCaches();
+
         return response()->json([
             'status' => 'success',
             'message' => $canRecalculate

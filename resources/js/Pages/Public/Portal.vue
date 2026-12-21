@@ -151,8 +151,8 @@ function sanitizePublicDesa(d: DesaData): PublicDesaEntry {
 // State Metrik & Wilayah Aktif
 const activeKategori = ref<'Populasi' | 'Produksi' | 'Penyakit' | 'Fasilitas'>('Populasi');
 const selectedMetric = ref<MetricDefinition>(METRIC_LIST[0]);
-const kecamatanList = ref<KecamatanData[]>(KECAMATAN_LIST.map(sanitizePublicKecamatan));
-const publicDesaList = ref<PublicDesaEntry[]>(BANYUMAS_DESA_LIST.map(sanitizePublicDesa));
+const kecamatanList = ref<KecamatanData[]>([]);
+const publicDesaList = ref<PublicDesaEntry[]>([]);
 const thematicIntervals = ref<ThematicIntervalItem[] | undefined>(undefined);
 const ewsThresholds = ref<EwsThresholdPolicy | undefined>(undefined);
 const facilities = ref<Array<Record<string, any> & { id: string | number; lat: number; lng: number }>>([]);
@@ -399,6 +399,7 @@ async function syncPublicPortalFromDb(): Promise<void> {
                     ? Number(jendelaRaw)
                     : undefined;
             ewsThresholds.value = {
+                ambang_kuning_min: Number(rawEws.ambang_kuning_min ?? 1),
                 ambang_kuning_maks: kuningMaks,
                 ambang_merah_min: merahMin,
                 ...(jendelaHari !== undefined ? { jendela_hari_aktif: jendelaHari } : {}),
@@ -416,7 +417,7 @@ async function syncPublicPortalFromDb(): Promise<void> {
         kualitatifData?.metadata?.updated_at?.slice(0, 10) ??
         zonasiData?.metadata?.updated_at?.slice(0, 10);
 
-    kecamatanList.value = kecamatanList.value.map(base => {
+    kecamatanList.value = KECAMATAN_LIST.flatMap(base => {
         const k = sanitizePublicKecamatan(base);
         const kKode = normalizeKodeKec(k.kode_kec);
         const kNama = normalizeNamaKec(k.nama);
@@ -438,11 +439,12 @@ async function syncPublicPortalFromDb(): Promise<void> {
         });
 
         const statusZona = qMatch?.status_zonasi_ews ?? zMatch?.properties?.status_zona;
+        if (!statusZona) return [];
         const dbArea = zMatch?.properties?.luas_wilayah_km2;
 
         return {
             ...k,
-            zona: statusZona ? mapPublicZona(statusZona) : k.zona,
+            zona: mapPublicZona(statusZona),
             luas_wilayah_km2: typeof dbArea === 'number' && dbArea > 0 ? dbArea : k.luas_wilayah_km2,
             kasus_tahun: Number(zMatch?.properties?.tahun ?? zonasiData?.metadata?.tahun ?? 0),
             qualitative_tiers: qMatch?.qualitative_tiers ?? k.qualitative_tiers,
@@ -459,16 +461,20 @@ async function syncPublicPortalFromDb(): Promise<void> {
         const byNama = new Map<string, typeof qualDesaList[number]>();
         for (const item of qualDesaList) {
             const kode = normalizeKodeKec(item.kode_desa);
+            const kecKey = normalizeKodeKec(item.kode_kecamatan) || (kode.length >= 6 ? kode.slice(0, 6) : '') || String(item.kecamatan_id ?? '').trim().toLowerCase();
             const nama = normalizeNamaDesa(item.nama_desa);
             if (kode) byKode.set(kode, item);
-            if (nama) byNama.set(nama, item);
+            if (kecKey && nama) byNama.set(`${kecKey}:${nama}`, item);
         }
 
-        publicDesaList.value = BANYUMAS_DESA_LIST.map(base => {
+        publicDesaList.value = BANYUMAS_DESA_LIST.flatMap(base => {
             const d = sanitizePublicDesa(base);
-            const match = byKode.get(normalizeKodeKec(d.kode_kd)) ?? byNama.get(normalizeNamaDesa(d.nama));
-            if (!match) return d;
-            const statusEws = match.status_zonasi_ews ? String(match.status_zonasi_ews).toUpperCase() : 'HIJAU';
+            const dKode = normalizeKodeKec(d.kode_kd);
+            const dKecKey = normalizeKodeKec(d.kode_kec) || (dKode.length >= 6 ? dKode.slice(0, 6) : '') || String(d.kecamatan_id ?? '').trim().toLowerCase();
+            const dNama = normalizeNamaDesa(d.nama);
+            const match = byKode.get(dKode) ?? (dKecKey && dNama ? byNama.get(`${dKecKey}:${dNama}`) : undefined);
+            if (!match?.status_zonasi_ews) return [];
+            const statusEws = match.status_zonasi_ews.toUpperCase();
             return {
                 ...d,
                 status_zonasi_ews: statusEws,
@@ -496,6 +502,7 @@ onBeforeUnmount(() => {
     <!-- 100vh FIXED GEOSPATIAL COMMAND CENTER APPLICATION SHELL -->
     <div class="portal-viewport-shell h-screen w-screen overflow-hidden dark:bg-[#090909] bg-[#FFFFFF] dark:text-[#F5F5F5] text-[#171B17] flex flex-col font-ui antialiased selection:bg-neutral-800 selection:text-white dark:selection:bg-emerald-500 dark:selection:text-slate-950 transition-colors">
         
+        <slot />
         <!-- TOP COMMAND BAR (WebGisHeader) -->
         <WebGisHeader
             v-model:mapEngine="mapEngine"
@@ -544,6 +551,7 @@ onBeforeUnmount(() => {
                     :facilities="facilities"
                     :kecamatan-list="kecamatanList"
                     :desa-list="publicDesaList"
+                    :ews-thresholds="ewsThresholds"
                     :thematic-intervals="thematicIntervals"
                     @select-kecamatan="handleSelectKecamatan"
                     @select-desa="handleSelectDesa"

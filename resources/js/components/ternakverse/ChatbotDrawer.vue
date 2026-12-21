@@ -187,9 +187,11 @@ const messages = ref<ChatMessage[]>([createWelcomeMessage()]);
 
 // Adaptive Action Chips (Quick prompt suggestions)
 const actionChips = computed<QuickPrompt[]>(() => {
+    const years = props.kecamatanList.map(k => k.kasus_tahun || k.tahun || 0);
+    const year = Math.max(0, ...years) || new Date().getFullYear();
     return [
         { label: 'Zonasi PMK Cilongok', prompt: 'Cek status zonasi PMK di Kecamatan Cilongok' },
-        { label: 'Statistik Kasus 2026', prompt: 'Bagaimana data statistik kasus PMK terkini tahun 2026 di Kabupaten Banyumas?' },
+        { label: `Statistik Kasus ${year}`, prompt: `Bagaimana statistik kasus PMK tahun ${year} di Kabupaten Banyumas?` },
         { label: 'Sapi Demam & Liur Berbusa', prompt: 'Sapi mengalami demam tinggi dan air liur berbusa, apa indikasi penyakit dan langkah penanganannya?' },
         { label: 'RPH Resmi Banyumas', prompt: 'Di mana fasilitas Rumah Potong Hewan (RPH) resmi terdekat di Banyumas?' },
         { label: 'Populasi Sapi Perah', prompt: 'Berapa sebaran dan total populasi sapi perah di Banyumas saat ini?' },

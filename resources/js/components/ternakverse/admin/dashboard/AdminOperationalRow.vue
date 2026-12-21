@@ -29,7 +29,7 @@ export interface EwsNotificationItem {
 
 export interface AdminOperationalRowProps {
     auditLogs?: AuditLogItem[];
-    kecamatanList?: KecamatanData[];
+    kecamatanList?: (KecamatanData & { is_unhydrated?: boolean })[];
     activities?: ActivityRow[];
     feedItems?: HistoryFeedItem[];
     ewsAlerts?: EwsNotificationItem[];
@@ -75,7 +75,9 @@ const emit = defineEmits<{
     (e: 'selectTab', tab: string): void;
 }>();
 
-const liveSyncTimestamp = formatIndonesianTimestamp(new Date(), true);
+const loadedCount = computed(() =>
+    props.kecamatanList.filter(k => !k.is_unhydrated).length
+);
 
 function mapActionLabel(action: AuditLogItem['action']): string {
     switch (action) {
@@ -176,11 +178,11 @@ const resolvedEwsAlerts = computed<EwsNotificationItem[]>(() => {
             })
             .slice(0, 3)
             .map(k => {
-                const total = k.pmk + k.lsd;
+                const total = k.kasus_total ?? (k.pmk + k.lsd);
                 const isDanger = k.zona === 'bahaya';
                 return {
                     title: `${isDanger ? 'Zona Merah' : 'Zona Waspada'}: Kec. ${k.nama} (${total} kasus)`,
-                    timestamp: k.last_updated || liveSyncTimestamp,
+                    timestamp: k.last_updated || 'Waktu belum tersedia',
                     status: isDanger ? 'Kritis' : 'Waspada',
                     statusBadgeClass: isDanger
                         ? 'dark:bg-[#DC625F]/15 dark:text-[#DC625F] dark:border-[#DC625F]/30 bg-rose-50 text-rose-800 border border-rose-200 text-[10px] px-2 py-0.5 rounded font-bold'
@@ -379,7 +381,7 @@ const resolvedEwsAlerts = computed<EwsNotificationItem[]>(() => {
                             Status Sinkronisasi
                         </h4>
                         <p class="text-[11px] dark:text-[#858585] text-[#737B71]">
-                            Semua data telah tersinkronisasi
+                            Kecamatan dengan data dari server
                         </p>
                     </div>
                     <div class="w-7 h-7 rounded-lg dark:bg-[#181818] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] text-[#00D084] flex items-center justify-center flex-shrink-0">
@@ -387,26 +389,19 @@ const resolvedEwsAlerts = computed<EwsNotificationItem[]>(() => {
                     </div>
                 </div>
 
-                <!-- Success Status Pill -->
-                <div class="dark:bg-[#00D084]/15 dark:text-[#00D084] dark:border-[#00D084]/30 bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs px-2.5 py-1 rounded-md font-semibold flex items-center gap-1.5 w-fit my-2">
-                    <span class="text-[#00D084] font-bold">&#10004;</span>
-                    <span>Sinkronisasi Berhasil</span>
+                <div class="flex justify-between items-center gap-3 my-2 text-sm" role="status">
+                    <span>{{ loadedCount ? 'Data dimuat' : 'Data belum tersedia' }}</span>
+                    <span v-if="props.kecamatanList.length" class="font-mono tabular-nums">
+                        {{ loadedCount }}/{{ props.kecamatanList.length }}
+                    </span>
                 </div>
-
-                <!-- Progress Bar -->
-                <div class="w-full h-2 rounded-full dark:bg-[#181818] bg-[#E4E8E1] overflow-hidden">
-                    <div class="h-full bg-[#00D084] rounded-full w-full"></div>
-                </div>
-
-                <!-- Text Label -->
-                <div class="text-right mt-1">
-                    <span class="font-mono tabular-nums text-xs dark:text-[#858585] text-[#737B71]">100%</span>
-                </div>
-
-                <!-- Footer -->
-                <p class="text-[11px] dark:text-[#858585] text-[#737B71] font-mono mt-1">
-                    Terakhir sync: {{ liveSyncTimestamp }}
-                </p>
+                <progress
+                    v-if="props.kecamatanList.length"
+                    class="w-full h-2 accent-emerald-500"
+                    :value="loadedCount"
+                    :max="props.kecamatanList.length"
+                    aria-label="Kecamatan dengan data dari server"
+                />
             </div>
 
             <!-- Bottom Widget: Notifikasi EWS -->

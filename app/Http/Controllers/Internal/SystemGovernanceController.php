@@ -1238,6 +1238,7 @@ class SystemGovernanceController extends Controller
                 'session_lifetime_minutes' => $sessionLifetime,
                 'session_timeout_minutes' => $sessionLifetime,
                 'two_factor_required' => $twoFactorRequired,
+                'force_2fa' => $twoFactorRequired,
                 'enforce_2fa_superadmin' => $twoFactorRequired,
                 'password_min_length' => (int) $this->governanceService->get('security.password_min_length', 8),
                 'ip_whitelist_enforced' => (bool) $this->governanceService->get('security.ip_whitelist_enforced', false),
@@ -1252,18 +1253,20 @@ class SystemGovernanceController extends Controller
     {
         $validated = $request->validate([
             'max_login_attempts' => ['sometimes', 'integer', 'min:1', 'max:100'],
-            'session_lifetime_minutes' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:43200'],
-            'session_timeout_minutes' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:43200'],
+            'session_lifetime_minutes' => ['sometimes', 'nullable', 'integer', 'min:5', 'max:43200'],
+            'session_timeout_minutes' => ['sometimes', 'nullable', 'integer', 'min:5', 'max:43200'],
             'two_factor_required' => ['sometimes', 'nullable', 'boolean'],
             'force_2fa' => ['sometimes', 'nullable', 'boolean'],
+            'enforce_2fa_superadmin' => ['sometimes', 'nullable', 'boolean'],
             'password_min_length' => ['sometimes', 'integer', 'min:6', 'max:128'],
             'ip_whitelist_enforced' => ['sometimes', 'boolean'],
             'security' => ['sometimes', 'array'],
             'security.max_login_attempts' => ['sometimes', 'integer', 'min:1', 'max:100'],
-            'security.session_lifetime_minutes' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:43200'],
-            'security.session_timeout_minutes' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:43200'],
+            'security.session_lifetime_minutes' => ['sometimes', 'nullable', 'integer', 'min:5', 'max:43200'],
+            'security.session_timeout_minutes' => ['sometimes', 'nullable', 'integer', 'min:5', 'max:43200'],
             'security.two_factor_required' => ['sometimes', 'nullable', 'boolean'],
             'security.force_2fa' => ['sometimes', 'nullable', 'boolean'],
+            'security.enforce_2fa_superadmin' => ['sometimes', 'nullable', 'boolean'],
             'security.password_min_length' => ['sometimes', 'integer', 'min:6', 'max:128'],
             'security.ip_whitelist_enforced' => ['sometimes', 'boolean'],
         ]);
@@ -1306,6 +1309,8 @@ class SystemGovernanceController extends Controller
             ?? $validated['security']['two_factor_required']
             ?? $validated['force_2fa']
             ?? $validated['security']['force_2fa']
+            ?? $validated['enforce_2fa_superadmin']
+            ?? $validated['security']['enforce_2fa_superadmin']
             ?? null;
         if ($twoFactorInput !== null) {
             $twoFactorVal = (bool) $twoFactorInput;
@@ -1313,6 +1318,7 @@ class SystemGovernanceController extends Controller
             $this->governanceService->set('security.force_2fa', $twoFactorVal, 'boolean', $userId);
             $updated['two_factor_required'] = $twoFactorVal;
             $updated['force_2fa'] = $twoFactorVal;
+            $updated['enforce_2fa_superadmin'] = $twoFactorVal;
         }
 
         if (class_exists(AuditLog::class)) {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue';
+import { ref, computed, inject, type Ref, watch, onMounted, onBeforeUnmount } from 'vue';
 import {
     Package,
     Plus,
@@ -145,13 +145,12 @@ const isSaving = ref<boolean>(false);
 const formErrorSummary = ref<string>('');
 const formFieldErrors = ref<Record<string, string[]>>({});
 const currentYear = new Date().getFullYear();
+const adminYears = inject<Ref<number[]> | null>('adminAvailableYears', null);
 const availableTahunOptions = computed<number[]>(() => {
-    const endYear = Math.max(2026, currentYear);
-    const years: number[] = [];
-    for (let y = 2024; y <= endYear; y++) {
-        years.push(y);
-    }
-    return years;
+    const years = new Set([currentYear, ...(adminYears?.value ?? [])]);
+    for (const record of records.value) years.add(Number(record.tahun));
+    if (selectedTahunFilter.value !== 'all') years.add(selectedTahunFilter.value);
+    return [...years].filter(year => Number.isInteger(year) && year >= 2020 && year <= 2100).sort((a, b) => a - b);
 });
 
 const form = ref<ProduksiFormState>({

@@ -853,6 +853,10 @@ class AgentOrchestratorService
             $query->whereHas('desa.kecamatan', fn ($q) => $q->where('nama_kecamatan', $likeOperator, "%{$kecName}%"));
         }
 
+        if (! empty($args['tahun'])) {
+            $query->where('tahun', (int) $args['tahun']);
+        }
+
         $stats = $query->selectRaw('
             COALESCE(SUM(kasus_positif), 0) as total_positif,
             COALESCE(SUM(kasus_sembuh), 0) as total_sembuh,
@@ -885,6 +889,10 @@ class AgentOrchestratorService
             $query->whereHas('kecamatan', fn ($q) => $q->where('nama_kecamatan', $likeOperator, "%{$name}%"));
         }
 
+        if (in_array($args['tipe_fasilitas'] ?? '', ['RPH', 'Puskeswan', 'Pasar Hewan'], true)) {
+            $query->where('tipe_fasilitas', $args['tipe_fasilitas']);
+        }
+
         $rphList = $query->take(5)->get();
 
         if ($rphList->isNotEmpty()) {
@@ -892,6 +900,9 @@ class AgentOrchestratorService
                 'status' => 'success',
                 'daftar_rph' => $rphList->map(fn ($r) => [
                     'nama' => $r->nama_rph,
+                    'tipe_fasilitas' => $r->tipe_fasilitas,
+                    'alamat_lengkap' => $r->alamat_lengkap,
+                    'status_operasional' => $r->status_operasional,
                     'kecamatan' => $r->kecamatan?->nama_kecamatan,
                     'kapasitas_harian' => (int) ($r->kapasitas_potong_ekor_hari ?? 0),
                     'nomor_kontak' => $r->nomor_kontak,

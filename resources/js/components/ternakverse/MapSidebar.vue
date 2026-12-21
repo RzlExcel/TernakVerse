@@ -6,6 +6,7 @@ import {
     type KecamatanData,
     type ThematicIntervalItem,
     type EwsThresholdPolicy,
+    resolveEwsThresholds,
     DEFAULT_5TIER_INTERVALS,
     getIntervalsByCategory,
     resolveThematicTier,
@@ -53,7 +54,7 @@ const props = withDefaults(
         layerStates?: Record<string, boolean>;
         canManageLayers?: boolean;
         thematicIntervals?: ThematicIntervalItem[];
-        ewsThresholds?: EwsThresholdPolicy & { ambang_kuning_min?: number };
+        ewsThresholds?: EwsThresholdPolicy;
     }>(),
     {
         currentRole: 'publik',
@@ -227,20 +228,7 @@ const diseaseDataYear = computed(() => {
     );
 });
 
-const activeEwsThresholds = computed(() => {
-    const kuningMin = props.ewsThresholds?.ambang_kuning_min ?? 1;
-    const kuningMaks = props.ewsThresholds?.ambang_kuning_maks ?? 5;
-    const merahMin = props.ewsThresholds?.ambang_merah_min ?? Math.max(kuningMaks + 1, 6);
-    const jendelaHari = props.ewsThresholds?.jendela_hari_aktif ?? 14;
-    const penyakitKode = props.ewsThresholds?.penyakit_kode ?? 'PMK & LSD';
-    return {
-        ambang_kuning_min: kuningMin,
-        ambang_kuning_maks: kuningMaks,
-        ambang_merah_min: merahMin,
-        jendela_hari_aktif: jendelaHari,
-        penyakit_kode: penyakitKode,
-    };
-});
+const activeEwsThresholds = computed(() => resolveEwsThresholds(props.ewsThresholds));
 
 const hasCustomIntervals = computed(
     () => Array.isArray(props.thematicIntervals) && props.thematicIntervals.length > 0
@@ -280,11 +268,7 @@ const legendQuantileRanges = computed(() => {
             }));
     }
 
-    const q = props.quantiles;
-    const q0 = q[0] ?? 50;
-    const q1 = q[1] ?? 200;
-    const q2 = q[2] ?? 500;
-    const q3 = q[3] ?? 1000;
+    const [q0, q1, q2, q3] = props.quantiles;
 
     return [
         {
@@ -327,11 +311,9 @@ const selectedKecamatan = computed(() => {
 
 const selectedKecamatanDesaStatus = computed(() => {
     if (!props.selectedKecamatanId) return null;
-    const desaList = Array.isArray(props.desaList)
-        ? props.desaList
-        : getDesaByKecamatan(props.selectedKecamatanId);
+    const desaList = props.desaList;
     if (!desaList || desaList.length === 0) return null;
-    const counts = getDesaStatusCounts(desaList);
+    const counts = getDesaStatusCounts(desaList, props.ewsThresholds);
     return {
         total: desaList.length,
         ...counts,
@@ -470,7 +452,7 @@ const summaryText = computed(() => {
     }
 
     if (isQualitativeMode.value) {
-        return `Sebaran kualitatif ${props.selectedMetric.label.toLowerCase()} di 27 kecamatan Kabupaten Banyumas. Sentra utama berada di ${top.nama}.`;
+        return `Sebaran kualitatif ${props.selectedMetric.label.toLowerCase()} di ${sorted.length} kecamatan Kabupaten Banyumas. Sentra utama berada di ${top.nama}.`;
     } else {
         const total = sorted.reduce((acc, curr) => acc + Number(curr[key] || 0), 0);
         return `Total ${formatAngka(total)} ${props.selectedMetric.satuan} ${props.selectedMetric.label}. Terpusat di ${top.nama} sejumlah ${formatAngka(Number(top[key]))} ${props.selectedMetric.satuan}.`;
@@ -775,7 +757,7 @@ function selectMetric(metric: MetricDefinition) {
                             <span class="text-[#20B88A] font-semibold">Zona Hijau (Aman)</span>
                         </div>
                         <span v-if="!isQualitativeMode" class="font-mono text-[11px] tabular-nums dark:text-[#B3B3B3] text-[#6E776D]">
-                            0 kasus
+                            &lt; {{ activeEwsThresholds.ambang_kuning_min }} kasus
                         </span>
                     </div>
 
@@ -786,7 +768,7 @@ function selectMetric(metric: MetricDefinition) {
                         <div class="flex flex-wrap items-center gap-3 text-xs dark:text-[#F5F5F5] text-[#171B17] tabular-nums">
                             <div class="flex items-center gap-1.5">
                                 <span class="w-3 h-3 rounded-full bg-[#20B88A]/60 border border-[#20B88A]"></span>
-                                <span>0 kasus</span>
+                                <span>&lt; {{ activeEwsThresholds.ambang_kuning_min }} kasus</span>
                             </div>
                             <div class="flex items-center gap-1.5">
                                 <span class="w-4 h-4 rounded-full bg-[#E8B84C]/60 border border-[#E8B84C]"></span>
@@ -817,7 +799,7 @@ function selectMetric(metric: MetricDefinition) {
                         </div>
                         <div class="flex items-center gap-2 text-xs">
                             <span class="w-3.5 h-3.5 rounded border border-[#20B88A] bg-[#20B88A]/25 shrink-0"></span>
-                            <span class="text-[#20B88A] font-semibold text-[11px]">Zona Hijau Desa (Aman: Bebas Kasus Wabah)</span>
+                            <span class="text-[#20B88A] font-semibold text-[11px]">Zona Hijau Desa (Di bawah ambang waspada)</span>
                         </div>
                     </div>
 

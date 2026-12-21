@@ -604,12 +604,11 @@ const earliestAvailableYear = computed<number>(
     () => availableYears.value[availableYears.value.length - 1] ?? latestAvailableYear.value
 );
 
+const injectedActiveYear = inject<Ref<number | 'all'> | ComputedRef<number | 'all'> | null>('adminActiveYearFilter', null);
+const activeYear = computed<number | 'all'>(() => injectedActiveYear?.value ?? 'all');
+const hasUserSelectedDate = ref(false);
 const isDateDropdownOpen = ref(false);
-const selectedDateRange = ref(`Tahun ${latestAvailableYear.value} (Terbaru)`);
 const dateDropdownRef = ref<HTMLElement | null>(null);
-
-const startDateInput = ref(`${latestAvailableYear.value}-01-01`);
-const endDateInput = ref(`${latestAvailableYear.value}-12-31`);
 
 export interface DateRangePreset {
     id: string;
@@ -665,6 +664,30 @@ const dateRangePresets = computed<DateRangePreset[]>(() => {
     return presets;
 });
 
+function getPresetForYear(year: number | 'all'): DateRangePreset | undefined {
+    return dateRangePresets.value.find((p) => p.year === year) ?? dateRangePresets.value[0];
+}
+
+const initialPreset = getPresetForYear(activeYear.value);
+const selectedDateRange = ref(
+    initialPreset?.label ?? `Semua Periode (${earliestAvailableYear.value} - ${latestAvailableYear.value})`
+);
+const startDateInput = ref(initialPreset?.startDate ?? `${earliestAvailableYear.value}-01-01`);
+const endDateInput = ref(initialPreset?.endDate ?? `${latestAvailableYear.value}-12-31`);
+
+watch(
+    [availableYears, latestAvailableYear],
+    () => {
+        if (hasUserSelectedDate.value) return;
+        const preset = getPresetForYear(activeYear.value);
+        if (!preset) return;
+        selectedDateRange.value = preset.label;
+        startDateInput.value = preset.startDate;
+        endDateInput.value = preset.endDate;
+    },
+    { deep: true }
+);
+
 function formatDateDisplay(isoDate: string): string {
     if (!isoDate) return '';
     const parts = isoDate.split('-');
@@ -676,6 +699,7 @@ function formatDateDisplay(isoDate: string): string {
 }
 
 function selectPreset(preset: DateRangePreset): void {
+    hasUserSelectedDate.value = true;
     selectedDateRange.value = preset.label;
     startDateInput.value = preset.startDate;
     endDateInput.value = preset.endDate;
@@ -705,6 +729,7 @@ function applyCustomDateRange(): void {
     const startFormatted = formatDateDisplay(start);
     const endFormatted = formatDateDisplay(end);
     const label = `${startFormatted} - ${endFormatted}`;
+    hasUserSelectedDate.value = true;
     selectedDateRange.value = label;
 
     const fallbackYearStr = String(latestAvailableYear.value);
