@@ -333,7 +333,8 @@ async function syncPublicPortalFromDb(): Promise<void> {
             nama_kecamatan?: string;
             qualitative_tiers?: Record<string, number>;
             category_tiers?: Record<string, string>;
-            carrying_capacity_status?: string;
+            carrying_capacity_status?: string | null;
+            carrying_capacity_available?: boolean;
             status_zonasi_ews?: string;
         }>;
         desa?: Array<{
@@ -449,7 +450,9 @@ async function syncPublicPortalFromDb(): Promise<void> {
             kasus_tahun: Number(zMatch?.properties?.tahun ?? zonasiData?.metadata?.tahun ?? 0),
             qualitative_tiers: qMatch?.qualitative_tiers ?? k.qualitative_tiers,
             category_tiers: qMatch?.category_tiers ?? k.category_tiers,
-            carrying_capacity_status: qMatch?.carrying_capacity_status ?? k.carrying_capacity_status,
+            carrying_capacity_status: qMatch?.carrying_capacity_available === false
+                ? undefined
+                : qMatch?.carrying_capacity_status ?? undefined,
             last_updated: updatedDate || k.last_updated,
             is_qualitative_only: true,
         };

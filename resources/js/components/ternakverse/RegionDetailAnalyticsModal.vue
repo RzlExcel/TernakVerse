@@ -9,6 +9,7 @@ import type {
 } from '../../data/banyumasData';
 import {
     formatAngka,
+    calculateFeedCapacity,
     calculateQuantiles,
     getClassLevel,
     DEFAULT_CONVERSION_FACTORS,
@@ -212,7 +213,7 @@ function mapQualitativeTierToCategoryLabel(tier?: number): string | undefined {
 
 const facilityQualitativeLabel = computed<string>(() => {
     const k = props.kecamatan;
-    if (!k) return 'Layanan Terintegrasi Wilayah';
+    if (!k) return 'Belum tersedia';
     const catLabel = k.category_tiers?.fasilitas ?? k.category_tiers?.fasilitas_total;
     if (catLabel) return catLabel;
     const tier = k.qualitative_tiers?.fasilitas ?? k.qualitative_tiers?.fasilitas_total;
@@ -221,7 +222,7 @@ const facilityQualitativeLabel = computed<string>(() => {
         if (tier >= 2) return 'Layanan Tersedia';
         if (tier >= 1) return 'Terjangkau Layanan Satelit';
     }
-    return 'Layanan Terintegrasi Wilayah';
+    return 'Belum tersedia';
 });
 
 // 3 Kategori Mandiri (Eliminasi Dominasi Skala Unggas)
@@ -318,7 +319,7 @@ const categoryGroups = computed(() => {
                 mapQualitativeTierToCategoryLabel(
                     k.qualitative_tiers?.besar ?? k.qualitative_tiers?.ruminansia_besar
                 ) ??
-                (totalBesar >= 1500 ? 'Sentra Tinggi' : totalBesar >= 500 ? 'Aktif Sedang' : 'Terdata'),
+                'Belum tersedia',
             items: besarItems
         },
         kecil: {
@@ -331,7 +332,7 @@ const categoryGroups = computed(() => {
                 mapQualitativeTierToCategoryLabel(
                     k.qualitative_tiers?.kecil ?? k.qualitative_tiers?.ruminansia_kecil
                 ) ??
-                (totalKecil >= 4000 ? 'Sentra Tinggi' : totalKecil >= 1500 ? 'Aktif Sedang' : 'Terdata'),
+                'Belum tersedia',
             items: kecilItems
         },
         unggas: {
@@ -341,14 +342,14 @@ const categoryGroups = computed(() => {
             tierLabel:
                 k.category_tiers?.unggas ??
                 mapQualitativeTierToCategoryLabel(k.qualitative_tiers?.unggas) ??
-                (totalUnggasVal >= 150000 ? 'Sentra Tinggi' : totalUnggasVal >= 50000 ? 'Aktif Sedang' : 'Terdata'),
+                'Belum tersedia',
             items: unggasItems
         }
     };
 });
 
 const activeConversionFactors = computed<ConversionFactorsPolicy>(() => {
-    return props.conversionFactors ?? DEFAULT_CONVERSION_FACTORS;
+    return { ...DEFAULT_CONVERSION_FACTORS, ...props.conversionFactors };
 });
 
 // Dedicated Status Daya Dukung Pakan (Carrying Capacity)
@@ -361,107 +362,36 @@ const carryingCapacity = computed(() => {
     const defisitBadge = 'bg-[#DC625F]/15 border-[#DC625F]/40 text-[#DC625F] dark:bg-rose-500/15 dark:border-rose-500/40 dark:text-rose-400';
     const waspadaBadge = 'bg-[#E8B84C]/15 border-[#E8B84C]/40 text-[#E8B84C] dark:bg-amber-500/15 dark:border-amber-500/40 dark:text-amber-400';
 
-    if (isQualitativeMode.value) {
-        const rawStatus = String(k.carrying_capacity_status ?? '').toLowerCase();
-        if (rawStatus === 'defisit') {
-            return {
-                totalST: 0,
-                stRuminansia: 0,
-                stSapi: 0,
-                stKecil: 0,
-                stUnggas: 0,
-                luasHmt: 0,
-                kapasitasTampungST: 0,
-                indeks: 0,
-                statusLabel: 'Defisit Pakan (Perlu Suplai Eksternal / Konsentrat)',
-                statusDesc: 'Daya tampung lahan pakan hijauan di bawah kebutuhan populasi, membutuhkan suplai konsentrat atau pakan dari luar wilayah',
-                badgeClass: defisitBadge,
-                dotClass: 'bg-[#DC625F] dark:bg-rose-400',
-                indicatorColor: 'text-rose-500 dark:text-rose-400'
-            };
-        }
-        if (rawStatus === 'seimbang' || rawStatus === 'waspada') {
-            return {
-                totalST: 0,
-                stRuminansia: 0,
-                stSapi: 0,
-                stKecil: 0,
-                stUnggas: 0,
-                luasHmt: 0,
-                kapasitasTampungST: 0,
-                indeks: 0,
-                statusLabel: 'Seimbang / Daya Tampung Optimal',
-                statusDesc: 'Daya tampung pakan mendekati batas optimal, disarankan peremajaan kebun rumput unggul dan pemanfaatan limbah pertanian',
-                badgeClass: waspadaBadge,
-                dotClass: 'bg-[#E8B84C] dark:bg-amber-400',
-                indicatorColor: 'text-amber-500 dark:text-amber-400'
-            };
-        }
+    const metrics = isQualitativeMode.value ? null : calculateFeedCapacity(k, factors);
+    const status = (isQualitativeMode.value ? k.carrying_capacity_status : metrics?.status)?.toLowerCase();
+    if (status === 'defisit') {
         return {
-            totalST: 0,
-            stRuminansia: 0,
-            stSapi: 0,
-            stKecil: 0,
-            stUnggas: 0,
-            luasHmt: 0,
-            kapasitasTampungST: 0,
-            indeks: 0,
-            statusLabel: 'Surplus Pakan Hijauan',
-            statusDesc: 'Kapasitas lahan pakan mencukupi seluruh kebutuhan ternak wilayah',
-            badgeClass: surplusBadge,
-            dotClass: 'bg-[#20D6A0] dark:bg-[#00D084]',
-            indicatorColor: 'text-emerald-500 dark:text-[#00D084]'
+            metrics,
+            statusLabel: 'Defisit Pakan',
+            statusDesc: 'Kapasitas lahan pakan berada di bawah kebutuhan ternak',
+            badgeClass: defisitBadge,
+            dotClass: 'bg-[#DC625F] dark:bg-rose-400',
+            indicatorColor: 'text-rose-500 dark:text-rose-400',
         };
     }
-
-    const sapi = (k.sapi_potong || 0) + (k.sapi_perah || 0);
-    const kecil = (k.kambing || 0) + (k.domba || 0) + (k.kambing_perah || 0);
-    const unggas = (k.ayam_potong || 0) + (k.ayam_petelur || 0);
-
-    const stSapi = sapi * factors.sapi;
-    const stKecil = kecil * factors.kambing_domba;
-    const stUnggas = unggas * factors.unggas;
-    const totalST = Number((stSapi + stKecil + stUnggas).toFixed(1));
-    const stRuminansia = Number((stSapi + stKecil).toFixed(1));
-
-    const luasHmt = k.luas_hmt_ha || 0;
-    const kapasitasTampungST = Number((luasHmt * factors.hmt_multiplier).toFixed(1));
-    const indeks = totalST > 0 ? Number((kapasitasTampungST / totalST).toFixed(2)) : 1.0;
-
-    let statusLabel = 'Surplus Pakan Hijauan';
-    let statusDesc = 'Kapasitas lahan pakan mencukupi seluruh kebutuhan ternak wilayah';
-    let badgeClass = surplusBadge;
-    let dotClass = 'bg-[#20D6A0] dark:bg-[#00D084]';
-    let indicatorColor = 'text-emerald-500 dark:text-[#00D084]';
-
-    if (indeks < 0.7) {
-        statusLabel = 'Defisit Pakan (Perlu Suplai Eksternal / Konsentrat)';
-        statusDesc = 'Daya tampung lahan pakan hijauan di bawah kebutuhan populasi, membutuhkan suplai konsentrat atau pakan dari luar wilayah';
-        badgeClass = defisitBadge;
-        dotClass = 'bg-[#DC625F] dark:bg-rose-400';
-        indicatorColor = 'text-rose-500 dark:text-rose-400';
-    } else if (indeks < 1.0) {
-        statusLabel = 'Waspada / Daya Tampung Pas-pasan';
-        statusDesc = 'Daya tampung pakan mendekati batas optimal, disarankan peremajaan kebun rumput unggul dan pemanfaatan limbah pertanian';
-        badgeClass = waspadaBadge;
-        dotClass = 'bg-[#E8B84C] dark:bg-amber-400';
-        indicatorColor = 'text-amber-500 dark:text-amber-400';
+    if (status === 'seimbang' || status === 'waspada') {
+        return {
+            metrics,
+            statusLabel: status === 'seimbang' ? 'Seimbang' : 'Waspada Pakan',
+            statusDesc: 'Daya tampung pakan mendekati kebutuhan ternak',
+            badgeClass: waspadaBadge,
+            dotClass: 'bg-[#E8B84C] dark:bg-amber-400',
+            indicatorColor: 'text-amber-500 dark:text-amber-400',
+        };
     }
-
+    if (status !== 'surplus') return null;
     return {
-        totalST,
-        stRuminansia,
-        stSapi,
-        stKecil,
-        stUnggas,
-        luasHmt,
-        kapasitasTampungST,
-        indeks,
-        statusLabel,
-        statusDesc,
-        badgeClass,
-        dotClass,
-        indicatorColor
+        metrics,
+        statusLabel: 'Surplus Pakan Hijauan',
+        statusDesc: 'Kapasitas lahan pakan mencukupi kebutuhan ternak wilayah',
+        badgeClass: surplusBadge,
+        dotClass: 'bg-[#20D6A0] dark:bg-[#00D084]',
+        indicatorColor: 'text-emerald-500 dark:text-[#00D084]',
     };
 });
 
@@ -500,7 +430,7 @@ function getMetricAliasKeys(metricId: string): string[] {
 
 // Status Kualitatif Publik
 const qualitativeStatus = computed(() => {
-    if (!props.kecamatan) return { level: 3, label: 'Kategori Sedang' };
+    if (!props.kecamatan) return { level: 0, label: 'Belum tersedia' };
     const k = props.kecamatan;
     const metricKey = String(props.selectedMetric.id);
     const katKey = props.selectedMetric.kategori.toLowerCase();
@@ -515,6 +445,7 @@ const qualitativeStatus = computed(() => {
                 label: tierLabel,
             };
         }
+        return { level: tierNum ?? 0, label: mapQualitativeTierToCategoryLabel(tierNum) ?? 'Belum tersedia' };
     }
 
     const val = Number(k[props.selectedMetric.id]) || 0;
@@ -628,7 +559,7 @@ function exportRegionCsv() {
         k.pmk || 0,
         k.lsd || 0,
         k.fasilitas_total ?? ((k.poskeswan || 0) + (k.rph || 0) + (k.pasar_hewan || 0)),
-        k.luas_hmt_ha || 0,
+        k.luas_hmt_ha ?? '',
         k.lat,
         k.lng
     ]);
@@ -1176,11 +1107,11 @@ onUnmounted(() => {
                         </div>
 
                         <!-- 4 Metric Cards Strip (Internal Only) -->
-                        <div v-if="!isQualitativeMode" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                        <div v-if="carryingCapacity.metrics" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                             <div class="dark:bg-[#111111] bg-white border dark:border-[#1E1E1E] border-[#E0E4DD] rounded-xl p-3 space-y-1">
                                 <span class="text-[10px] uppercase font-bold dark:text-[#B3B3B3] text-[#6E776D] tracking-wider block">Luas Kebun HMT</span>
                                 <div class="text-base sm:text-lg font-bold font-mono dark:text-[#00D084] text-[#171B17] tabular-nums">
-                                    {{ formatAngka(carryingCapacity.luasHmt) }} <span class="text-xs font-normal dark:text-[#B3B3B3] text-[#6E776D]">Ha</span>
+                                    {{ formatAngka(carryingCapacity.metrics.luasHmt) }} <span class="text-xs font-normal dark:text-[#B3B3B3] text-[#6E776D]">Ha</span>
                                 </div>
                                 <span class="text-[10px] dark:text-[#888888] text-[#8C968B] block truncate">Kebun Rumput Pakan</span>
                             </div>
@@ -1188,7 +1119,7 @@ onUnmounted(() => {
                             <div class="dark:bg-[#111111] bg-white border dark:border-[#1E1E1E] border-[#E0E4DD] rounded-xl p-3 space-y-1">
                                 <span class="text-[10px] uppercase font-bold dark:text-[#B3B3B3] text-[#6E776D] tracking-wider block">Kapasitas Tampung</span>
                                 <div class="text-base sm:text-lg font-bold font-mono dark:text-[#39D6C0] text-[#0E7490] tabular-nums">
-                                    {{ formatAngka(carryingCapacity.kapasitasTampungST) }} <span class="text-xs font-normal dark:text-[#B3B3B3] text-[#6E776D]">ST</span>
+                                    {{ formatAngka(carryingCapacity.metrics.kapasitasTampungST) }} <span class="text-xs font-normal dark:text-[#B3B3B3] text-[#6E776D]">ST</span>
                                 </div>
                                 <span class="text-[10px] dark:text-[#888888] text-[#8C968B] block truncate">Standar {{ activeConversionFactors.hmt_multiplier }} ST / Ha HMT</span>
                             </div>
@@ -1196,7 +1127,7 @@ onUnmounted(() => {
                             <div class="dark:bg-[#111111] bg-white border dark:border-[#1E1E1E] border-[#E0E4DD] rounded-xl p-3 space-y-1">
                                 <span class="text-[10px] uppercase font-bold dark:text-[#B3B3B3] text-[#6E776D] tracking-wider block">Total Beban Ternak</span>
                                 <div class="text-base sm:text-lg font-bold font-mono dark:text-white text-[#171B17] tabular-nums">
-                                    {{ formatAngka(carryingCapacity.totalST) }} <span class="text-xs font-normal dark:text-[#B3B3B3] text-[#6E776D]">ST</span>
+                                    {{ formatAngka(carryingCapacity.metrics.totalST) }} <span class="text-xs font-normal dark:text-[#B3B3B3] text-[#6E776D]">ST</span>
                                 </div>
                                 <span class="text-[10px] dark:text-[#888888] text-[#8C968B] block truncate">Sapi {{ activeConversionFactors.sapi }}, Kecil {{ activeConversionFactors.kambing_domba }}, Ayam {{ activeConversionFactors.unggas }}</span>
                             </div>
@@ -1204,7 +1135,7 @@ onUnmounted(() => {
                             <div class="dark:bg-[#111111] bg-white border dark:border-[#1E1E1E] border-[#E0E4DD] rounded-xl p-3 space-y-1">
                                 <span class="text-[10px] uppercase font-bold dark:text-[#B3B3B3] text-[#6E776D] tracking-wider block">Indeks Daya Dukung</span>
                                 <div class="text-base sm:text-lg font-bold font-mono tabular-nums" :class="carryingCapacity.indicatorColor">
-                                    {{ carryingCapacity.indeks }}
+                                    {{ carryingCapacity.metrics.indeks }}
                                 </div>
                                 <span class="text-[10px] dark:text-[#888888] text-[#8C968B] block truncate">Kapasitas ÷ Beban ST</span>
                             </div>
@@ -1216,12 +1147,14 @@ onUnmounted(() => {
                             <div>
                                 <strong class="dark:text-white text-[#171B17] font-semibold">{{ carryingCapacity.statusLabel }}:</strong>
                                 <span class="ml-1">{{ carryingCapacity.statusDesc }}.</span>
-                                <span class="block text-[11px] mt-1 dark:text-[#888888] text-[#8C968B]">
+                                <span v-if="carryingCapacity.metrics" class="block text-[11px] mt-1 dark:text-[#888888] text-[#8C968B]">
                                     Formula baku: Sapi ({{ activeConversionFactors.sapi }} ST), Kambing/Domba ({{ activeConversionFactors.kambing_domba }} ST), Unggas ({{ activeConversionFactors.unggas }} ST). Kapasitas kebun hijauan: {{ activeConversionFactors.hmt_multiplier }} ST/Ha/Tahun.
                                 </span>
                             </div>
                         </div>
                     </div>
+
+                    <p v-else class="text-xs dark:text-[#B3B3B3] text-[#6E776D]">Daya dukung pakan belum tersedia.</p>
 
                     <!-- Role-Specific Data Blocks -->
                     <!-- PUBLIK ROLE CONTENT -->
@@ -1236,12 +1169,9 @@ onUnmounted(() => {
                                     </h4>
                                 </div>
                                 <p class="text-xs dark:text-[#B3B3B3] text-[#6E776D] leading-relaxed">
-                                    Wilayah ini termasuk cakupan <strong class="dark:text-[#00D084] text-[#171B17]">{{ facilityQualitativeLabel }}</strong> Pusat Kesehatan Hewan (Puskeswan) dan Rumah Potong Hewan (RPH) berstandar ASUH (Aman, Sehat, Utuh, dan Halal).
+                                    Kategori fasilitas wilayah
+                                    <strong class="dark:text-[#00D084] text-[#171B17]">{{ facilityQualitativeLabel }}</strong>
                                 </p>
-                                <div class="text-[11px] dark:text-slate-300 text-[#444C43] font-mono pt-1">
-                                    ✓ Layanan Vaksinasi PMK &amp; LSD Gratis<br />
-                                    ✓ Pemeriksaan Kebuntingan &amp; Inseminasi Buatan (IB)
-                                </div>
                             </div>
 
                             <!-- Perlindungan Privasi Perseorangan (UU PDP) -->

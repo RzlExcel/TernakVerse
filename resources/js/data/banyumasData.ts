@@ -380,4 +380,21 @@ export const GIS_TOKENS = {
 
 export const BANYUMAS_KECAMATAN_DATA = KECAMATAN_LIST;
 
+export function calculateFeedCapacity(k: KecamatanData, factors: ConversionFactorsPolicy) {
+    const luasHmt = k.luas_hmt_ha;
+    if (k.is_qualitative_only || luasHmt == null || !Number.isFinite(luasHmt) || luasHmt < 0) return null;
+
+    const sapi = (k.sapi_potong || 0) + (k.sapi_perah || 0);
+    const kecil = (k.kambing || 0) + (k.domba || 0) + (k.kambing_perah || 0);
+    const unggas = (k.ayam_potong || 0) + (k.ayam_petelur || 0);
+    const totalST = Number((sapi * factors.sapi + kecil * factors.kambing_domba + unggas * factors.unggas).toFixed(2));
+    if (!Number.isFinite(totalST) || totalST <= 0) return null;
+
+    const kapasitasTampungST = Number((luasHmt * factors.hmt_multiplier).toFixed(2));
+    const indeks = Number((kapasitasTampungST / totalST).toFixed(2));
+    if (!Number.isFinite(indeks)) return null;
+    const status = indeks >= 1 ? 'Surplus' : indeks >= 0.7 ? 'Waspada' : 'Defisit';
+    return { luasHmt, totalST, kapasitasTampungST, indeks, status };
+}
+
 /* BERKAS-UTUH: banyumasData.ts */

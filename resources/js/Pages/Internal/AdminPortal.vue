@@ -384,7 +384,7 @@ function handleDateRangeFilter(range: { startDate: string; endDate: string; labe
                     <!-- 8-12. SUPERADMIN TABS -->
                     <AdminUsersTab v-else-if="currentTab === 'users'" @showToast="showToast" />
                     <AdminRbacTab v-else-if="currentTab === 'rbac'" />
-                    <AdminMasterDataTab v-else-if="currentTab === 'master_data'" @showToast="showToast" />
+                    <AdminMasterDataTab v-else-if="currentTab === 'master_data'" :regions="activeKecamatanList" @showToast="showToast" />
                     <AdminGovernanceTab v-else-if="currentTab === 'governance'" @showToast="showToast" />
                     <AdminPuskeswanCsTab v-else-if="currentTab === 'puskeswan_cs'" @showToast="showToast" />
                 </KeepAlive>

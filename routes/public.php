@@ -150,7 +150,7 @@ Route::middleware(['throttle:60,1'])->group(function () {
             $triwulan = $latestPeriod && $latestPeriod->triwulan !== null ? (int) $latestPeriod->triwulan : null;
 
             $kecamatanList = DB::table('kecamatan')
-                ->select('id', 'kode_kecamatan', 'nama_kecamatan')
+                ->select('id', 'kode_kecamatan', 'nama_kecamatan', 'luas_hmt_ha')
                 ->orderBy('id')
                 ->get();
 
@@ -356,11 +356,12 @@ Route::middleware(['throttle:60,1'])->group(function () {
                     $categoryTiers[$key] = $res['label'];
                 }
 
-                $ccRawStatus = strtoupper((string) ($cc['status'] ?? 'SURPLUS'));
+                $ccRawStatus = strtoupper((string) ($cc['status'] ?? ''));
                 $carryingCapacityStatus = match ($ccRawStatus) {
                     'DEFISIT' => 'Defisit',
                     'WASPADA' => 'Seimbang',
-                    default => 'Surplus',
+                    'SURPLUS' => 'Surplus',
+                    default => null,
                 };
 
                 $kasusAktif = (int) ($kasus->kasus_aktif ?? 0);
@@ -373,7 +374,10 @@ Route::middleware(['throttle:60,1'])->group(function () {
                     'nama_kecamatan' => (string) $kec->nama_kecamatan,
                     'qualitative_tiers' => $qualitativeTiers,
                     'category_tiers' => $categoryTiers,
+                    // Keep the three qualitative categories for legacy clients. Never publish raw ST or area.
                     'carrying_capacity_status' => $carryingCapacityStatus,
+                    'carrying_capacity_available' => $carryingCapacityStatus !== null
+                        && $kec->luas_hmt_ha !== null && ($cc['total_st'] ?? 0) > 0,
                     'status_zonasi_ews' => $statusEws,
                 ];
             })->values()->all();

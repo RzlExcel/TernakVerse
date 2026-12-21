@@ -9,6 +9,7 @@ import type {
 } from '../../data/banyumasData';
 import {
     formatAngka,
+    calculateFeedCapacity,
     calculateQuantiles,
     getClassLevel,
     DEFAULT_CONVERSION_FACTORS,
@@ -287,13 +288,14 @@ function mapQualitativeTierToCategoryLabel(tier?: number): string | undefined {
 
 // Kualitatif level & label untuk Publik
 const qualitativeStatus = computed(() => {
-    if (props.kecamatan.is_qualitative_only && props.kecamatan.qualitative_tiers) {
+    if (isQualitativeMode.value) {
         const tier =
             getQualitativeTierFromMap(
                 props.kecamatan.qualitative_tiers,
                 props.selectedMetric.id,
                 props.selectedMetric.kategori.toLowerCase()
-            ) ?? 3;
+            );
+        if (!tier) return { level: 0, label: 'Belum tersedia' };
         const matched = activeCategoryIntervals.value.find((i) => i.tier === tier);
         const fallbackLabels = [
             'Kategori Sangat Rendah',
@@ -334,13 +336,6 @@ const qualitativeStatus = computed(() => {
     };
 });
 
-function getPublicCategoryTier(value: number, medMin: number, highMin: number): string {
-    if (value >= highMin) return 'Sentra Tinggi';
-    if (value >= medMin) return 'Aktif Sedang';
-    if (value > 0) return 'Terdata';
-    return 'Minim';
-}
-
 function getDesaPublicStatus(d: DesaData): { label: string; badgeClass: string } {
     const status = getDesaStatus(d, props.ewsThresholds);
     if (status === 'bahaya') {
@@ -371,85 +366,38 @@ const categoryBreakdown = computed(() => {
             mapQualitativeTierToCategoryLabel(
                 k.qualitative_tiers?.besar ?? k.qualitative_tiers?.ruminansia_besar
             ) ??
-            getPublicCategoryTier(besar, 500, 1500),
+            'Belum tersedia',
         tierKecil:
             k.category_tiers?.kecil ??
             k.category_tiers?.ruminansia_kecil ??
             mapQualitativeTierToCategoryLabel(
                 k.qualitative_tiers?.kecil ?? k.qualitative_tiers?.ruminansia_kecil
             ) ??
-            getPublicCategoryTier(kecil, 1500, 4000),
+            'Belum tersedia',
         tierUnggas:
             k.category_tiers?.unggas ??
             mapQualitativeTierToCategoryLabel(k.qualitative_tiers?.unggas) ??
-            getPublicCategoryTier(unggas, 50000, 150000),
+            'Belum tersedia',
     };
 });
 
 // Analisis Daya Dukung Pakan (Carrying Capacity)
 const carryingCapacity = computed(() => {
     const k = props.kecamatan;
-
-    if (isQualitativeMode.value && k.carrying_capacity_status) {
-        const status = k.carrying_capacity_status;
-        const lower = status.toLowerCase();
-        let statusClass = 'text-emerald-500 bg-emerald-500/10 border-emerald-500/30';
-        let dotClass = 'bg-emerald-500';
-        if (lower.includes('defisit')) {
-            statusClass = 'text-rose-500 bg-rose-500/10 border-rose-500/30';
-            dotClass = 'bg-rose-500';
-        } else if (lower.includes('waspada') || lower.includes('seimbang')) {
-            statusClass = 'text-amber-500 bg-amber-500/10 border-amber-500/30';
-            dotClass = 'bg-amber-500';
-        }
-        return {
-            totalST: 0,
-            luasHmt: 0,
-            kapasitasTampungST: 0,
-            indeks: 1.0,
-            status,
-            statusClass,
-            dotClass,
-        };
-    }
-
-    const factors = activeConversionFactors.value;
-    const sapi = (k.sapi_potong || 0) + (k.sapi_perah || 0);
-    const kecil = (k.kambing || 0) + (k.domba || 0) + (k.kambing_perah || 0);
-    const unggas = (k.ayam_potong || 0) + (k.ayam_petelur || 0);
-
-    const stSapi = sapi * factors.sapi;
-    const stKecil = kecil * factors.kambing_domba;
-    const stUnggas = unggas * factors.unggas;
-    const totalST = Number((stSapi + stKecil + stUnggas).toFixed(1));
-
-    const luasHmt = k.luas_hmt_ha || 0;
-    const kapasitasTampungST = Number((luasHmt * factors.hmt_multiplier).toFixed(1));
-
-    const indeks = totalST > 0 ? Number((kapasitasTampungST / totalST).toFixed(2)) : 1.0;
-
-    let status = 'Surplus Pakan';
-    let statusClass = 'text-emerald-500 bg-emerald-500/10 border-emerald-500/30';
-    let dotClass = 'bg-emerald-500';
-
-    if (indeks < 0.7) {
-        status = 'Defisit Pakan';
-        statusClass = 'text-rose-500 bg-rose-500/10 border-rose-500/30';
-        dotClass = 'bg-rose-500';
-    } else if (indeks < 1.0) {
-        status = 'Waspada Pakan';
-        statusClass = 'text-amber-500 bg-amber-500/10 border-amber-500/30';
-        dotClass = 'bg-amber-500';
-    }
-
+    const metrics = isQualitativeMode.value ? null : calculateFeedCapacity(k, activeConversionFactors.value);
+    const status = isQualitativeMode.value ? k.carrying_capacity_status : metrics?.status;
+    if (!status) return null;
+    const lower = status.toLowerCase();
+    const deficit = lower === 'defisit';
+    const warning = lower === 'waspada' || lower === 'seimbang';
+    if (!deficit && !warning && lower !== 'surplus') return null;
     return {
-        totalST,
-        luasHmt,
-        kapasitasTampungST,
-        indeks,
-        status,
-        statusClass,
-        dotClass
+        metrics,
+        status: metrics ? status + ' Pakan' : status,
+        statusClass: deficit ? 'text-rose-500 bg-rose-500/10 border-rose-500/30'
+            : warning ? 'text-amber-500 bg-amber-500/10 border-amber-500/30'
+            : 'text-emerald-500 bg-emerald-500/10 border-emerald-500/30',
+        dotClass: deficit ? 'bg-rose-500' : warning ? 'bg-amber-500' : 'bg-emerald-500',
     };
 });
 </script>
@@ -622,7 +570,7 @@ const carryingCapacity = computed(() => {
                 </div>
 
                 <!-- Status Daya Dukung Pakan Hijauan (Carrying Capacity) -->
-                <div class="dark:bg-[#181818] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] rounded-xl p-2.5 flex flex-col gap-1.5">
+                <div v-if="carryingCapacity" class="dark:bg-[#181818] bg-[#F4F5F2] border dark:border-[#1E1E1E] border-[#E0E4DD] rounded-xl p-2.5 flex flex-col gap-1.5">
                     <div class="flex items-center justify-between text-[11px]">
                         <div class="flex items-center gap-1.5">
                             <Leaf class="w-3.5 h-3.5 text-emerald-500" />
@@ -637,31 +585,33 @@ const carryingCapacity = computed(() => {
                         </div>
                     </div>
 
-                    <template v-if="!isQualitativeMode">
+                    <template v-if="carryingCapacity.metrics">
                         <div class="grid grid-cols-2 gap-1.5 mt-0.5">
                             <div class="p-1.5 rounded-lg dark:bg-[#121212] bg-white border dark:border-[#222222] border-[#E5E7EB]">
                                 <div class="text-[10px] dark:text-[#888888] text-[#6E776D]">Kebun HMT</div>
                                 <div class="text-xs font-bold font-mono dark:text-[#F5F5F5] text-[#171B17] tabular-nums">
-                                    {{ carryingCapacity.luasHmt.toLocaleString('id-ID') }} <span class="text-[10px] font-normal font-sans">Ha</span>
+                                    {{ carryingCapacity.metrics.luasHmt.toLocaleString('id-ID') }} <span class="text-[10px] font-normal font-sans">Ha</span>
                                 </div>
                             </div>
                             <div class="p-1.5 rounded-lg dark:bg-[#121212] bg-white border dark:border-[#222222] border-[#E5E7EB]">
                                 <div class="text-[10px] dark:text-[#888888] text-[#6E776D]">Beban Ternak</div>
                                 <div class="text-xs font-bold font-mono dark:text-[#F5F5F5] text-[#171B17] tabular-nums">
-                                    {{ formatAngka(carryingCapacity.totalST) }} <span class="text-[10px] font-normal font-sans">ST</span>
+                                    {{ formatAngka(carryingCapacity.metrics.totalST) }} <span class="text-[10px] font-normal font-sans">ST</span>
                                 </div>
                             </div>
                         </div>
 
                         <div class="text-[10px] dark:text-[#B3B3B3] text-[#6E776D] flex items-center justify-between pt-1 border-t dark:border-[#222222] border-[#E5E7EB]">
                             <span>Kapasitas Lahan ({{ activeConversionFactors.hmt_multiplier }} ST/Ha):</span>
-                            <span class="font-mono font-semibold dark:text-[#F5F5F5] text-[#171B17]">{{ formatAngka(carryingCapacity.kapasitasTampungST) }} ST</span>
+                            <span class="font-mono font-semibold dark:text-[#F5F5F5] text-[#171B17]">{{ formatAngka(carryingCapacity.metrics.kapasitasTampungST) }} ST</span>
                         </div>
                     </template>
                     <p v-else class="text-[11px] dark:text-[#8A948E] text-[#5F675D] leading-snug">
                         Status ketersediaan hijauan pakan ternak wilayah dinilai secara kualitatif berdasarkan pemantauan Dinas Pertanian.
                     </p>
                 </div>
+
+                <p v-else class="text-xs dark:text-[#B3B3B3] text-[#6E776D]">Daya dukung pakan belum tersedia.</p>
 
                 <!-- Stat Grid: Desa button + 2-col metrics (Peternak / Kategori, Luas Wilayah) -->
                 <div class="flex flex-col gap-2">

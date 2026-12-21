@@ -613,7 +613,7 @@ async function syncDinasMapFromDb(): Promise<void> {
                 rph: rphCount,
                 pasar_hewan: pasarHewanCount,
                 fasilitas_total: poskeswanCount + rphCount + pasarHewanCount,
-                luas_hmt_ha: typeof p.luas_hmt_ha === 'number' ? p.luas_hmt_ha : 0,
+                luas_hmt_ha: typeof p.luas_hmt_ha === 'number' ? p.luas_hmt_ha : undefined,
                 luas_wilayah_km2: typeof p.luas_wilayah_km2 === 'number' ? p.luas_wilayah_km2 : k.luas_wilayah_km2,
                 srs_id: p.srs_id ?? k.srs_id,
                 zona: mapDinasZona(p.status_zonasi_ews ?? p.status_zonasi),

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, inject, onMounted, onActivated, type Ref } from 'vue';
 import { getCsrfToken, refreshCsrfToken } from '@/lib/csrf';
-import { DEFAULT_CONVERSION_FACTORS, type ConversionFactorsPolicy } from '@/data/banyumasData';
+import { calculateFeedCapacity, DEFAULT_CONVERSION_FACTORS, type ConversionFactorsPolicy, type KecamatanData } from '@/data/banyumasData';
 import {
     Database,
     Layers,
@@ -71,7 +71,7 @@ export interface KecamatanHmtItem {
     id: number;
     kode_kecamatan: string;
     nama_kecamatan: string;
-    luas_hmt_ha: number | string;
+    luas_hmt_ha: number | string | null;
 }
 
 export interface DiseaseParameterZonasi {
@@ -121,6 +121,7 @@ const emit = defineEmits<{
 // STATE MASTER DATA & NAVIGASI SUB-TAB
 // -----------------------------------------------------------------------------
 type MasterSubTab = 'komoditas' | 'fasilitas' | 'hmt' | 'penyakit' | 'produksi';
+const props = defineProps<{ regions: KecamatanData[] }>();
 const activeTab = ref<MasterSubTab>('komoditas');
 
 const isLoading = ref<boolean>(false);
@@ -825,7 +826,7 @@ function openEditHmtModal(item: KecamatanHmtItem): void {
         id: item.id,
         nama_kecamatan: item.nama_kecamatan,
         kode_kecamatan: item.kode_kecamatan,
-        luas_hmt_ha: item.luas_hmt_ha,
+        luas_hmt_ha: item.luas_hmt_ha ?? '',
     };
     isModalHmtOpen.value = true;
 }
@@ -1196,22 +1197,18 @@ function getCommodityGroupBadgeClass(kelompok: string): string {
     }
 }
 
-function getHmtCapacityBadge(luasHa: number): { label: string; class: string } {
-    if (luasHa >= 120) {
-        return {
-            label: 'Surplus Hijauan (Prima)',
-            class: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20',
-        };
-    } else if (luasHa >= 80) {
-        return {
-            label: 'Cukup / Waspada (Sedang)',
-            class: 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20',
-        };
-    } else {
-        return {
-            label: 'Kritis / Terbatas (Defisit)',
-            class: 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20',
-        };
+function getHmtCapacityBadge(item: KecamatanHmtItem): { label: string; class: string } {
+    const region = props.regions.find(k => k.kode_kec.replace(/\D/g, '') === String(item.kode_kecamatan).replace(/\D/g, ''));
+    const capacity = region && item.luas_hmt_ha != null
+        ? calculateFeedCapacity({ ...region, luas_hmt_ha: Number(item.luas_hmt_ha) }, {
+            ...DEFAULT_CONVERSION_FACTORS, ...mapFactors?.value, hmt_multiplier: hmtMultiplier.value,
+        })
+        : null;
+    switch (capacity?.status) {
+        case 'Surplus': return { label: 'Surplus', class: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20' };
+        case 'Waspada': return { label: 'Waspada', class: 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20' };
+        case 'Defisit': return { label: 'Defisit', class: 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20' };
+        default: return { label: 'Belum tersedia', class: 'bg-slate-500/10 text-slate-500 border-slate-500/20' };
     }
 }
 
@@ -1797,17 +1794,17 @@ onActivated(() => {
                                     {{ item.nama_kecamatan }}
                                 </td>
                                 <td class="py-3 px-4 text-right font-mono font-extrabold text-[#171B17] dark:text-[#F5F5F5]">
-                                    {{ Number(item.luas_hmt_ha).toLocaleString('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 2 }) }} ha
+                                    {{ item.luas_hmt_ha == null ? '—' : Number(item.luas_hmt_ha).toLocaleString('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 2 }) + ' ha' }}
                                 </td>
                                 <td class="py-3 px-4 text-right font-mono font-bold text-emerald-600 dark:text-[#00D084]">
-                                    {{ Math.round(Number(item.luas_hmt_ha) * hmtMultiplier).toLocaleString('id-ID') }} ST
+                                    {{ item.luas_hmt_ha == null ? '—' : (Number(item.luas_hmt_ha) * hmtMultiplier).toLocaleString('id-ID', { maximumFractionDigits: 2 }) + ' ST' }}
                                 </td>
                                 <td class="py-3 px-4">
                                     <span
                                         class="px-2.5 py-0.5 rounded-full font-semibold text-[11px] border"
-                                        :class="getHmtCapacityBadge(Number(item.luas_hmt_ha)).class"
+                                        :class="getHmtCapacityBadge(item).class"
                                     >
-                                        {{ getHmtCapacityBadge(Number(item.luas_hmt_ha)).label }}
+                                        {{ getHmtCapacityBadge(item).label }}
                                     </span>
                                 </td>
                                 <td class="py-3 px-4 text-right">

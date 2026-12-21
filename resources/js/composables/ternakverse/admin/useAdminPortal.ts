@@ -654,7 +654,7 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
                 fasilitas_total: poskeswan + rph + pasarHewan,
                 luas_hmt_ha: props.luas_hmt_ha !== undefined && props.luas_hmt_ha !== null
                     ? toFiniteNumber(props.luas_hmt_ha, 0)
-                    : 0,
+                    : undefined,
                 luas_wilayah_km2: props.luas_wilayah_km2 !== undefined && props.luas_wilayah_km2 !== null
                     ? toFiniteNumber(props.luas_wilayah_km2, k.luas_wilayah_km2 ?? 0)
                     : k.luas_wilayah_km2,

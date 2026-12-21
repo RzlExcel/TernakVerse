@@ -11,6 +11,7 @@ use App\Models\ParameterZonasi;
 use App\Models\Penyakit;
 use App\Models\PopulasiTernak;
 use App\Models\User;
+use App\Services\CarryingCapacityService;
 use App\Services\Chatbot\Drivers\MultiEngineLlmDriver;
 use App\Services\DinasAnalyticsService;
 use App\Services\PermissionService;
@@ -510,6 +511,28 @@ final class Paket2IntegrityAndPolicyTest extends TestCase
         $this->assertStringNotContainsString('59.870', $chatbotDrawer);
         $this->assertStringContainsString('Coba Lagi', $chatbotDrawer);
         $this->assertStringContainsString('Hubungi CS Puskeswan', $chatbotDrawer);
+    }
+
+    public function test_public_feed_status_requires_area_and_positive_demand_without_leaking_metrics(): void
+    {
+        $ids = DB::table('kecamatan')->orderBy('id')->limit(3)->pluck('id');
+        DB::table('kecamatan')->whereIn('id', $ids)->update(['luas_hmt_ha' => 0]);
+        $this->partialMock(CarryingCapacityService::class)
+            ->shouldReceive('calculateKabupaten')->once()->andReturn([
+                'by_kecamatan' => [
+                    ['kecamatan_id' => $ids[0], 'status' => 'DEFISIT', 'total_st' => 12.5],
+                    ['kecamatan_id' => $ids[1], 'status' => 'SURPLUS', 'total_st' => 0],
+                ],
+            ]);
+
+        $response = $this->getJson('/api/v1/public/peta-kualitatif')->assertOk();
+        $response->assertJsonPath('kecamatan.0.carrying_capacity_available', true)
+            ->assertJsonPath('kecamatan.0.carrying_capacity_status', 'Defisit')
+            ->assertJsonPath('kecamatan.1.carrying_capacity_available', false)
+            ->assertJsonPath('kecamatan.2.carrying_capacity_available', false)
+            ->assertJsonPath('kecamatan.2.carrying_capacity_status', null)
+            ->assertJsonMissingPath('kecamatan.0.total_st')
+            ->assertJsonMissingPath('kecamatan.0.luas_hmt_ha');
     }
 
     public function test_dashboard_reports_unavailable_data_without_sample_kpis_or_map_rows(): void
