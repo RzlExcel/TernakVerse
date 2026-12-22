@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Services\CarryingCapacityService;
 use App\Services\DinasAnalyticsService;
 use App\Services\PermissionService;
+use App\Services\PopulationSnapshot;
 use App\Services\ReportBuilderService;
 use App\Services\ZoningEngineService;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -111,7 +112,10 @@ class DinasDashboardController extends Controller
             $canEws = $principal !== null && $permissionService->hasPermission($principal, 'ews.view');
 
             // 1. Agregat Populasi Ternak per Kecamatan (difilter tahun/triwulan atau akumulasi semua tahun)
+            $snapshot = $canPop && $request->query('mode_populasi') === 'terbaru'
+                ? app(PopulationSnapshot::class)->build($tahunInt, $triwulan) : null;
             $populasiMap = DB::table('populasi_ternak as pt')
+                ->when($snapshot !== null, fn ($q) => $q->whereIntegerInRaw('pt.id', $snapshot['ids']))
                 ->join('desa as d', 'd.id', '=', 'pt.desa_id')
                 ->join('komoditas as k', 'k.id', '=', 'pt.komoditas_id')
                 ->when($tahunInt !== null, fn ($q) => $q->where('pt.tahun', '=', $tahunInt))
@@ -258,7 +262,11 @@ class DinasDashboardController extends Controller
 
             // 6. Ambil interval kuantil choropleth untuk pewarnaan dinamis
             $targetKomoditas = $normalizedKomoditas !== '' ? $normalizedKomoditas : 'SAPI_POTONG';
-            if ($tahunInt !== null) {
+            $metric = $isAllKomoditas ? 'populasi_total' : strtolower($normalizedKomoditas);
+            if ($snapshot !== null) {
+                $choroLookup = collect($snapshot['classes'])->map(fn ($items) => isset($items[$metric])
+                    ? ['class_tier' => $items[$metric]['tier']] + $items[$metric] : []);
+            } elseif ($tahunInt !== null) {
                 $choropleth = $this->analyticsService->calculateChoroplethIntervals($tahunInt, $triwulan, $targetKomoditas);
                 $choroLookup = collect($choropleth['data'])->keyBy('kecamatan_id');
             } else {
@@ -269,7 +277,7 @@ class DinasDashboardController extends Controller
             $ambangMerahMin = $ewsThresholds['ambang_merah_min'];
             $ambangKuningMin = $ewsThresholds['ambang_kuning_min'];
 
-            $features = $rows->map(function ($row) use ($normalizedKomoditas, $choroLookup, $populasiMap, $kasusMap, $produksiMap, $zonaMap, $kecamatanMetaMap, $fasilitasMap, $ambangMerahMin, $ambangKuningMin, $canPop, $canProd, $canDisease, $canEws) {
+            $features = $rows->map(function ($row) use ($snapshot, $metric, $normalizedKomoditas, $choroLookup, $populasiMap, $kasusMap, $produksiMap, $zonaMap, $kecamatanMetaMap, $fasilitasMap, $ambangMerahMin, $ambangKuningMin, $canPop, $canProd, $canDisease, $canEws) {
                 $kecId = (int) $row->objectid;
                 $popInfo = $populasiMap->get($kecId);
                 $kasusInfo = $kasusMap->get($kecId);
@@ -277,16 +285,31 @@ class DinasDashboardController extends Controller
                 $kecInfo = $kecamatanMetaMap->get($kecId);
                 $fasInfo = $fasilitasMap->get($kecId);
 
-                $popSapiPotong = (int) ($popInfo->pop_sapipotong ?? 0);
-                $popSapiPerah = (int) ($popInfo->pop_sapiperah ?? 0);
-                $popKambing = (int) ($popInfo->pop_kambing ?? 0);
-                $popKambingPerah = (int) ($popInfo->pop_kambing_perah ?? 0);
-                $popDomba = (int) ($popInfo->pop_domba ?? 0);
-                $popAyamPotong = (int) ($popInfo->pop_ayampotong ?? 0);
-                $popAyamTelur = (int) ($popInfo->pop_ayamtelur ?? 0);
-                $popJantan = (int) ($popInfo->pop_jantan ?? 0);
-                $popBetina = (int) ($popInfo->pop_betina ?? 0);
-                $popTotal = (int) ($popInfo->pop_total ?? 0);
+                if ($snapshot !== null) {
+                    $kecValues = $snapshot['values'][$kecId] ?? [];
+                    $popSapiPotong = array_key_exists('sapi_potong', $kecValues) ? (int) $kecValues['sapi_potong'] : null;
+                    $popSapiPerah = array_key_exists('sapi_perah', $kecValues) ? (int) $kecValues['sapi_perah'] : null;
+                    $popKambing = array_key_exists('kambing', $kecValues) ? (int) $kecValues['kambing'] : null;
+                    $popKambingPerah = array_key_exists('kambing_perah', $kecValues) ? (int) $kecValues['kambing_perah'] : null;
+                    $popDomba = array_key_exists('domba', $kecValues) ? (int) $kecValues['domba'] : null;
+                    $popAyamPotong = array_key_exists('ayam_potong', $kecValues) ? (int) $kecValues['ayam_potong'] : null;
+                    $popAyamTelur = array_key_exists('ayam_telur', $kecValues) ? (int) $kecValues['ayam_telur'] : null;
+                    $popTotal = array_key_exists('populasi_total', $kecValues) ? (int) $kecValues['populasi_total'] : null;
+                    $popJantan = $popTotal !== null ? (int) ($popInfo->pop_jantan ?? 0) : null;
+                    $popBetina = $popTotal !== null ? (int) ($popInfo->pop_betina ?? 0) : null;
+                } else {
+                    $kecValues = [];
+                    $popSapiPotong = (int) ($popInfo->pop_sapipotong ?? 0);
+                    $popSapiPerah = (int) ($popInfo->pop_sapiperah ?? 0);
+                    $popKambing = (int) ($popInfo->pop_kambing ?? 0);
+                    $popKambingPerah = (int) ($popInfo->pop_kambing_perah ?? 0);
+                    $popDomba = (int) ($popInfo->pop_domba ?? 0);
+                    $popAyamPotong = (int) ($popInfo->pop_ayampotong ?? 0);
+                    $popAyamTelur = (int) ($popInfo->pop_ayamtelur ?? 0);
+                    $popJantan = (int) ($popInfo->pop_jantan ?? 0);
+                    $popBetina = (int) ($popInfo->pop_betina ?? 0);
+                    $popTotal = (int) ($popInfo->pop_total ?? 0);
+                }
 
                 $kasusPmk = (int) ($kasusInfo->kasus_pmk ?? 0);
                 $kasusLsd = (int) ($kasusInfo->kasus_lsd ?? 0);
@@ -308,18 +331,36 @@ class DinasDashboardController extends Controller
                 $telurButir = (float) ($prodInfo->prod_telur ?? 0);
 
                 // Filter nilai populasi jika komoditas spesifik diminta
-                $populasiNilai = match ($normalizedKomoditas) {
+                $populasiNilai = $snapshot !== null
+                    ? match ($normalizedKomoditas) {
+                        'SAPI_POTONG' => $popSapiPotong,
+                        'SAPI_PERAH' => $popSapiPerah,
+                        'KAMBING' => $popKambing,
+                        'KAMBING_PERAH' => $popKambingPerah,
+                        'DOMBA' => $popDomba,
+                        'AYAM_POTONG', 'AYAM_BROILER' => $popAyamPotong,
+                        'AYAM_TELUR', 'AYAM_PETELUR' => $popAyamTelur,
+                        'BESAR' => array_key_exists('besar', $kecValues) ? (int) $kecValues['besar'] : null,
+                        'KECIL' => array_key_exists('kecil', $kecValues) ? (int) $kecValues['kecil'] : null,
+                        'UNGGAS' => array_key_exists('unggas', $kecValues) ? (int) $kecValues['unggas'] : null,
+                        default => $popTotal,
+                    }
+                : match ($normalizedKomoditas) {
                     'SAPI_POTONG' => $popSapiPotong,
                     'SAPI_PERAH' => $popSapiPerah,
                     'KAMBING' => $popKambing,
                     'KAMBING_PERAH' => $popKambingPerah,
                     'DOMBA' => $popDomba,
-                    'AYAM_POTONG' => $popAyamPotong,
-                    'AYAM_TELUR' => $popAyamTelur,
+                    'AYAM_POTONG', 'AYAM_BROILER' => $popAyamPotong,
+                    'AYAM_TELUR', 'AYAM_PETELUR' => $popAyamTelur,
+                    'BESAR' => $popSapiPotong + $popSapiPerah,
+                    'KECIL' => $popKambing + $popKambingPerah + $popDomba,
+                    'UNGGAS' => $popAyamPotong + $popAyamTelur,
                     default => $popTotal,
                 };
 
                 $choroInfo = $choroLookup->get($kecId);
+                $isMetricPending = $snapshot !== null && ! empty($snapshot['pending'][$kecId][$metric]);
                 $colorHex = match ($statusEws) {
                     'MERAH' => '#ef4444',
                     'KUNING' => '#eab308',
@@ -340,6 +381,11 @@ class DinasDashboardController extends Controller
                     'id' => $kecId,
                     'geometry' => $geometry,
                     'properties' => [
+                        'population_classes' => $snapshot === null ? null : (object) ($snapshot['classes'][$kecId] ?? []),
+                        'population_pending' => $snapshot === null ? null : (object) ($snapshot['pending'][$kecId] ?? []),
+                        'population_values' => $snapshot === null ? null : (object) ($snapshot['values'][$kecId] ?? []),
+                        'population_sources' => $snapshot === null ? null : (object) ($snapshot['source_quarters'][$kecId] ?? []),
+                        'population_multi_quarter' => $snapshot === null ? null : (object) ($snapshot['multi_quarter'][$kecId] ?? []),
                         'objectid' => $kecId,
                         'kdcpum' => (string) $row->kdcpum,
                         'kode_kecamatan' => (string) $row->kdcpum,
@@ -399,9 +445,9 @@ class DinasDashboardController extends Controller
                             'kasus_tahun' => $kasusTahun,
                         ] : null,
                         'choropleth' => $canPop ? [
-                            'class_tier' => $choroInfo['class_tier'] ?? 1,
-                            'color_hex' => $choroInfo['color_hex'] ?? '#14535E',
-                            'label' => $choroInfo['label'] ?? 'Sangat Rendah',
+                            'class_tier' => $choroInfo['class_tier'] ?? ($snapshot !== null ? 0 : 1),
+                            'color_hex' => $choroInfo['color_hex'] ?? ($snapshot !== null ? '#777777' : '#14535E'),
+                            'label' => $choroInfo['label'] ?? ($snapshot !== null ? ($isMetricPending ? 'Menunggu verifikasi' : 'Belum ada data') : 'Sangat Rendah'),
                         ] : null,
                     ],
                 ];
@@ -413,14 +459,23 @@ class DinasDashboardController extends Controller
             if ($tahunInt !== null) {
                 $prevTahun = $tahunInt - 1;
                 if ($canPop) {
-                    $prevPopRow = DB::table('populasi_ternak')
-                        ->where('tahun', $prevTahun)
-                        ->when($triwulan !== null, fn ($q) => $q->where('triwulan', $triwulan))
-                        ->selectRaw('COUNT(*) as row_count, COALESCE(SUM(jumlah_total), 0) as total_pop')
-                        ->first();
-                    $currPopTotal = (float) $populasiMap->sum('pop_total');
-                    if ($prevPopRow && (int) $prevPopRow->row_count > 0 && (float) $prevPopRow->total_pop > 0) {
-                        $popGrowth = round((($currPopTotal - (float) $prevPopRow->total_pop) / (float) $prevPopRow->total_pop) * 100, 1);
+                    if ($snapshot !== null) {
+                        $prevSnapshot = app(PopulationSnapshot::class)->build($prevTahun, $triwulan);
+                        $prevPopTotal = (float) array_sum(array_column($prevSnapshot['values'], 'populasi_total'));
+                        $currPopTotal = (float) array_sum(array_column($snapshot['values'], 'populasi_total'));
+                        if (! empty($prevSnapshot['ids']) && ! empty($snapshot['ids']) && $prevPopTotal > 0) {
+                            $popGrowth = round((($currPopTotal - $prevPopTotal) / $prevPopTotal) * 100, 1);
+                        }
+                    } else {
+                        $prevPopRow = DB::table('populasi_ternak')
+                            ->where('tahun', $prevTahun)
+                            ->when($triwulan !== null, fn ($q) => $q->where('triwulan', $triwulan))
+                            ->selectRaw('COUNT(*) as row_count, COALESCE(SUM(jumlah_total), 0) as total_pop')
+                            ->first();
+                        $currPopTotal = (float) $populasiMap->sum('pop_total');
+                        if ($prevPopRow && (int) $prevPopRow->row_count > 0 && (float) $prevPopRow->total_pop > 0) {
+                            $popGrowth = round((($currPopTotal - (float) $prevPopRow->total_pop) / (float) $prevPopRow->total_pop) * 100, 1);
+                        }
                     }
                 }
                 if ($canProd) {
@@ -469,6 +524,7 @@ class DinasDashboardController extends Controller
                     ->get();
 
                 $desaPopMap = $canPop ? DB::table('populasi_ternak as pt')
+                    ->when($snapshot !== null, fn ($q) => $q->whereIntegerInRaw('pt.id', $snapshot['ids']))
                     ->join('komoditas as k', 'k.id', '=', 'pt.komoditas_id')
                     ->when($tahunInt !== null, fn ($q) => $q->where('pt.tahun', '=', $tahunInt))
                     ->when($triwulan !== null, fn ($q) => $q->where('pt.triwulan', '=', $triwulan))
@@ -524,21 +580,39 @@ class DinasDashboardController extends Controller
                     ->get()
                     ->keyBy('desa_id') : collect();
 
-                $desaPayload = $allDesas->map(function ($desa) use ($desaPopMap, $desaProdMap, $desaKasusMap, $ambangMerahMin, $ambangKuningMin, $canPop, $canProd, $canDisease, $canEws) {
+                $desaPayload = $allDesas->map(function ($desa) use ($snapshot, $desaPopMap, $desaProdMap, $desaKasusMap, $ambangMerahMin, $ambangKuningMin, $canPop, $canProd, $canDisease, $canEws) {
+                    $desaId = (int) $desa->id;
                     $pop = $desaPopMap->get($desa->id);
                     $prod = $desaProdMap->get($desa->id);
                     $kasus = $desaKasusMap->get($desa->id);
                     $kasusAktif = (int) ($kasus->kasus_aktif ?? 0);
                     $statusEws = $kasusAktif >= $ambangMerahMin ? 'MERAH' : ($kasusAktif >= $ambangKuningMin ? 'KUNING' : 'HIJAU');
+                    $desaSources = $snapshot !== null ? ($snapshot['sources'][$desaId] ?? []) : null;
+                    $desaTotalVerified = $snapshot !== null && array_key_exists($desaId, $snapshot['villageValues'])
+                        ? (int) $snapshot['villageValues'][$desaId]
+                        : null;
 
                     return [
-                        'id' => (int) $desa->id,
+                        'id' => $desaId,
                         'kecamatan_id' => (int) $desa->kecamatan_id,
                         'kode_desa' => (string) $desa->kode_desa,
                         'nama_desa' => (string) $desa->nama_desa,
                         'jenis' => (string) $desa->jenis,
                         'status_zonasi_ews' => $canEws ? $statusEws : null,
-                        'populasi' => $canPop ? [
+                        'population_pending' => $snapshot === null ? null : ! empty($snapshot['villagePending'][$desaId]),
+                        'population_sources' => $snapshot === null ? null : (object) $desaSources,
+                        'populasi' => $canPop ? ($snapshot !== null ? [
+                            'sapi_potong' => array_key_exists('sapi_potong', $desaSources) ? (int) ($pop->pop_sapipotong ?? 0) : null,
+                            'sapi_perah' => array_key_exists('sapi_perah', $desaSources) ? (int) ($pop->pop_sapiperah ?? 0) : null,
+                            'kambing' => array_key_exists('kambing', $desaSources) ? (int) ($pop->pop_kambing ?? 0) : null,
+                            'kambing_perah' => array_key_exists('kambing_perah', $desaSources) ? (int) ($pop->pop_kambing_perah ?? 0) : null,
+                            'domba' => array_key_exists('domba', $desaSources) ? (int) ($pop->pop_domba ?? 0) : null,
+                            'ayam_potong' => array_key_exists('ayam_potong', $desaSources) ? (int) ($pop->pop_ayampotong ?? 0) : null,
+                            'ayam_telur' => array_key_exists('ayam_telur', $desaSources) ? (int) ($pop->pop_ayamtelur ?? 0) : null,
+                            'jantan' => $desaTotalVerified !== null ? (int) ($pop->pop_jantan ?? 0) : null,
+                            'betina' => $desaTotalVerified !== null ? (int) ($pop->pop_betina ?? 0) : null,
+                            'total' => $desaTotalVerified,
+                        ] : [
                             'sapi_potong' => (int) ($pop->pop_sapipotong ?? 0),
                             'sapi_perah' => (int) ($pop->pop_sapiperah ?? 0),
                             'kambing' => (int) ($pop->pop_kambing ?? 0),
@@ -549,7 +623,7 @@ class DinasDashboardController extends Controller
                             'jantan' => (int) ($pop->pop_jantan ?? 0),
                             'betina' => (int) ($pop->pop_betina ?? 0),
                             'total' => (int) ($pop->pop_total ?? 0),
-                        ] : null,
+                        ]) : null,
                         'produksi' => $canProd ? [
                             'daging_kg' => round((float) ($prod->prod_daging ?? 0), 2),
                             'susu_liter' => round((float) ($prod->prod_susu ?? 0), 2),
@@ -578,6 +652,11 @@ class DinasDashboardController extends Controller
                     'periode' => ['tahun' => $tahun, 'triwulan' => $triwulan],
                     'filter_komoditas' => $komoditasKode,
                     'choropleth_legend' => DinasAnalyticsService::CHOROPLETH_PALETTE,
+                    'population_intervals' => $snapshot['intervals'] ?? null,
+                    'population_source_quarters' => $snapshot['sources'] ?? null,
+                    'population_pending_desa' => $snapshot === null ? null : (object) $snapshot['villagePending'],
+                    'population_kecamatan_source_quarters' => $snapshot['source_quarters'] ?? null,
+                    'population_multi_quarter' => $snapshot['multi_quarter'] ?? null,
                     'thematic_intervals' => $this->analyticsService->getActiveThematicIntervals(),
                     'conversion_factors' => app(CarryingCapacityService::class)->getPolicyFactors(),
                     'ews_thresholds' => $ewsThresholds,
@@ -840,8 +919,12 @@ class DinasDashboardController extends Controller
 
             $desaIds = $desaList->pluck('id');
 
+            $snapshot = $canPop && $request->query('mode_populasi') === 'terbaru'
+                ? app(PopulationSnapshot::class)->build($tahunInt, $triwulan) : null;
+
             $populasiMap = ($canPop && $desaIds->isNotEmpty())
                 ? DB::table('populasi_ternak as pt')
+                    ->when($snapshot !== null, fn ($q) => $q->whereIntegerInRaw('pt.id', $snapshot['ids']))
                     ->join('komoditas as k', 'k.id', '=', 'pt.komoditas_id')
                     ->whereIn('pt.desa_id', $desaIds)
                     ->when($tahunInt !== null, fn ($q) => $q->where('pt.tahun', '=', $tahunInt))
@@ -908,16 +991,30 @@ class DinasDashboardController extends Controller
             $ambangMerahMin = $ewsThresholds['ambang_merah_min'];
             $ambangKuningMin = $ewsThresholds['ambang_kuning_min'];
 
-            $desaFeatures = $desaList->map(function ($desa) use ($populasiMap, $produksiMap, $kasusMap, $ambangMerahMin, $ambangKuningMin, $canPop, $canProd, $canDisease, $canEws) {
+            $desaFeatures = $desaList->map(function ($desa) use ($snapshot, $populasiMap, $produksiMap, $kasusMap, $ambangMerahMin, $ambangKuningMin, $canPop, $canProd, $canDisease, $canEws) {
+                $desaId = (int) $desa->id;
                 $popInfo = $populasiMap->get($desa->id);
-                $popSapiPotong = (int) ($popInfo->pop_sapipotong ?? 0);
-                $popSapiPerah = (int) ($popInfo->pop_sapiperah ?? 0);
-                $popKambing = (int) ($popInfo->pop_kambing ?? 0);
-                $popKambingPerah = (int) ($popInfo->pop_kambing_perah ?? 0);
-                $popDomba = (int) ($popInfo->pop_domba ?? 0);
-                $popAyamPotong = (int) ($popInfo->pop_ayampotong ?? 0);
-                $popAyamTelur = (int) ($popInfo->pop_ayamtelur ?? 0);
-                $totalPopulasi = (int) ($popInfo->pop_total ?? 0);
+                if ($snapshot !== null) {
+                    $desaSources = $snapshot['sources'][$desaId] ?? [];
+                    $popSapiPotong = array_key_exists('sapi_potong', $desaSources) ? (int) ($popInfo->pop_sapipotong ?? 0) : null;
+                    $popSapiPerah = array_key_exists('sapi_perah', $desaSources) ? (int) ($popInfo->pop_sapiperah ?? 0) : null;
+                    $popKambing = array_key_exists('kambing', $desaSources) ? (int) ($popInfo->pop_kambing ?? 0) : null;
+                    $popKambingPerah = array_key_exists('kambing_perah', $desaSources) ? (int) ($popInfo->pop_kambing_perah ?? 0) : null;
+                    $popDomba = array_key_exists('domba', $desaSources) ? (int) ($popInfo->pop_domba ?? 0) : null;
+                    $popAyamPotong = array_key_exists('ayam_potong', $desaSources) ? (int) ($popInfo->pop_ayampotong ?? 0) : null;
+                    $popAyamTelur = array_key_exists('ayam_telur', $desaSources) ? (int) ($popInfo->pop_ayamtelur ?? 0) : null;
+                    $totalPopulasi = array_key_exists($desaId, $snapshot['villageValues']) ? (int) $snapshot['villageValues'][$desaId] : null;
+                } else {
+                    $desaSources = null;
+                    $popSapiPotong = (int) ($popInfo->pop_sapipotong ?? 0);
+                    $popSapiPerah = (int) ($popInfo->pop_sapiperah ?? 0);
+                    $popKambing = (int) ($popInfo->pop_kambing ?? 0);
+                    $popKambingPerah = (int) ($popInfo->pop_kambing_perah ?? 0);
+                    $popDomba = (int) ($popInfo->pop_domba ?? 0);
+                    $popAyamPotong = (int) ($popInfo->pop_ayampotong ?? 0);
+                    $popAyamTelur = (int) ($popInfo->pop_ayamtelur ?? 0);
+                    $totalPopulasi = (int) ($popInfo->pop_total ?? 0);
+                }
 
                 $prodInfo = $produksiMap->get($desa->id);
                 $dagingKg = (float) ($prodInfo->prod_daging ?? 0);
@@ -950,6 +1047,8 @@ class DinasDashboardController extends Controller
                         'nama_desa' => $desa->nama_desa,
                         'kode_desa' => $desa->kode_desa,
                         'jenis' => $desa->jenis,
+                        'population_pending' => $snapshot === null ? null : ! empty($snapshot['villagePending'][$desaId]),
+                        'population_sources' => $snapshot === null ? null : (object) $desaSources,
                         'total_populasi' => $canPop ? $totalPopulasi : null,
                         'total_kasus_aktif' => $canDisease ? $totalKasusAktif : null,
                         'status_zonasi_ews' => $canEws ? $statusEws : null,
@@ -1005,6 +1104,9 @@ class DinasDashboardController extends Controller
 
             return response()->json([
                 'metadata' => [
+                    'population_source_quarters' => $snapshot === null ? null : array_intersect_key($snapshot['sources'], array_flip($desaIds->all())),
+                    'population_pending_desa' => $snapshot === null ? null : (object) array_intersect_key($snapshot['villagePending'], array_flip($desaIds->all())),
+                    'population_multi_quarter' => $snapshot === null ? null : ($snapshot['multi_quarter'][$kecamatan->id] ?? []),
                     'tahun' => $tahun,
                     'triwulan' => $triwulan,
                     'kecamatan_id' => $kecamatan->id,

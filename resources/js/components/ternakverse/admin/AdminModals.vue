@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { computed, inject, ref, watch, type Ref } from 'vue';
 import {
     Upload,
     X,
@@ -14,6 +14,13 @@ import {
     FileCheck,
 } from 'lucide-vue-next';
 
+interface AdminImportState {
+    errors: Ref<string[]>;
+    summary: Ref<string | null>;
+    isImporting: Ref<boolean>;
+    clearErrors: () => void;
+}
+
 const props = defineProps<{
     isImportModalOpen: boolean;
     isExportModalOpen: boolean;
@@ -24,7 +31,18 @@ const props = defineProps<{
     selectedPoskeswanFilter: string;
     minPopulasiFilter: number;
     toastMsg: string | null;
+    importErrors?: string[];
 }>();
+
+const injectedImportState = inject<AdminImportState | null>('adminImportState', null);
+const persistentImportErrors = computed<string[]>(() => {
+    if (Array.isArray(props.importErrors) && props.importErrors.length > 0) {
+        return props.importErrors;
+    }
+    return injectedImportState?.errors.value ?? [];
+});
+const persistentImportSummary = computed<string | null>(() => injectedImportState?.summary.value ?? null);
+const isImporting = computed<boolean>(() => Boolean(injectedImportState?.isImporting.value));
 
 const emit = defineEmits<{
     (e: 'update:isImportModalOpen', val: boolean): void;
@@ -43,6 +61,10 @@ const emit = defineEmits<{
 // ========================================================
 const VARIABLE_ALIASES: Record<string, string[]> = {
     nama: ['kecamatan', 'nama_kecamatan', 'nama', 'wilayah', 'distrik', 'subdistrict', 'kec'],
+    desa_id: ['id desa', 'desa_id', 'id_desa'],
+    kode_desa: ['kode desa', 'kode_desa', 'kd desa', 'kd_desa', 'kddesa', 'kdepum'],
+    nama_desa: ['nama desa', 'nama_desa', 'desa', 'kelurahan', 'nama kelurahan', 'nama_kelurahan', 'desa/kelurahan', 'desakelurahan'],
+    kambing_perah: ['kambing perah'],
     kode_kec: ['kode', 'kode_kecamatan', 'kode_wilayah', 'kode_kec', 'kdcpum'],
     sapi_potong: ['sapi potong', 'sapi_potong', 'potong', 'beef cattle', 'sapi pedaging', 'populasi sapi potong', 'sapi'],
     sapi_perah: ['sapi perah', 'sapi_perah', 'perah', 'dairy cow', 'dairy cattle', 'populasi sapi perah'],
@@ -142,7 +164,7 @@ function parseCsvLine(line: string, delimiter: string): string[] {
 
 function parseCellValue(raw: string, key: string): string | number {
     const trimmed = raw.trim().replace(/^["']|["']$/g, '');
-    if (key === 'nama' || key === 'kode_kec') {
+    if (key === 'nama' || key === 'kode_kec' || key === 'kode_desa' || key === 'nama_desa') {
         return trimmed;
     }
     const cleaned = trimmed.replace(/[^0-9.,-]/g, '').replace(/,/g, '');
@@ -158,6 +180,7 @@ function formatBytes(bytes: number): string {
 
 function processFileContent(content: string, fileName: string, fileSize: number): void {
     importErrorMessage.value = null;
+    injectedImportState?.clearErrors();
     const cleanContent = content.replace(/^\uFEFF/, '').trim();
     if (!cleanContent) {
         importErrorMessage.value = 'Berkas kosong atau tidak memuat data yang valid.';
@@ -275,17 +298,21 @@ function resetImportState(): void {
     unmappedHeaders.value = [];
     parsedRows.value = [];
     importErrorMessage.value = null;
+    injectedImportState?.clearErrors();
     if (fileInputRef.value) fileInputRef.value.value = '';
 }
 
 function submitImport(): void {
+    if (isImporting.value) return;
     if (parsedRows.value.length === 0) {
         importErrorMessage.value = 'Silakan pilih berkas .csv, .tsv, atau .txt yang valid terlebih dahulu.';
         return;
     }
     emit('importSuccess', parsedRows.value);
-    emit('update:isImportModalOpen', false);
-    resetImportState();
+    if (!injectedImportState) {
+        emit('update:isImportModalOpen', false);
+        resetImportState();
+    }
 }
 
 watch(
@@ -344,16 +371,44 @@ watch(
             <!-- ERROR ALERT -->
             <div
                 v-if="importErrorMessage"
+                role="alert"
                 class="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-400 text-xs flex items-center gap-2.5"
             >
                 <AlertCircle class="w-4 h-4 flex-shrink-0" />
                 <span>{{ importErrorMessage }}</span>
             </div>
 
+            <!-- PERSISTENT ROW-LEVEL IMPORT ERRORS -->
+            <div
+                v-if="persistentImportErrors.length > 0"
+                role="alert"
+                class="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs space-y-2"
+            >
+                <div class="flex items-start justify-between gap-2">
+                    <div class="flex items-center gap-2 font-bold">
+                        <AlertCircle class="w-4 h-4 flex-shrink-0 text-rose-600 dark:text-rose-400" />
+                        <span>{{ persistentImportSummary || `${persistentImportErrors.length} baris gagal diimpor` }}</span>
+                    </div>
+                    <button
+                        v-if="injectedImportState"
+                        type="button"
+                        @click="injectedImportState.clearErrors()"
+                        class="text-[10px] font-semibold underline hover:text-rose-800 dark:hover:text-rose-200 cursor-pointer flex-shrink-0"
+                    >
+                        Tutup
+                    </button>
+                </div>
+                <ul class="max-h-44 overflow-y-auto space-y-1 pr-1 font-mono text-[11px] leading-snug list-disc list-inside select-text">
+                    <li v-for="(err, idx) in persistentImportErrors" :key="idx">
+                        {{ err }}
+                    </li>
+                </ul>
+            </div>
+
             <!-- STATE 1: NO FILE LOADED YET -->
             <div v-if="!selectedFileName" class="space-y-3">
                 <p class="text-xs text-[#6E776D] dark:text-[#B3B3B3] leading-relaxed">
-                    Unggah berkas teks berpemisah rekapitulasi data peternakan (<span class="font-mono">.csv</span>, <span class="font-mono">.tsv</span>, atau <span class="font-mono">.txt</span>). Sistem secara cerdas memetakan nama kolom/variabel yang berbeda ke skema basis data.
+                    Unggah berkas teks berpemisah rekapitulasi data peternakan (<span class="font-mono">.csv</span>, <span class="font-mono">.tsv</span>, atau <span class="font-mono">.txt</span>). Cantumkan <span class="font-mono">desa_id</span>, <span class="font-mono">kode_desa</span>, atau <span class="font-mono">nama_desa</span> untuk setiap baris populasi. Isi hanya komoditas yang dilaporkan.
                 </p>
 
                 <div
@@ -481,12 +536,20 @@ watch(
                 </button>
                 <button
                     type="button"
-                    :disabled="parsedRows.length === 0"
+                    :disabled="parsedRows.length === 0 || isImporting"
                     @click="submitImport"
                     class="h-10 px-5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-2 transition-colors cursor-pointer shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                     <Upload class="w-4 h-4" />
-                    <span>{{ parsedRows.length > 0 ? 'Unggah & Sinkronkan (' + detectedRowsCount + ' Baris)' : 'Unggah & Sinkronkan' }}</span>
+                    <span>
+                        {{
+                            isImporting
+                                ? 'Menyimpan...'
+                                : parsedRows.length > 0
+                                  ? 'Unggah & Sinkronkan (' + detectedRowsCount + ' Baris)'
+                                  : 'Unggah & Sinkronkan'
+                        }}
+                    </span>
                 </button>
             </div>
         </div>

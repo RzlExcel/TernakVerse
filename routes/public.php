@@ -7,7 +7,9 @@ use App\Models\Komoditas;
 use App\Models\Penyakit;
 use App\Services\CarryingCapacityService;
 use App\Services\DinasAnalyticsService;
+use App\Services\PopulationSnapshot;
 use App\Services\ZoningEngineService;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
@@ -135,19 +137,114 @@ Route::middleware(['throttle:60,1'])->group(function () {
     Route::get('/puskeswan-cs', [PuskeswanCsContactController::class, 'publicIndex']);
 
     Route::get('/peta-kualitatif', function (
+        Request $request,
         DinasAnalyticsService $analyticsService,
         CarryingCapacityService $carryingCapacityService,
         ZoningEngineService $zoningService
     ) {
-        $payload = Cache::remember('public_peta_kualitatif_v1', 300, function () use ($analyticsService, $carryingCapacityService, $zoningService) {
-            $latestPeriod = DB::table('populasi_ternak')
-                ->select('tahun', 'triwulan')
-                ->orderByDesc('tahun')
-                ->orderByDesc('triwulan')
-                ->first();
+        $validated = $request->validate([
+            'tahun' => ['nullable', 'integer', 'min:2020', 'max:2035'],
+            'triwulan' => [
+                'nullable',
+                static function (string $attribute, mixed $value, Closure $fail): void {
+                    if ($value === null || $value === '') {
+                        return;
+                    }
+                    if (! is_scalar($value)) {
+                        $fail('The triwulan field must be between 1 and 4 or all.');
 
-            $tahun = $latestPeriod ? (int) $latestPeriod->tahun : (int) date('Y');
-            $triwulan = $latestPeriod && $latestPeriod->triwulan !== null ? (int) $latestPeriod->triwulan : null;
+                        return;
+                    }
+                    $normalized = strtolower(trim((string) $value));
+                    if ($normalized !== 'all' && ! in_array($normalized, ['1', '2', '3', '4'], true)) {
+                        $fail('The triwulan field must be between 1 and 4 or all.');
+                    }
+                },
+            ],
+            'komoditas' => [
+                'nullable',
+                'string',
+                'max:64',
+                'regex:/^[a-zA-Z0-9_-]+$/',
+                static function (string $attribute, mixed $value, Closure $fail) use ($analyticsService): void {
+                    if ($value === null || $value === '' || ! is_scalar($value)) {
+                        return;
+                    }
+                    $normalized = strtolower(str_replace('-', '_', trim((string) $value)));
+                    if ($normalized === '') {
+                        return;
+                    }
+                    if (! in_array($normalized, $analyticsService->getAllowedPublicKomoditas(), true)) {
+                        $fail('The selected komoditas is invalid.');
+                    }
+                },
+            ],
+        ]);
+
+        $filterTahun = isset($validated['tahun']) && $validated['tahun'] !== ''
+            ? (int) $validated['tahun']
+            : null;
+
+        $filterTriwulan = null;
+        $hasTriwulanFilter = false;
+        if (isset($validated['triwulan']) && is_scalar($validated['triwulan'])) {
+            $twNormalized = strtolower(trim((string) $validated['triwulan']));
+            if ($twNormalized !== '') {
+                $hasTriwulanFilter = true;
+                $filterTriwulan = $twNormalized === 'all' ? null : (int) $twNormalized;
+            }
+        }
+
+        $filterKomoditas = null;
+        $hasKomoditasFilter = false;
+        if (isset($validated['komoditas']) && is_scalar($validated['komoditas'])) {
+            $komNormalized = strtolower(str_replace('-', '_', trim((string) $validated['komoditas'])));
+            if ($komNormalized !== '') {
+                $hasKomoditasFilter = true;
+                $filterKomoditas = in_array($komNormalized, ['all', 'semua'], true) ? null : $komNormalized;
+            }
+        }
+
+        $isDefaultRequest = $filterTahun === null && ! $hasTriwulanFilter && ! $hasKomoditasFilter;
+        $cacheKey = $isDefaultRequest
+            ? DinasAnalyticsService::CACHE_KEY_PUBLIC_MAP
+            : DinasAnalyticsService::CACHE_KEY_PUBLIC_MAP
+                .'_'.($filterTahun !== null ? (string) $filterTahun : 'all')
+                .'_'.($filterTriwulan !== null ? (string) $filterTriwulan : 'all')
+                .'_'.($filterKomoditas ?? 'all');
+
+        $payload = Cache::remember($cacheKey, 300, function () use (
+            $analyticsService,
+            $carryingCapacityService,
+            $zoningService,
+            $cacheKey,
+            $isDefaultRequest,
+            $filterTahun,
+            $filterTriwulan,
+            $filterKomoditas
+        ) {
+            if (! $isDefaultRequest) {
+                DinasAnalyticsService::rememberPublicMapCacheKey($cacheKey);
+            }
+
+            $latestTahun = DB::table('populasi_ternak')->max('tahun');
+
+            $tahun = $filterTahun ?? ($latestTahun !== null ? (int) $latestTahun : (int) date('Y'));
+            $triwulan = $filterTriwulan;
+
+            $komoditasKodeFilter = match ($filterKomoditas) {
+                'ayam_petelur' => 'AYAM_TELUR',
+                'ayam_broiler' => 'AYAM_POTONG',
+                null, 'besar', 'kecil', 'unggas' => null,
+                default => strtoupper($filterKomoditas),
+            };
+            $komoditasKelompokFilter = match ($filterKomoditas) {
+                'besar' => 'Ternak Besar',
+                'kecil' => 'Ternak Kecil',
+                'unggas' => 'Unggas',
+                default => null,
+            };
+            $populasiMetricKey = $filterKomoditas ?? 'populasi_total';
 
             $kecamatanList = DB::table('kecamatan')
                 ->select('id', 'kode_kecamatan', 'nama_kecamatan', 'luas_hmt_ha')
@@ -163,33 +260,16 @@ Route::middleware(['throttle:60,1'])->group(function () {
                 ->get();
 
             // 1. Populasi per kecamatan & per komoditas
-            $popKecMap = DB::table('populasi_ternak as pt')
-                ->join('desa as d', 'd.id', '=', 'pt.desa_id')
-                ->join('komoditas as k', 'k.id', '=', 'pt.komoditas_id')
-                ->where('pt.tahun', $tahun)
-                ->when($triwulan !== null, fn ($q) => $q->where('pt.triwulan', $triwulan))
-                ->groupBy('d.kecamatan_id')
-                ->select(
-                    'd.kecamatan_id',
-                    DB::raw("COALESCE(SUM(CASE WHEN k.kode = 'SAPI_POTONG' THEN pt.jumlah_total ELSE 0 END), 0) as sapi_potong"),
-                    DB::raw("COALESCE(SUM(CASE WHEN k.kode = 'SAPI_PERAH' THEN pt.jumlah_total ELSE 0 END), 0) as sapi_perah"),
-                    DB::raw("COALESCE(SUM(CASE WHEN k.kode = 'KAMBING' THEN pt.jumlah_total ELSE 0 END), 0) as kambing"),
-                    DB::raw("COALESCE(SUM(CASE WHEN k.kode = 'KAMBING_PERAH' THEN pt.jumlah_total ELSE 0 END), 0) as kambing_perah"),
-                    DB::raw("COALESCE(SUM(CASE WHEN k.kode = 'DOMBA' THEN pt.jumlah_total ELSE 0 END), 0) as domba"),
-                    DB::raw("COALESCE(SUM(CASE WHEN k.kode = 'AYAM_POTONG' THEN pt.jumlah_total ELSE 0 END), 0) as ayam_potong"),
-                    DB::raw("COALESCE(SUM(CASE WHEN k.kode = 'AYAM_TELUR' THEN pt.jumlah_total ELSE 0 END), 0) as ayam_telur"),
-                    DB::raw('COALESCE(SUM(pt.jumlah_total), 0) as total')
-                )
-                ->get()
-                ->keyBy('kecamatan_id');
-
+            $snapshot = app(PopulationSnapshot::class)->build($tahun, $triwulan);
             // 2. Produksi total per kecamatan (kanonis)
             $prodKecQuery = DB::table('produksi_ternak as pt')
                 ->join('desa as d', 'd.id', '=', 'pt.desa_id')
                 ->join('kategori_produksi as kp', 'kp.id', '=', 'pt.kategori_produksi_id')
                 ->join('komoditas as k', 'k.id', '=', 'pt.komoditas_id')
                 ->where('pt.tahun', $tahun)
-                ->when($triwulan !== null, fn ($q) => $q->where('pt.triwulan', $triwulan));
+                ->when($triwulan !== null, fn ($q) => $q->where('pt.triwulan', $triwulan))
+                ->when($komoditasKodeFilter !== null, fn ($q) => $q->where('k.kode', $komoditasKodeFilter))
+                ->when($komoditasKelompokFilter !== null, fn ($q) => $q->where('k.kelompok', $komoditasKelompokFilter));
             $analyticsService->applyCanonicalProductionFilter($prodKecQuery, 'kp', 'k');
             $prodKecMap = $prodKecQuery
                 ->groupBy('d.kecamatan_id')
@@ -215,13 +295,9 @@ Route::middleware(['throttle:60,1'])->group(function () {
                 ->get()
                 ->keyBy('desa_id');
 
-            $popDesaMap = DB::table('populasi_ternak as pt')
-                ->where('pt.tahun', $tahun)
-                ->when($triwulan !== null, fn ($q) => $q->where('pt.triwulan', $triwulan))
-                ->groupBy('pt.desa_id')
-                ->select('pt.desa_id', DB::raw('COALESCE(SUM(pt.jumlah_total), 0) as total_pop'))
-                ->get()
-                ->keyBy('desa_id');
+            $villageTotals = $snapshot['villageValues'];
+            $villagePending = $snapshot['villagePending'] ?? [];
+            $villageIntervals = PopulationSnapshot::intervals(array_values($villageTotals));
 
             // 4. Fasilitas per kecamatan
             $fasilitasKecMap = DB::table('fasilitas_rph')
@@ -305,7 +381,8 @@ Route::middleware(['throttle:60,1'])->group(function () {
             $ambangKuningMin = $ewsThresholds['ambang_kuning_min'];
 
             $kecamatanQualitative = $kecamatanList->map(function ($kec) use (
-                $popKecMap,
+                $snapshot,
+                $populasiMetricKey,
                 $prodKecMap,
                 $kasusKecMap,
                 $fasilitasKecMap,
@@ -316,38 +393,25 @@ Route::middleware(['throttle:60,1'])->group(function () {
                 $ambangKuningMin
             ) {
                 $kecId = (int) $kec->id;
-                $pop = $popKecMap->get($kecId);
+
                 $prod = $prodKecMap->get($kecId);
                 $kasus = $kasusKecMap->get($kecId);
                 $fas = $fasilitasKecMap->get($kecId);
                 $zona = $zonaKecMap->get($kecId);
                 $cc = $ccByKec->get($kecId);
 
-                $sapiPotongVal = (float) ($pop->sapi_potong ?? 0);
-                $sapiPerahVal = (float) ($pop->sapi_perah ?? 0);
-                $kambingVal = (float) ($pop->kambing ?? 0);
-                $kambingPerahVal = (float) ($pop->kambing_perah ?? 0);
-                $dombaVal = (float) ($pop->domba ?? 0);
-                $ayamPotongVal = (float) ($pop->ayam_potong ?? 0);
-                $ayamTelurVal = (float) ($pop->ayam_telur ?? 0);
-
                 $metrics = [
-                    'populasi' => $classifyValue((float) ($pop->total ?? 0), 'populasi'),
-                    'sapi_potong' => $classifyValue($sapiPotongVal, 'populasi'),
-                    'sapi_perah' => $classifyValue($sapiPerahVal, 'populasi'),
-                    'kambing' => $classifyValue($kambingVal, 'populasi'),
-                    'kambing_perah' => $classifyValue($kambingPerahVal, 'populasi'),
-                    'domba' => $classifyValue($dombaVal, 'populasi'),
-                    'ayam_potong' => $classifyValue($ayamPotongVal, 'populasi'),
-                    'ayam_telur' => $classifyValue($ayamTelurVal, 'populasi'),
-                    'ayam_petelur' => $classifyValue($ayamTelurVal, 'populasi'),
-                    'besar' => $classifyValue($sapiPotongVal + $sapiPerahVal, 'populasi'),
-                    'kecil' => $classifyValue($kambingVal + $kambingPerahVal + $dombaVal, 'populasi'),
-                    'unggas' => $classifyValue($ayamPotongVal + $ayamTelurVal, 'populasi'),
                     'produksi' => $classifyValue((float) ($prod->total_produksi ?? 0), 'produksi'),
                     'penyakit' => $classifyValue((float) ($kasus->kasus_aktif ?? 0), 'penyakit'),
                     'fasilitas' => $classifyValue((float) ($fas->total_fasilitas ?? 0), 'fasilitas'),
                 ];
+
+                foreach (['populasi', 'sapi_potong', 'sapi_perah', 'kambing', 'kambing_perah', 'domba', 'ayam_potong', 'ayam_telur', 'ayam_petelur', 'besar', 'kecil', 'unggas'] as $key) {
+                    $metric = $key === 'populasi' ? $populasiMetricKey : $key;
+                    $item = $snapshot['classes'][$kecId][$metric] ?? null;
+                    $metrics[$key] = ['tier' => $item['tier'] ?? 0, 'label' => $item['label']
+                        ?? (isset($snapshot['pending'][$kecId][$metric]) ? 'Menunggu verifikasi' : 'Belum ada data')];
+                }
 
                 $qualitativeTiers = [];
                 $categoryTiers = [];
@@ -372,6 +436,9 @@ Route::middleware(['throttle:60,1'])->group(function () {
                 return [
                     'kode_kecamatan' => (string) $kec->kode_kecamatan,
                     'nama_kecamatan' => (string) $kec->nama_kecamatan,
+                    'population_classes' => (object) array_map(fn ($item) => array_intersect_key($item, array_flip(['tier', 'label', 'color_hex'])), $snapshot['classes'][$kecId] ?? []),
+                    'source_quarters' => (object) ($snapshot['source_quarters'][$kecId] ?? []),
+                    'multi_quarter' => (object) ($snapshot['multi_quarter'][$kecId] ?? []),
                     'qualitative_tiers' => $qualitativeTiers,
                     'category_tiers' => $categoryTiers,
                     // Keep the three qualitative categories for legacy clients. Never publish raw ST or area.
@@ -384,15 +451,21 @@ Route::middleware(['throttle:60,1'])->group(function () {
 
             $desaQualitative = $desaList->map(function ($desa) use (
                 $kecKodeById,
-                $popDesaMap,
+                $villageTotals,
+                $villagePending,
+                $villageIntervals,
                 $kasusDesaMap,
-                $classifyValue,
                 $ambangMerahMin,
                 $ambangKuningMin
             ) {
-                $popVal = (float) ($popDesaMap->get($desa->id)->total_pop ?? 0);
-                $tierInfo = $classifyValue($popVal, 'populasi');
-                $heatmapWeight = round(max(1, min(5, $tierInfo['tier'])) / 5, 2);
+                $isPending = ! empty($villagePending[$desa->id]);
+                $popVal = (! $isPending && array_key_exists($desa->id, $villageTotals))
+                    ? $villageTotals[$desa->id]
+                    : null;
+                $tier = $popVal === null
+                    ? 0
+                    : (collect($villageIntervals)->first(fn ($item) => $item['max_value'] === null || $popVal <= $item['max_value'])['tier'] ?? 0);
+                $heatmapWeight = $popVal === null ? 0.0 : $tier / 5;
 
                 $kasusAktif = (int) ($kasusDesaMap->get($desa->id)->kasus_aktif ?? 0);
                 $statusEws = $kasusAktif >= $ambangMerahMin ? 'MERAH' : ($kasusAktif >= $ambangKuningMin ? 'KUNING' : 'HIJAU');
@@ -408,15 +481,34 @@ Route::middleware(['throttle:60,1'])->group(function () {
                 ];
             })->values()->all();
 
-            $publicThematicIntervals = array_map(static fn (array $item): array => [
-                'kategori' => (string) $item['kategori'],
-                'tier' => (int) $item['tier'],
-                'label' => (string) $item['label'],
-                'min_value' => (float) $item['min_value'],
-                'max_value' => $item['max_value'] !== null ? (float) $item['max_value'] : null,
-                'color_hex' => (string) $item['color_hex'],
-                'satuan' => (string) ($item['satuan'] ?? ''),
-            ], $allIntervals);
+            $publicBoundsCategories = ['produksi', 'penyakit', 'fasilitas'];
+            $publicThematicIntervals = array_map(static function (array $item) use ($publicBoundsCategories): array {
+                $kategori = strtolower(trim((string) $item['kategori']));
+                $entry = [
+                    'kategori' => (string) $item['kategori'],
+                    'tier' => (int) $item['tier'],
+                    'label' => (string) $item['label'],
+                    'color_hex' => (string) $item['color_hex'],
+                    'satuan' => (string) ($item['satuan'] ?? ''),
+                ];
+
+                if (in_array($kategori, $publicBoundsCategories, true)) {
+                    $entry['min_value'] = (float) $item['min_value'];
+                    $entry['max_value'] = $item['max_value'] !== null ? (float) $item['max_value'] : null;
+                }
+
+                return $entry;
+            }, $allIntervals);
+
+            $hasMultiQuarter = false;
+            foreach ($snapshot['multi_quarter'] ?? [] as $metricFlags) {
+                foreach ($metricFlags as $flag) {
+                    if ($flag === true) {
+                        $hasMultiQuarter = true;
+                        break 2;
+                    }
+                }
+            }
 
             return [
                 'status' => 'success',
@@ -424,6 +516,10 @@ Route::middleware(['throttle:60,1'])->group(function () {
                     'kabupaten' => 'Banyumas',
                     'srs' => 'EPSG:4326',
                     'mode' => 'qualitative_only',
+                    'tahun' => $tahun,
+                    'triwulan' => $triwulan,
+                    'komoditas' => $filterKomoditas ?? 'all',
+                    'multi_quarter' => $hasMultiQuarter,
                     'available_years' => $analyticsService->getAvailableYears(),
                     'updated_at' => now()->toIso8601String(),
                 ],

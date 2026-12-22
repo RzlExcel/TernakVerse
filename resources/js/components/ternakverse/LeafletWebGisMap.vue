@@ -50,15 +50,19 @@ interface FacilityItem {
 }
 
 export type DesaListEntry = DesaData &
-    Partial<PublicDesaItem> & {
+    Omit<Partial<PublicDesaItem>, 'populasi_total'> & {
         heatmap_weight?: number;
+        population_pending?: boolean | Record<string, boolean>;
+        population_values?: Record<string, number | null>;
     };
 
 export type DesaPropInput = Partial<DesaData> &
-    Partial<PublicDesaItem> & {
+    Omit<Partial<PublicDesaItem>, 'populasi_total'> & {
         id: string | number;
         kecamatan_id: string | number;
         heatmap_weight?: number;
+        population_pending?: boolean | Record<string, boolean>;
+        population_values?: Record<string, number | null>;
     };
 
 const props = withDefaults(
@@ -172,6 +176,9 @@ const effectiveDesaList = computed<DesaListEntry[]>(() => {
             category_tiers: d.category_tiers,
             luas_hmt_ha: d.luas_hmt_ha,
             heatmap_weight: d.heatmap_weight,
+            population_sources: d.population_sources,
+            population_pending: d.population_pending,
+            population_values: d.population_values,
         };
     });
 });
@@ -338,19 +345,35 @@ const searchResults = computed(() => {
         (d) => d.nama.toLowerCase().includes(q) || d.kode_kd.includes(q)
     )
         .slice(0, 10)
-        .map((d) => ({
-            id: d.id,
-            type: 'desa' as const,
-            title: `${d.jenis} ${d.nama}`,
-            subtitle:
-                props.currentRole === 'publik' || d.is_qualitative_only
-                    ? `Kec. ${d.kecamatan_nama} (${d.kode_kd})`
-                    : `Kec. ${d.kecamatan_nama} · ${formatAngka(getDesaMetricValue(d, props.selectedMetric.id))} ${props.selectedMetric.satuan}`,
-            lat: d.lat,
-            lng: d.lng,
-            kecamatanId: d.kecamatan_id,
-            data: d,
-        }));
+        .map((d) => {
+            const isPub = props.currentRole === 'publik' || Boolean(d.is_qualitative_only);
+            let subtitle: string;
+            if (isPub) {
+                subtitle = `Kec. ${d.kecamatan_nama} (${d.kode_kd})`;
+            } else if (props.selectedMetric.kategori === 'Populasi') {
+                const popVal = getDesaPopulationDisplayValue(d, props.selectedMetric.id);
+                const pending = isDesaMetricPending(d, props.selectedMetric.id);
+                if (popVal === null) {
+                    subtitle = `Kec. ${d.kecamatan_nama} · — (${pending ? 'Menunggu verifikasi' : 'Belum ada data'})`;
+                } else if (pending) {
+                    subtitle = `Kec. ${d.kecamatan_nama} · ${formatAngka(popVal)} ${props.selectedMetric.satuan} (Menunggu verifikasi)`;
+                } else {
+                    subtitle = `Kec. ${d.kecamatan_nama} · ${formatAngka(popVal)} ${props.selectedMetric.satuan}`;
+                }
+            } else {
+                subtitle = `Kec. ${d.kecamatan_nama} · ${formatAngka(getDesaMetricValue(d, props.selectedMetric.id))} ${props.selectedMetric.satuan}`;
+            }
+            return {
+                id: d.id,
+                type: 'desa' as const,
+                title: `${d.jenis} ${d.nama}`,
+                subtitle,
+                lat: d.lat,
+                lng: d.lng,
+                kecamatanId: d.kecamatan_id,
+                data: d,
+            };
+        });
 
     return [...kecResults, ...desaResults].slice(0, 10);
 });
@@ -398,11 +421,78 @@ function getMetricAliasKeys(metricId: string): string[] {
     return [metricId];
 }
 
+const isPopulationSnapshotActive = computed(
+    () =>
+        props.selectedMetric.kategori === 'Populasi' &&
+        activeKecamatanList.value.some(
+            (k) => k.population_classes != null || k.population_values != null || k.population_pending != null
+        )
+);
+
+function hasKecamatanSnapshotPopulation(kec: KecamatanData): boolean {
+    return (
+        props.selectedMetric.kategori === 'Populasi' &&
+        (kec.population_classes != null || kec.population_values != null || kec.population_pending != null)
+    );
+}
+
+function isKecamatanMetricPending(kec: KecamatanData, metricId: string): boolean {
+    if (props.selectedMetric.kategori !== 'Populasi') return false;
+    if (kec.population_pending?.[metricId]) return true;
+    const tierKey = metricId === 'populasi_total' ? 'populasi' : metricId;
+    return getCategoryTierLabel(kec, metricId, tierKey) === 'Menunggu verifikasi';
+}
+
+function getKecamatanPopulationDisplayValue(kec: KecamatanData, metricId: string): number | null {
+    if (props.selectedMetric.kategori === 'Populasi' && kec.population_values != null) {
+        const val = kec.population_values[metricId];
+        return typeof val === 'number' ? val : null;
+    }
+    return getKecamatanMetricValue(kec, metricId);
+}
+
+function getKecamatanPopulationStatusText(kec: KecamatanData, metricId: string): string {
+    const item = kec.population_classes?.[metricId];
+    if (item?.label) return item.label;
+    if (isKecamatanMetricPending(kec, metricId)) return 'Menunggu verifikasi';
+    return 'Belum ada data';
+}
+
+function isDesaMetricPending(d: DesaListEntry, metricId: string): boolean {
+    if (props.selectedMetric.kategori !== 'Populasi') return false;
+    const pending = d.population_pending;
+    if (typeof pending === 'boolean') return pending;
+    if (pending && typeof pending === 'object') {
+        return Boolean(pending[metricId] || (metricId === 'populasi_total' && Object.values(pending).some(Boolean)));
+    }
+    return false;
+}
+
+function getDesaPopulationDisplayValue(d: DesaListEntry, metricId: string): number | null {
+    if (props.selectedMetric.kategori === 'Populasi' && d.population_values != null) {
+        const val = d.population_values[metricId];
+        return typeof val === 'number' ? val : null;
+    }
+    if (metricId === 'populasi_total' && (isDesaMetricPending(d, metricId) || d.populasi_total === null)) {
+        return null;
+    }
+    if (isPopulationSnapshotActive.value && d.population_sources != null) {
+        const hasSource =
+            metricId === 'populasi_total'
+                ? Object.keys(d.population_sources).length > 0
+                : Boolean(d.population_sources[metricId === 'ayam_petelur' ? 'ayam_telur' : metricId] ?? d.population_sources[metricId]);
+        if (!hasSource) return null;
+    }
+    return getDesaMetricValue(d, metricId);
+}
+
 function getQualitativeTier(
-    source: { qualitative_tiers?: Record<string, number> },
+    source: { qualitative_tiers?: Record<string, number>; population_classes?: Record<string, ThematicIntervalItem> },
     metricId: string,
     fallbackKey?: string
 ): number | undefined {
+    const popClass = source.population_classes?.[metricId];
+    if (typeof popClass?.tier === 'number') return popClass.tier;
     const tiers = source.qualitative_tiers;
     if (!tiers) return undefined;
     for (const key of getMetricAliasKeys(metricId)) {
@@ -432,7 +522,13 @@ function getCategoryTierLabel(
 
 // Kecamatan Peringkat 1 untuk Stiker Sorotan
 const topRankKecamatan = computed(() => {
-    const sorted = [...activeKecamatanList.value].sort((a, b) => {
+    const sorted = activeKecamatanList.value
+        .filter((k) => {
+            if (props.selectedMetric.kategori !== 'Populasi') return true;
+            if (!hasKecamatanSnapshotPopulation(k)) return true;
+            return Boolean(k.population_classes?.[props.selectedMetric.id]) && !isKecamatanMetricPending(k, props.selectedMetric.id);
+        })
+        .sort((a, b) => {
         const isQualitative =
             props.currentRole === 'publik' || Boolean(a.is_qualitative_only) || Boolean(b.is_qualitative_only);
         if (isQualitative) {
@@ -449,17 +545,28 @@ const topRankKecamatan = computed(() => {
                     : (getQualitativeTier(b, props.selectedMetric.id, kat) ?? 0);
             if (tierB !== tierA) return tierB - tierA;
         }
-        return getKecamatanMetricValue(b, props.selectedMetric.id) - getKecamatanMetricValue(a, props.selectedMetric.id);
+        return (
+            (getKecamatanPopulationDisplayValue(b, props.selectedMetric.id) ?? -1) -
+            (getKecamatanPopulationDisplayValue(a, props.selectedMetric.id) ?? -1)
+        );
     });
     return sorted[0];
 });
 
 const topRankValueFormatted = computed(() => {
-    if (!topRankKecamatan.value) return '';
-    if (props.currentRole === 'publik') return 'Sentra Unggulan';
-    const val = getKecamatanMetricValue(topRankKecamatan.value, props.selectedMetric.id);
+    const top = topRankKecamatan.value;
+    if (!top) return '';
+    if (props.currentRole === 'publik' || top.is_qualitative_only) {
+        if (hasKecamatanSnapshotPopulation(top)) {
+            return getKecamatanPopulationStatusText(top, props.selectedMetric.id);
+        }
+        return 'Sentra Unggulan';
+    }
+    const val = getKecamatanPopulationDisplayValue(top, props.selectedMetric.id);
+    const pending = isKecamatanMetricPending(top, props.selectedMetric.id);
     const unit = props.selectedMetric.satuan || (props.selectedMetric.kategori === 'Penyakit' ? 'kasus' : 'ekor');
-    return `${formatAngka(val)} ${unit}`;
+    if (val === null) return pending ? 'Menunggu verifikasi' : '—';
+    return pending ? `${formatAngka(val)} ${unit} (sementara)` : `${formatAngka(val)} ${unit}`;
 });
 
 function getKecamatanDataFromFeature(feature: any): KecamatanData | undefined {
@@ -474,7 +581,9 @@ function getFeatureStyle(feature: any) {
 
     let fillColor: string = GIS_TOKENS.surface;
     if (kec && props.selectedMetric.kategori !== 'Penyakit') {
-        if (kec.is_qualitative_only) {
+        if (props.selectedMetric.kategori === 'Populasi' && kec.population_classes) {
+            fillColor = kec.population_classes[props.selectedMetric.id]?.color_hex ?? '#777777';
+        } else if (kec.is_qualitative_only) {
             const tier =
                 getQualitativeTier(kec, props.selectedMetric.id, props.selectedMetric.kategori.toLowerCase()) ??
                 1;
@@ -756,15 +865,30 @@ function renderOfficialGeoJson() {
                       ? 'tv-tooltip-status--waspada'
                       : 'tv-tooltip-status--aman';
             const isDiseaseMetric = props.selectedMetric.kategori === 'Penyakit';
+            const isPub = props.currentRole === 'publik' || Boolean(kec.is_qualitative_only);
+            const hasPopSnap = hasKecamatanSnapshotPopulation(kec);
+            const popPending = isKecamatanMetricPending(kec, props.selectedMetric.id);
+            const popVal = hasPopSnap ? getKecamatanPopulationDisplayValue(kec, props.selectedMetric.id) : metricVal;
+            const popStatus = hasPopSnap ? escapeHtml(getKecamatanPopulationStatusText(kec, props.selectedMetric.id)) : '';
 
-            const valText =
-                props.currentRole === 'publik' || kec.is_qualitative_only
-                    ? isDiseaseMetric
-                        ? `<div class="tv-tooltip-status ${zonaClass}">● Status Zona Penyakit (Tahun ${kasusTahun}): ${zonaLabel}</div><div class="tv-tooltip-sub">${desaCount} Desa / Kelurahan</div>`
-                        : `<div class="tv-tooltip-accent">${desaCount} Desa / Kelurahan</div><div class="tv-tooltip-year ${zonaClass}">Status Zona Penyakit (Tahun ${kasusTahun}): ${zonaLabel}</div>`
-                    : isDiseaseMetric
-                      ? `<div class="tv-tooltip-accent">${formatAngka(Number(metricVal))} ${escapeHtml(props.selectedMetric.satuan)} <span class="tv-tooltip-sub">(${desaCount} Desa)</span></div><div class="tv-tooltip-status ${zonaClass}">● Status Zona Penyakit (Tahun ${kasusTahun}): ${zonaLabel}</div>`
-                      : `<div class="tv-tooltip-accent">${formatAngka(Number(metricVal))} ${escapeHtml(props.selectedMetric.satuan)} <span class="tv-tooltip-sub">(${desaCount} Desa)</span></div>`;
+            let valText: string;
+            if (isPub) {
+                if (isDiseaseMetric) {
+                    valText = `<div class="tv-tooltip-status ${zonaClass}">● Status Zona Penyakit (Tahun ${kasusTahun}): ${zonaLabel}</div><div class="tv-tooltip-sub">${desaCount} Desa / Kelurahan</div>`;
+                } else if (hasPopSnap) {
+                    valText = `<div class="tv-tooltip-accent">${popStatus}</div><div class="tv-tooltip-sub">${desaCount} Desa / Kelurahan</div><div class="tv-tooltip-year ${zonaClass}">Status Zona Penyakit (Tahun ${kasusTahun}): ${zonaLabel}</div>`;
+                } else {
+                    valText = `<div class="tv-tooltip-accent">${desaCount} Desa / Kelurahan</div><div class="tv-tooltip-year ${zonaClass}">Status Zona Penyakit (Tahun ${kasusTahun}): ${zonaLabel}</div>`;
+                }
+            } else if (isDiseaseMetric) {
+                valText = `<div class="tv-tooltip-accent">${formatAngka(Number(metricVal))} ${escapeHtml(props.selectedMetric.satuan)} <span class="tv-tooltip-sub">(${desaCount} Desa)</span></div><div class="tv-tooltip-status ${zonaClass}">● Status Zona Penyakit (Tahun ${kasusTahun}): ${zonaLabel}</div>`;
+            } else if (hasPopSnap && popVal === null) {
+                valText = `<div class="tv-tooltip-accent">— <span class="tv-tooltip-sub">(${desaCount} Desa)</span></div><div class="tv-tooltip-year ${popPending ? 'tv-tooltip-status--waspada' : ''}">${popPending ? 'Menunggu verifikasi' : 'Belum ada data'}</div>`;
+            } else if (hasPopSnap && popPending) {
+                valText = `<div class="tv-tooltip-accent">${formatAngka(Number(popVal))} ${escapeHtml(props.selectedMetric.satuan)} <span class="tv-tooltip-sub">(${desaCount} Desa)</span></div><div class="tv-tooltip-year tv-tooltip-status--waspada">Total sementara · Menunggu verifikasi</div>`;
+            } else {
+                valText = `<div class="tv-tooltip-accent">${formatAngka(Number(popVal))} ${escapeHtml(props.selectedMetric.satuan)} <span class="tv-tooltip-sub">(${desaCount} Desa)</span></div>`;
+            }
 
             layer.bindTooltip(
                 `
@@ -926,11 +1050,22 @@ async function renderDesaGeoJson() {
                       ? 'tv-tooltip-status--waspada'
                       : 'tv-tooltip-status--aman';
             const isDesaQualitative = props.currentRole === 'publik' || Boolean(d.is_qualitative_only);
-            const metricVal = isDesaQualitative ? 0 : getDesaMetricValue(d, props.selectedMetric.id);
-            const valFormatted = formatAngka(Number(metricVal));
-            const desaDetailText = isDesaQualitative
-                ? `Wilayah ${escapeHtml(d.jenis)} · Kec. ${escapeHtml(d.kecamatan_nama)}`
-                : `${valFormatted} ${escapeHtml(props.selectedMetric.satuan)}`;
+            const desaPending = isDesaMetricPending(d, props.selectedMetric.id);
+            const desaPopVal = isDesaQualitative
+                ? null
+                : props.selectedMetric.kategori === 'Populasi'
+                  ? getDesaPopulationDisplayValue(d, props.selectedMetric.id)
+                  : getDesaMetricValue(d, props.selectedMetric.id);
+            let desaDetailText: string;
+            if (isDesaQualitative) {
+                desaDetailText = `Wilayah ${escapeHtml(d.jenis)} · Kec. ${escapeHtml(d.kecamatan_nama)}`;
+            } else if (props.selectedMetric.kategori === 'Populasi' && desaPopVal === null) {
+                desaDetailText = `— · ${desaPending ? 'Menunggu verifikasi' : 'Belum ada data'}`;
+            } else if (props.selectedMetric.kategori === 'Populasi' && desaPending) {
+                desaDetailText = `${formatAngka(Number(desaPopVal))} ${escapeHtml(props.selectedMetric.satuan)} · Menunggu verifikasi`;
+            } else {
+                desaDetailText = `${formatAngka(Number(desaPopVal))} ${escapeHtml(props.selectedMetric.satuan)}`;
+            }
             const desaStatusText = isDesaQualitative
                 ? `● Status Zona Penyakit (Tahun ${kasusTahun}): ${status.toUpperCase()}`
                 : `● Status Zona Penyakit (Tahun ${kasusTahun}): ${status.toUpperCase()} (${activeCases} Aktif · ${d.pmk || 0} PMK, ${d.lsd || 0} LSD)`;
@@ -1115,6 +1250,8 @@ function syncHeatmapLayer() {
         // 1. Data point per kecamatan
         if (isPublicQualitative) {
             activeKecamatanList.value.forEach((kec) => {
+                if (isKecamatanMetricPending(kec, props.selectedMetric.id)) return;
+                if (hasKecamatanSnapshotPopulation(kec) && !kec.population_classes?.[props.selectedMetric.id]) return;
                 const tier = getQualitativeTier(kec, props.selectedMetric.id, 'populasi') ?? 0;
                 if (tier > 0) {
                     const weight = Math.min(1.0, Math.max(0.2, tier / 5));
@@ -1122,13 +1259,15 @@ function syncHeatmapLayer() {
                 }
             });
         } else {
-            const maxKecVal = Math.max(
-                ...activeKecamatanList.value.map((k) => getKecamatanMetricValue(k, props.selectedMetric.id)),
-                1
-            );
+            const validKecVals = activeKecamatanList.value
+                .filter((k) => !isKecamatanMetricPending(k, props.selectedMetric.id))
+                .map((k) => getKecamatanPopulationDisplayValue(k, props.selectedMetric.id))
+                .filter((v): v is number => typeof v === 'number' && v > 0);
+            const maxKecVal = validKecVals.length > 0 ? Math.max(...validKecVals, 1) : 1;
             activeKecamatanList.value.forEach((kec) => {
-                const val = getKecamatanMetricValue(kec, props.selectedMetric.id);
-                if (val > 0) {
+                if (isKecamatanMetricPending(kec, props.selectedMetric.id)) return;
+                const val = getKecamatanPopulationDisplayValue(kec, props.selectedMetric.id);
+                if (val !== null && val > 0) {
                     const ratio = val / maxKecVal;
                     points.push([kec.lat, kec.lng, Math.min(1.0, Math.max(0.2, ratio))]);
                 }
@@ -1139,10 +1278,20 @@ function syncHeatmapLayer() {
         if (isPublicQualitative) {
             effectiveDesaList.value.forEach((desa) => {
                 if (!desa.lat || !desa.lng) return;
+                if (isDesaMetricPending(desa, props.selectedMetric.id)) return;
+                if (typeof desa.heatmap_weight === 'number' && desa.heatmap_weight <= 0) return;
                 let weight = 0;
                 if (typeof desa.heatmap_weight === 'number' && desa.heatmap_weight > 0) {
                     weight = desa.heatmap_weight;
                 } else {
+                    if (isPopulationSnapshotActive.value && desa.population_sources != null) {
+                        const key = props.selectedMetric.id === 'ayam_petelur' ? 'ayam_telur' : props.selectedMetric.id;
+                        const hasSource =
+                            props.selectedMetric.id === 'populasi_total'
+                                ? Object.keys(desa.population_sources).length > 0
+                                : Boolean(desa.population_sources[key] ?? desa.population_sources[props.selectedMetric.id]);
+                        if (!hasSource) return;
+                    }
                     const tier = getQualitativeTier(desa, props.selectedMetric.id, 'populasi') ?? 0;
                     if (tier > 0) {
                         weight = tier / 5;
@@ -1153,14 +1302,16 @@ function syncHeatmapLayer() {
                 }
             });
         } else {
-            const maxDesaVal = Math.max(
-                ...effectiveDesaList.value.map((d) => getDesaMetricValue(d, props.selectedMetric.id)),
-                1
-            );
+            const validDesaVals = effectiveDesaList.value
+                .filter((d) => !isDesaMetricPending(d, props.selectedMetric.id))
+                .map((d) => getDesaPopulationDisplayValue(d, props.selectedMetric.id))
+                .filter((v): v is number => typeof v === 'number' && v > 0);
+            const maxDesaVal = validDesaVals.length > 0 ? Math.max(...validDesaVals, 1) : 1;
             effectiveDesaList.value.forEach((desa) => {
                 if (!desa.lat || !desa.lng) return;
-                const val = getDesaMetricValue(desa, props.selectedMetric.id);
-                if (val > 0) {
+                if (isDesaMetricPending(desa, props.selectedMetric.id)) return;
+                const val = getDesaPopulationDisplayValue(desa, props.selectedMetric.id);
+                if (val !== null && val > 0) {
                     const ratio = val / maxDesaVal;
                     points.push([desa.lat, desa.lng, Math.min(1.0, Math.max(0.15, ratio))]);
                 }
@@ -1596,10 +1747,14 @@ function syncSelectedBadge() {
     const kasusTahun = kec.kasus_tahun || kec.tahun || '—';
 
     let displayVal: string;
+    const hasPopSnap = hasKecamatanSnapshotPopulation(kec);
+    const popPending = isKecamatanMetricPending(kec, props.selectedMetric.id);
     if (isPublic) {
         if (props.selectedMetric.kategori === 'Penyakit') {
             const zonaLabel = kec.zona === 'bahaya' ? 'Bahaya' : kec.zona === 'waspada' ? 'Waspada' : 'Aman';
             displayVal = `Status Zona: ${zonaLabel} (Tahun ${kasusTahun})`;
+        } else if (hasPopSnap) {
+            displayVal = getKecamatanPopulationStatusText(kec, props.selectedMetric.id);
         } else {
             const kat = props.selectedMetric.kategori.toLowerCase();
             const tierLabel = getCategoryTierLabel(kec, props.selectedMetric.id, kat);
@@ -1624,12 +1779,23 @@ function syncSelectedBadge() {
             }
         }
     } else {
-        const valFormatted = formatAngka(metricVal);
         const unit = props.selectedMetric.satuan || (props.selectedMetric.kategori === 'Penyakit' ? 'kasus' : 'ekor');
-        displayVal =
-            props.selectedMetric.kategori === 'Penyakit'
-                ? `${valFormatted} ${unit} (Tahun ${kasusTahun})`
-                : `${valFormatted} ${unit}`;
+        if (hasPopSnap) {
+            const popVal = getKecamatanPopulationDisplayValue(kec, props.selectedMetric.id);
+            if (popVal === null) {
+                displayVal = popPending ? 'Menunggu verifikasi' : '— · Belum ada data';
+            } else if (popPending) {
+                displayVal = `${formatAngka(popVal)} ${unit} (sementara)`;
+            } else {
+                displayVal = `${formatAngka(popVal)} ${unit}`;
+            }
+        } else {
+            const valFormatted = formatAngka(metricVal);
+            displayVal =
+                props.selectedMetric.kategori === 'Penyakit'
+                    ? `${valFormatted} ${unit} (Tahun ${kasusTahun})`
+                    : `${valFormatted} ${unit}`;
+        }
     }
 
     const isDisease = props.selectedMetric.kategori === 'Penyakit';
@@ -1793,10 +1959,17 @@ watch(
     () => {
         const metricId = props.selectedMetric.id;
         const kecSig = activeKecamatanList.value
-            .map(
-                (k) =>
-                    `${k.id}:${getKecamatanMetricValue(k, metricId)}:${k.zona ?? ''}:${k.kasus_tahun ?? k.tahun ?? ''}:${k.pmk ?? ''}:${k.lsd ?? ''}:${getQualitativeTier(k, metricId) ?? ''}`
-            )
+            .map((k) => {
+                const popClass = k.population_classes?.[metricId];
+                const popClassSig = popClass
+                    ? `${popClass.tier}:${popClass.color_hex ?? ''}:${popClass.label ?? ''}:${popClass.min_value ?? ''}:${popClass.max_value ?? ''}`
+                    : k.population_classes != null
+                      ? 'none'
+                      : '';
+                const popPendingSig = k.population_pending?.[metricId] ? '1' : '0';
+                const popValSig = k.population_values != null ? String(k.population_values[metricId] ?? 'null') : '';
+                return `${k.id}:${getKecamatanMetricValue(k, metricId)}:${k.zona ?? ''}:${k.kasus_tahun ?? k.tahun ?? ''}:${k.pmk ?? ''}:${k.lsd ?? ''}:${getQualitativeTier(k, metricId) ?? ''}:${popClassSig}:${popPendingSig}:${popValSig}`;
+            })
             .join('|');
         const intervalSig = (props.thematicIntervals ?? [])
             .map((i) => `${i.kategori}:${i.tier}:${i.min_value}:${i.max_value ?? ''}:${i.color_hex}`)
@@ -1810,10 +1983,15 @@ watch(
     () => {
         const metricId = props.selectedMetric.id;
         return effectiveDesaList.value
-            .map(
-                (d) =>
-                    `${d.id}:${getDesaMetricValue(d, metricId)}:${d.populasi_total ?? ''}:${d.produksi_total ?? ''}:${d.kasus_aktif ?? ''}:${d.kasus_total ?? ''}:${d.kasus_tahun ?? ''}:${d.pmk}:${d.lsd}:${d.zona ?? d.status_zonasi_ews ?? ''}:${d.heatmap_weight ?? ''}:${getQualitativeTier(d, metricId) ?? ''}`
-            )
+            .map((d) => {
+                const desaPendingSig =
+                    typeof d.population_pending === 'boolean'
+                        ? d.population_pending ? '1' : '0'
+                        : d.population_pending?.[metricId] ? '1' : '0';
+                const desaValSig = d.population_values != null ? String(d.population_values[metricId] ?? 'null') : '';
+                const desaSrcSig = d.population_sources ? Object.entries(d.population_sources).map(([k, v]) => `${k}=${v}`).join(',') : '';
+                return `${d.id}:${getDesaMetricValue(d, metricId)}:${d.populasi_total ?? ''}:${d.produksi_total ?? ''}:${d.kasus_aktif ?? ''}:${d.kasus_total ?? ''}:${d.kasus_tahun ?? ''}:${d.pmk}:${d.lsd}:${d.zona ?? d.status_zonasi_ews ?? ''}:${d.heatmap_weight ?? ''}:${getQualitativeTier(d, metricId) ?? ''}:${desaPendingSig}:${desaValSig}:${desaSrcSig}`;
+            })
             .join('|');
     },
     () => scheduleSyncTask('desa')

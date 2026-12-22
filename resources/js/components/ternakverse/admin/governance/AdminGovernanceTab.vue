@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, watch, nextTick } from 'vue';
+import PopulationReviewPanel from "./PopulationReviewPanel.vue";
+import { ref, computed, inject, onMounted, watch, nextTick } from 'vue';
 import {
     SlidersHorizontal,
     Activity,
@@ -125,6 +126,12 @@ const SUBTABS = [
     { id: 'observabilitas' as const, label: 'Observabilitas & Audit', icon: Activity, desc: 'Riwayat aktivitas, catatan error, & kesehatan sistem' },
     { id: 'integrasi' as const, label: 'Integrasi & Gateway', icon: Globe, desc: 'WhatsApp, SMTP, GeoPortal, & BPS' },
 ];
+
+const refreshPopulationData = inject<(() => void) | null>('adminRefreshPopulationData', null);
+
+function handlePopulationReviewResolved(): void {
+    refreshPopulationData?.();
+}
 
 function triggerToast(message: string): void {
     emit('showToast', message);
@@ -864,7 +871,7 @@ onMounted(async () => {
                         </p>
                     </div>
 
-                    <div class="flex items-center gap-2">
+                    <div v-if="selectedKategori !== 'populasi'" class="flex items-center gap-2">
                         <button
                             type="button"
                             @click="isRecalculateModalOpen = true"
@@ -904,8 +911,8 @@ onMounted(async () => {
                     </button>
                 </div>
 
-                <!-- Tiers Table -->
-                <div class="overflow-x-auto rounded-xl border border-[#E0E4DD] dark:border-[#1E1E1E]">
+                <PopulationReviewPanel v-if="selectedKategori === 'populasi'" @resolved="handlePopulationReviewResolved" />
+                <div v-else class="overflow-x-auto rounded-xl border border-[#E0E4DD] dark:border-[#1E1E1E]">
                     <table class="w-full text-left text-xs">
                         <thead class="bg-[#F4F5F2] dark:bg-[#181818] text-[#737B71] dark:text-[#858585] uppercase text-[10px] tracking-wider font-semibold border-b border-[#E0E4DD] dark:border-[#1E1E1E]">
                             <tr>

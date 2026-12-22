@@ -30,11 +30,35 @@ class DinasAnalyticsService
 
     public const CACHE_KEY_AVAILABLE_YEARS = 'dinas_available_years_v1';
 
+    public const CACHE_KEY_PUBLIC_MAP = 'public_peta_kualitatif_v1';
+
+    public const CACHE_KEY_PUBLIC_MAP_REGISTRY = 'public_peta_kualitatif_v1_keys';
+
+    public const CACHE_KEY_PUBLIC_KOMODITAS = 'public_peta_kualitatif_komoditas_allowlist_v1';
+
+    public const PUBLIC_KOMODITAS_BASE_ALLOWLIST = [
+        'all',
+        'semua',
+        'besar',
+        'kecil',
+        'unggas',
+        'ayam_petelur',
+        'ayam_broiler',
+        'sapi_potong',
+        'sapi_perah',
+        'kambing',
+        'kambing_perah',
+        'domba',
+        'ayam_potong',
+        'ayam_telur',
+    ];
+
     public const STATIC_CACHE_KEYS = [
         'gis_geojson_banyumas',
         'gis_summary',
         'gis_thematic_intervals',
-        'public_peta_kualitatif_v1',
+        self::CACHE_KEY_PUBLIC_MAP,
+        self::CACHE_KEY_PUBLIC_KOMODITAS,
         'dinas_analytics_summary',
         'dinas_carrying_capacity_summary',
         'carrying_capacity_factors',
@@ -800,6 +824,56 @@ class DinasAnalyticsService
     }
 
     /**
+     * Daftar nilai filter ?komoditas yang diizinkan pada endpoint peta publik.
+     *
+     * @return list<string>
+     */
+    public function getAllowedPublicKomoditas(): array
+    {
+        return Cache::remember(self::CACHE_KEY_PUBLIC_KOMODITAS, 300, static function (): array {
+            $dbCodes = [];
+            try {
+                if (Schema::hasTable('komoditas')) {
+                    $dbCodes = DB::table('komoditas')
+                        ->where('aktif', true)
+                        ->pluck('kode')
+                        ->map(static fn ($kode): string => strtolower(str_replace('-', '_', trim((string) $kode))))
+                        ->filter(static fn (string $kode): bool => $kode !== '')
+                        ->values()
+                        ->all();
+                }
+            } catch (Throwable) {
+                $dbCodes = [];
+            }
+
+            return array_values(array_unique(array_merge(self::PUBLIC_KOMODITAS_BASE_ALLOWLIST, $dbCodes)));
+        });
+    }
+
+    /**
+     * Catat kunci cache peta publik berparameter agar dapat dibersihkan tanpa Cache::tags().
+     */
+    public static function rememberPublicMapCacheKey(string $key): void
+    {
+        if ($key === '' || $key === self::CACHE_KEY_PUBLIC_MAP) {
+            return;
+        }
+
+        $registry = Cache::get(self::CACHE_KEY_PUBLIC_MAP_REGISTRY, []);
+        if (! is_array($registry)) {
+            $registry = [];
+        }
+
+        if (! in_array($key, $registry, true)) {
+            $registry[] = $key;
+            if (count($registry) > 500) {
+                $registry = array_slice($registry, -500);
+            }
+            Cache::forever(self::CACHE_KEY_PUBLIC_MAP_REGISTRY, $registry);
+        }
+    }
+
+    /**
      * Menghapus cache payload dashboard Dinas & WebGIS secara aman untuk driver file/database tanpa Cache::tags().
      *
      * @param  list<string>  $komoditasCodes
@@ -808,6 +882,31 @@ class DinasAnalyticsService
     {
         foreach (self::STATIC_CACHE_KEYS as $key) {
             Cache::forget($key);
+        }
+
+        $trackedPublicKeys = Cache::get(self::CACHE_KEY_PUBLIC_MAP_REGISTRY, []);
+        if (is_array($trackedPublicKeys)) {
+            $remainingKeys = [];
+            foreach ($trackedPublicKeys as $trackedKey) {
+                if (! is_string($trackedKey) || $trackedKey === '') {
+                    continue;
+                }
+                $matchesYear = $tahun === null
+                    || str_starts_with($trackedKey, self::CACHE_KEY_PUBLIC_MAP."_{$tahun}_")
+                    || str_starts_with($trackedKey, self::CACHE_KEY_PUBLIC_MAP.'_all_');
+
+                if ($matchesYear) {
+                    Cache::forget($trackedKey);
+                } else {
+                    $remainingKeys[] = $trackedKey;
+                }
+            }
+
+            if ($remainingKeys === []) {
+                Cache::forget(self::CACHE_KEY_PUBLIC_MAP_REGISTRY);
+            } else {
+                Cache::forever(self::CACHE_KEY_PUBLIC_MAP_REGISTRY, $remainingKeys);
+            }
         }
 
         $years = $tahun !== null
@@ -837,6 +936,33 @@ class DinasAnalyticsService
                 foreach ($codes as $code) {
                     Cache::forget("dinas_dashboard_payload_{$year}_{$twKey}_{$code}");
                     Cache::forget("dinas_dashboard_payload_v2_{$year}_{$twKey}_{$code}");
+                }
+            }
+        }
+
+        $publicYears = $tahun !== null
+            ? [$tahun, 'all']
+            : array_merge(['all'], $years);
+
+        $publicRawCodes = array_merge(
+            ['all', 'semua', 'ayam_petelur', 'ayam_broiler', 'besar', 'kecil', 'unggas'],
+            self::DEFAULT_KOMODITAS_CODES,
+            $komoditasCodes
+        );
+
+        $publicCodes = [];
+        foreach ($publicRawCodes as $code) {
+            $normalized = strtolower(str_replace('-', '_', trim((string) $code)));
+            if ($normalized !== '') {
+                $publicCodes[] = $normalized;
+            }
+        }
+        $publicCodes = array_values(array_unique($publicCodes));
+
+        foreach ($publicYears as $year) {
+            foreach (['all', '1', '2', '3', '4'] as $twKey) {
+                foreach ($publicCodes as $code) {
+                    Cache::forget(self::CACHE_KEY_PUBLIC_MAP."_{$year}_{$twKey}_{$code}");
                 }
             }
         }

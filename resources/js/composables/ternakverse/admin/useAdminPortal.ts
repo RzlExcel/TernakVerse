@@ -137,6 +137,7 @@ export interface RphFacility {
 }
 
 export interface AdminFormData {
+    populationFields?: string[];
     nama: string;
     kode_kec: string;
     desa_id?: number | null;
@@ -218,6 +219,11 @@ export interface AdminProfileSettings {
 }
 
 interface PetaKecamatanFeatureProperties {
+    population_classes?: KecamatanData['population_classes'];
+    population_pending?: KecamatanData['population_pending'];
+    population_values?: KecamatanData['population_values'];
+    population_sources?: KecamatanData['population_source_quarters'];
+    population_multi_quarter?: KecamatanData['population_multi_quarter'];
     kode_kecamatan?: string;
     kdcpum?: string;
     nama_kecamatan?: string;
@@ -459,6 +465,9 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
     provide('adminActiveYearFilter', activeYearFilter);
     const kpiGrowth = computed(() => yearGeoMetadata.value?.kpi_growth ?? null);
     provide('adminKpiGrowth', kpiGrowth);
+    provide('adminRefreshPopulationData', () => {
+        dataVersion.value++;
+    });
     const isFetchingYearGeo = ref(false);
     let yearFetchSequence = 0;
 
@@ -474,7 +483,7 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
         const requestSeq = ++yearFetchSequence;
         isFetchingYearGeo.value = true;
         try {
-            const params = new URLSearchParams();
+            const params = new URLSearchParams({ mode_populasi: 'terbaru' });
             params.set('tahun', String(year));
             const trimmedTriwulan = String(triwulan ?? '').trim().toLowerCase();
             if (trimmedTriwulan !== '' && trimmedTriwulan !== 'all' && trimmedTriwulan !== 'semua') {
@@ -618,6 +627,11 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
 
             return {
                 ...k,
+                population_classes: props.population_classes,
+                population_pending: props.population_pending,
+                population_values: props.population_values,
+                population_source_quarters: props.population_sources,
+                population_multi_quarter: props.population_multi_quarter,
                 zona: normalizeZonaStatus(props.status_zonasi_ews ?? props.status_zonasi, 'aman'),
                 sapi_potong: sapiPotong,
                 sapi_perah: sapiPerah,
@@ -672,6 +686,21 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
     // Search & Modal di Dashboard
     const searchQueryDashboard = ref('');
     const isImportModalOpen = ref(false);
+    const importErrors = ref<string[]>([]);
+    const importSummary = ref<string | null>(null);
+    const isImporting = ref(false);
+
+    function clearImportErrors(): void {
+        importErrors.value = [];
+        importSummary.value = null;
+    }
+
+    provide('adminImportState', {
+        errors: importErrors,
+        summary: importSummary,
+        isImporting,
+        clearErrors: clearImportErrors,
+    });
 
     // ----------------------------------------------------
     // AUDIT TRAIL LOG FEED (PRD FR-SYS-01)
@@ -779,6 +808,21 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
             .trim();
     }
 
+    function normalizeKodeDesa(kode?: string | null): string {
+        return String(kode ?? '')
+            .toLowerCase()
+            .replace(/[^a-z0-9]/g, '')
+            .trim();
+    }
+
+    function normalizeNamaDesa(nama?: string | null): string {
+        return String(nama ?? '')
+            .toLowerCase()
+            .replace(/^(desa|kelurahan|kel\.?)\s+/i, '')
+            .replace(/\s+/g, ' ')
+            .trim();
+    }
+
     function mapZonaFromServer(status?: string | null): 'bahaya' | 'waspada' | 'aman' {
         const normalized = String(status ?? '').toUpperCase().trim();
         if (normalized === 'MERAH' || normalized === 'BAHAYA') return 'bahaya';
@@ -842,143 +886,204 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
     }
 
     async function handleImportSuccess(importedRows?: Record<string, unknown>[]): Promise<void> {
-        isImportModalOpen.value = false;
-        if (importedRows && importedRows.length > 0) {
-            const canWritePop = canAny(['population.create', 'population.update']);
-            const canWriteDisease = canAny(['disease.create', 'disease.update']);
-            const matchedUpdates: KecamatanData[] = [];
+        clearImportErrors();
+        if (!importedRows || importedRows.length === 0) {
+            importErrors.value = ['Tidak ada baris data yang valid untuk diimpor.'];
+            importSummary.value = 'Impor dibatalkan';
+            showToast('Tidak ada baris data yang valid untuk diimpor.');
+            return;
+        }
 
-            for (const k of activeKecamatanList.value) {
-                const match = importedRows.find(row => {
-                    const rKode = row.kode_kec !== undefined && row.kode_kec !== null ? normalizeKodeKec(String(row.kode_kec)) : '';
-                    const rNama = row.nama !== undefined && row.nama !== null ? normalizeNamaKec(String(row.nama)) : '';
-                    const kNama = normalizeNamaKec(k.nama);
-                    const kKode = normalizeKodeKec(k.kode_kec);
-                    return (rKode !== '' && kKode === rKode) || (rNama !== '' && kNama === rNama);
-                });
+        interface ImportDesaOption {
+            id: number;
+            kode_desa: string;
+            nama_desa: string;
+            jenis: string;
+        }
 
-                if (!match) continue;
+        const desaListCache = new Map<string, ImportDesaOption[]>();
 
-                const updated: KecamatanData = { ...k };
+        async function fetchDesaListForDistrict(district: KecamatanData): Promise<ImportDesaOption[]> {
+            const cacheKey = normalizeKodeKec(district.kode_kec) || normalizeNamaKec(district.nama);
+            const cached = desaListCache.get(cacheKey);
+            if (cached) return cached;
 
-                if (canWritePop) {
-                    if (typeof match.sapi_potong === 'number' && !Number.isNaN(match.sapi_potong)) {
-                        updated.sapi_potong = match.sapi_potong;
-                    }
-                    if (typeof match.sapi_perah === 'number' && !Number.isNaN(match.sapi_perah)) {
-                        updated.sapi_perah = match.sapi_perah;
-                    }
-                    if (typeof match.kambing === 'number' && !Number.isNaN(match.kambing)) {
-                        updated.kambing = match.kambing;
-                    }
-                    if (typeof match.domba === 'number' && !Number.isNaN(match.domba)) {
-                        updated.domba = match.domba;
-                    }
-                    if (typeof match.ayam_potong === 'number' && !Number.isNaN(match.ayam_potong)) {
-                        updated.ayam_potong = match.ayam_potong;
-                        updated.ayam_broiler = match.ayam_potong;
-                    }
-                    if (typeof match.ayam_layer === 'number' && !Number.isNaN(match.ayam_layer)) {
-                        updated.ayam_petelur = match.ayam_layer;
-                    }
-                    if (typeof match.daging_sapi === 'number' && !Number.isNaN(match.daging_sapi)) {
-                        updated.daging_sapi = match.daging_sapi;
-                    }
-                    if (typeof match.susu_liter === 'number' && !Number.isNaN(match.susu_liter)) {
-                        updated.susu_liter = match.susu_liter;
-                        updated.susu_sapi = match.susu_liter;
-                    }
-                }
-                if (canWriteDisease) {
-                    if (typeof match.pmk === 'number' && !Number.isNaN(match.pmk)) {
-                        updated.pmk = match.pmk;
-                    }
-                    if (typeof match.lsd === 'number' && !Number.isNaN(match.lsd)) {
-                        updated.lsd = match.lsd;
-                    }
-                    // Kalkulasi zonasi EWS terpadu dari parameter ambang batas DB
-                    updated.zona = computeZonaFromKasus((updated.pmk || 0) + (updated.lsd || 0));
-                }
-                if (typeof match.poskeswan === 'number' && !Number.isNaN(match.poskeswan)) {
-                    updated.poskeswan = match.poskeswan;
-                }
+            const params = new URLSearchParams();
+            if (district.kode_kec) params.set('kode_kec', district.kode_kec);
+            if (district.nama) params.set('nama', district.nama);
 
-                updated.last_updated = new Date().toISOString().slice(0, 10);
-                matchedUpdates.push(updated);
+            const response = await fetch(`/admin/api/survey-quarterly/desa?${params.toString()}`, {
+                method: 'GET',
+                credentials: 'include',
+                headers: {
+                    Accept: 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest',
+                },
+            });
+            const body = (await response.json().catch(() => null)) as {
+                status?: string;
+                message?: string;
+                data?: { desa_list?: ImportDesaOption[] };
+            } | null;
+
+            if (!response.ok || body?.status !== 'success' || !Array.isArray(body.data?.desa_list)) {
+                throw new Error(body?.message || `Gagal memuat daftar desa untuk Kecamatan ${district.nama}`);
             }
 
-            const tahun =
-                typeof activeYearFilter.value === 'number'
-                    ? activeYearFilter.value
-                    : selectedTahun.value || new Date().getFullYear();
-            const triwulan = parseTriwulanNumber(selectedTriwulan.value);
-            const savedById = new Map<string, KecamatanData>();
-            let failedCount = 0;
+            desaListCache.set(cacheKey, body.data.desa_list);
+            return body.data.desa_list;
+        }
 
-            for (const row of matchedUpdates) {
+        isImporting.value = true;
+        try {
+            const canWritePop = canAny(['population.create', 'population.update']);
+            const canWriteDisease = canAny(['disease.create', 'disease.update']);
+            const aliases: Record<string, string> = { ayam_potong: 'ayam_broiler', ayam_layer: 'ayam_petelur' };
+            const population = ['sapi_potong', 'sapi_perah', 'kambing', 'kambing_perah', 'domba', 'ayam_potong', 'ayam_layer'];
+            let saved = 0;
+            const errors: string[] = [];
+
+            for (const [index, row] of importedRows.entries()) {
                 try {
-                    const payload: Record<string, unknown> = {
-                        nama: row.nama,
-                        kode_kec: row.kode_kec,
-                        tahun,
-                        triwulan,
-                    };
-                    if (canWritePop) {
-                        payload.sapi_potong = row.sapi_potong;
-                        payload.sapi_perah = row.sapi_perah;
-                        payload.kambing = row.kambing;
-                        payload.kambing_perah = row.kambing_perah ?? 0;
-                        payload.domba = row.domba;
-                        payload.ayam_broiler = row.ayam_broiler ?? row.ayam_potong;
-                        payload.ayam_petelur = row.ayam_petelur;
+                    const district = activeKecamatanList.value.find(
+                        k =>
+                            (row.kode_kec && normalizeKodeKec(String(row.kode_kec)) === normalizeKodeKec(k.kode_kec)) ||
+                            (row.nama && normalizeNamaKec(String(row.nama)) === normalizeNamaKec(k.nama))
+                    );
+                    if (!district) {
+                        throw new Error('Kecamatan tidak ditemukan');
                     }
-                    if (canWriteDisease) {
-                        payload.pmk = row.pmk;
-                        payload.lsd = row.lsd;
-                        payload.zona = row.zona;
+
+                    const payload: Record<string, unknown> = {
+                        nama: district.nama,
+                        kode_kec: district.kode_kec,
+                        tahun: typeof activeYearFilter.value === 'number' ? activeYearFilter.value : selectedTahun.value,
+                        triwulan: parseTriwulanNumber(selectedTriwulan.value),
+                    };
+
+                    const fields = population.filter(key => row[key] != null && row[key] !== '');
+                    const rawDesaId = row.desa_id;
+                    const hasDesaId = rawDesaId !== null && rawDesaId !== undefined && rawDesaId !== '';
+                    const rawKodeDesa =
+                        row.kode_desa !== null && row.kode_desa !== undefined ? String(row.kode_desa).trim() : '';
+                    const rawNamaDesa =
+                        row.nama_desa !== null && row.nama_desa !== undefined ? String(row.nama_desa).trim() : '';
+                    const hasAnyDesaRef = hasDesaId || Boolean(rawKodeDesa) || Boolean(rawNamaDesa);
+
+                    if (fields.length > 0 && !canWritePop) {
+                        throw new Error('Anda tidak memiliki izin input populasi');
+                    }
+                    if (fields.length > 0 && !hasAnyDesaRef) {
+                        throw new Error('Desa wajib diisi (desa_id, kode_desa, atau nama_desa) untuk data populasi');
+                    }
+
+                    if (hasAnyDesaRef) {
+                        const desaList = await fetchDesaListForDistrict(district);
+                        let matchedDesa: ImportDesaOption | undefined;
+
+                        if (hasDesaId) {
+                            const parsedId = Number(rawDesaId);
+                            if (!Number.isInteger(parsedId) || parsedId < 1) {
+                                throw new Error(`desa_id '${String(rawDesaId)}' tidak valid`);
+                            }
+                            matchedDesa = desaList.find(d => d.id === parsedId);
+                            if (!matchedDesa) {
+                                throw new Error(`desa_id ${parsedId} tidak ditemukan pada Kecamatan ${district.nama}`);
+                            }
+                        } else if (rawKodeDesa) {
+                            const targetKode = normalizeKodeDesa(rawKodeDesa);
+                            const matches = desaList.filter(d => normalizeKodeDesa(d.kode_desa) === targetKode);
+                            if (matches.length === 0) {
+                                throw new Error(`kode_desa '${rawKodeDesa}' tidak ditemukan pada Kecamatan ${district.nama}`);
+                            }
+                            if (matches.length > 1) {
+                                throw new Error(`kode_desa '${rawKodeDesa}' ambigu pada Kecamatan ${district.nama}`);
+                            }
+                            matchedDesa = matches[0];
+                        } else if (rawNamaDesa) {
+                            const targetNama = normalizeNamaDesa(rawNamaDesa);
+                            const matches = desaList.filter(d => normalizeNamaDesa(d.nama_desa) === targetNama);
+                            if (matches.length === 0) {
+                                throw new Error(`nama_desa '${rawNamaDesa}' tidak ditemukan pada Kecamatan ${district.nama}`);
+                            }
+                            if (matches.length > 1) {
+                                throw new Error(
+                                    `nama_desa '${rawNamaDesa}' ambigu pada Kecamatan ${district.nama}; gunakan desa_id atau kode_desa`
+                                );
+                            }
+                            matchedDesa = matches[0];
+                        }
+
+                        if (!matchedDesa) {
+                            throw new Error(`Desa tidak ditemukan pada Kecamatan ${district.nama}`);
+                        }
+
+                        if (
+                            hasDesaId &&
+                            rawKodeDesa &&
+                            normalizeKodeDesa(matchedDesa.kode_desa) !== normalizeKodeDesa(rawKodeDesa)
+                        ) {
+                            throw new Error(
+                                `kode_desa '${rawKodeDesa}' tidak cocok dengan desa_id ${matchedDesa.id} (${matchedDesa.nama_desa})`
+                            );
+                        }
+                        if (
+                            (hasDesaId || rawKodeDesa) &&
+                            rawNamaDesa &&
+                            normalizeNamaDesa(matchedDesa.nama_desa) !== normalizeNamaDesa(rawNamaDesa)
+                        ) {
+                            throw new Error(
+                                `nama_desa '${rawNamaDesa}' tidak cocok dengan ${matchedDesa.nama_desa} (Kecamatan ${district.nama})`
+                            );
+                        }
+
+                        payload.desa_id = matchedDesa.id;
+                    }
+
+                    const diseaseFields = canWriteDisease
+                        ? ['pmk', 'lsd'].filter(key => row[key] != null && row[key] !== '')
+                        : [];
+                    if (fields.length === 0 && diseaseFields.length === 0) {
+                        throw new Error('Tidak ada kolom survei yang dapat disimpan');
+                    }
+
+                    for (const key of [...fields, ...diseaseFields]) {
+                        const value = row[key];
+                        if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
+                            throw new Error(`Nilai tidak valid untuk ${key}`);
+                        }
+                        payload[aliases[key] ?? key] = value;
                     }
 
                     const response = await fetchWithCsrf('/admin/api/survey-quarterly', {
                         method: 'POST',
                         body: JSON.stringify(payload),
                     });
-
-                    if (response.ok) {
-                        savedById.set(row.id, row);
-                    } else {
-                        failedCount++;
+                    if (!response.ok) {
+                        const errBody = (await response.json().catch(() => null)) as { message?: string } | null;
+                        throw new Error(errBody?.message ?? 'Penyimpanan gagal');
                     }
-                } catch {
-                    failedCount++;
+                    saved++;
+                } catch (error) {
+                    errors.push(`Baris ${index + 2}: ${error instanceof Error ? error.message : 'Penyimpanan gagal'}`);
                 }
             }
 
-            if (savedById.size > 0) {
-                kecamatanList.value = kecamatanList.value.map(k => savedById.get(k.id) ?? k);
-                dataVersion.value++;
+            if (saved > 0) {
+                await fetchKecamatanByYear(activeYearFilter.value);
             }
 
-            const savedCount = savedById.size;
-            auditLogs.value.unshift({
-                id: Date.now(),
-                user: actorLabel.value,
-                action: 'UPDATE',
-                table: 'populasi_ternak',
-                detail:
-                    failedCount > 0
-                        ? `Impor batch survei (TW ${triwulan} ${tahun}): ${savedCount} tersimpan, ${failedCount} gagal disinkronkan`
-                        : `Sinkronisasi batch impor survei (TW ${triwulan} ${tahun}): ${savedCount} kecamatan berhasil disimpan ke basis data`,
-                time: 'Baru saja',
-                status: failedCount > 0 ? 'WARNING' : 'SUCCESS',
-            });
-
-            if (failedCount > 0) {
-                showToast(`Impor selesai: ${savedCount} kecamatan tersimpan ke basis data, ${failedCount} gagal disinkronkan.`);
+            if (errors.length > 0) {
+                importErrors.value = errors;
+                importSummary.value = `${saved} baris tersimpan, ${errors.length} baris gagal.`;
+                isImportModalOpen.value = true;
+                showToast(`${saved} baris tersimpan, ${errors.length} baris gagal. Periksa daftar error di modal impor.`);
             } else {
-                showToast(`Berhasil mengimpor & menyimpan ${savedCount} kecamatan ke basis data.`);
+                isImportModalOpen.value = false;
+                showToast(`${saved} baris berhasil diimpor dan disinkronkan.`);
             }
-        } else {
-            showToast('Tidak ada baris data yang valid untuk diimpor.');
+        } finally {
+            isImporting.value = false;
         }
     }
 
@@ -1267,6 +1372,7 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
     const isEditing = ref(false);
     const formKecamatanId = ref('');
     const formData = ref<AdminFormData>({
+        populationFields: [],
         nama: '',
         kode_kec: '',
         desa_id: null,
@@ -1301,6 +1407,7 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
                 ? activeYearFilter.value
                 : selectedTahun.value || new Date().getFullYear();
         formData.value = {
+            populationFields: [],
             nama: '',
             kode_kec: '',
             desa_id: null,
@@ -1333,6 +1440,7 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
         isEditing.value = true;
         formKecamatanId.value = kec.id;
         formData.value = {
+            populationFields: [],
             nama: kec.nama,
             kode_kec: kec.kode_kec,
             desa_id: null,
@@ -1367,17 +1475,13 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
             return;
         }
 
-        const matchedByNameOrCode = kecamatanList.value.find(
+        const existingRecord = kecamatanList.value.find(
             k =>
                 (formKecamatanId.value && k.id === formKecamatanId.value) ||
                 (formData.value.kode_kec &&
                     normalizeKodeKec(k.kode_kec) === normalizeKodeKec(formData.value.kode_kec)) ||
                 normalizeNamaKec(k.nama) === normalizeNamaKec(formData.value.nama)
         );
-        const existingIndex = matchedByNameOrCode
-            ? kecamatanList.value.findIndex(k => k.id === matchedByNameOrCode.id)
-            : -1;
-        const existingRecord = existingIndex !== -1 ? kecamatanList.value[existingIndex] : undefined;
 
         const thn = Number(
             formData.value.tahun ||
@@ -1426,15 +1530,23 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
             tahun: thn,
             triwulan: tw,
         };
-        if (canWritePop) {
-            payload.sapi_potong = formData.value.sapi_potong;
-            payload.sapi_perah = formData.value.sapi_perah;
-            payload.kambing = formData.value.kambing;
-            payload.kambing_perah = formData.value.kambing_perah;
-            payload.domba = formData.value.domba;
-            payload.ayam_broiler = formData.value.ayam_broiler;
-            payload.ayam_petelur = formData.value.ayam_petelur;
-            if (!hasSelectedDesa && (can('population.update') || can('webgis.manage_layers'))) {
+        if (canWritePop && hasSelectedDesa) {
+            for (const field of new Set(formData.value.populationFields ?? [])) {
+                const value = formData.value[field as keyof AdminFormData];
+                if (typeof value === 'number' && Number.isFinite(value)) {
+                    if (value < 0) {
+                        showToast(`Nilai populasi untuk ${field} tidak boleh negatif.`);
+                        return;
+                    }
+                    payload[field] = value;
+                } else {
+                    showToast(`Nilai populasi untuk ${field} harus berupa angka (gunakan 0 jika tidak ada).`);
+                    return;
+                }
+            }
+        }
+        if (!hasSelectedDesa && (can('population.update') || can('webgis.manage_layers'))) {
+            if (typeof formData.value.luas_hmt_ha === 'number' && Number.isFinite(formData.value.luas_hmt_ha)) {
                 payload.luas_hmt_ha = formData.value.luas_hmt_ha;
             }
         }
@@ -1476,37 +1588,6 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
                 }
                 showToast(serverError);
                 return;
-            }
-
-            if (!hasSelectedDesa && existingRecord && existingIndex !== -1) {
-                kecamatanList.value[existingIndex] = {
-                    ...existingRecord,
-                    nama: formData.value.nama,
-                    kode_kec: formData.value.kode_kec || existingRecord.kode_kec,
-                    tahun: thn,
-                    triwulan: tw,
-                    ...(canWritePop
-                        ? {
-                              sapi_potong: Number(formData.value.sapi_potong),
-                              sapi_perah: Number(formData.value.sapi_perah),
-                              kambing: Number(formData.value.kambing),
-                              kambing_perah: Number(formData.value.kambing_perah),
-                              domba: Number(formData.value.domba),
-                              ayam_potong: Number(formData.value.ayam_broiler),
-                              ayam_broiler: Number(formData.value.ayam_broiler),
-                              ayam_petelur: Number(formData.value.ayam_petelur),
-                              luas_hmt_ha: Number(formData.value.luas_hmt_ha),
-                          }
-                        : {}),
-                    ...(canWriteDisease
-                        ? {
-                              zona: formData.value.zona,
-                              pmk: Number(formData.value.pmk),
-                              lsd: Number(formData.value.lsd),
-                          }
-                        : {}),
-                    last_updated: new Date().toISOString().slice(0, 10),
-                };
             }
 
             const desaName = formData.value.desa_nama?.trim();
@@ -2380,6 +2461,10 @@ export function useAdminPortal(customKecamatanSource?: KecamatanDataSource) {
         // Dashboard Search & Import
         searchQueryDashboard,
         isImportModalOpen,
+        importErrors,
+        importSummary,
+        isImporting,
+        clearImportErrors,
         handleDashboardSearch,
         handleImportSuccess,
 

@@ -187,13 +187,19 @@
         Data analitik belum tersedia. Coba muat ulang atau pilih periode lain.
       </div>
       <template v-else>
-      <!-- ZERO STATE NOTICE -->
+      <!-- ZERO STATE / PENDING STATE NOTICE -->
       <div
-        v-if="can('population.view') && (kpiCards?.total_populasi_ternak ?? 0) === 0"
+        v-if="can('population.view') && (kpiCards?.total_populasi_ternak === null || kpiCards?.total_populasi_ternak === 0)"
         class="flex items-center gap-2.5 p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-400 text-xs font-medium"
       >
         <Info class="w-4 h-4 shrink-0 text-amber-500" />
-        <span>
+        <span v-if="kpiCards?.total_populasi_ternak === null && kpiCards?.populasi_sementara">
+          Data populasi untuk periode <strong>Tahun {{ filterState.tahun }}{{ filterState.triwulan ? ` Triwulan ${filterState.triwulan}` : '' }}</strong> sedang <strong>Menunggu verifikasi</strong>. Nilai belum ditampilkan sebagai 0.
+        </span>
+        <span v-else-if="kpiCards?.total_populasi_ternak === null">
+          <strong>Belum ada data</strong> populasi terverifikasi untuk periode <strong>Tahun {{ filterState.tahun }}{{ filterState.triwulan ? ` Triwulan ${filterState.triwulan}` : '' }}</strong>.
+        </span>
+        <span v-else>
           Belum ada pencatatan survei ternak untuk periode <strong>Tahun {{ filterState.tahun }}{{ filterState.triwulan ? ` Triwulan ${filterState.triwulan}` : '' }}</strong>. Menampilkan data aktual (0 data).
         </span>
       </div>
@@ -217,10 +223,10 @@
           </div>
           <div v-if="can('population.view')">
             <div class="text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-[#F5F5F5]">
-              {{ (kpiCards?.total_populasi_ternak ?? 0).toLocaleString('id-ID') }}
-              <span class="text-xs font-normal font-ui text-slate-500 dark:text-[#8A948E]">ekor</span>
+              {{ kpiCards?.total_populasi_ternak?.toLocaleString('id-ID') ?? '—' }}
+              <span v-if="kpiCards?.total_populasi_ternak !== null && kpiCards?.total_populasi_ternak !== undefined" class="text-xs font-normal font-ui text-slate-500 dark:text-[#8A948E]">ekor</span>
             </div>
-            <p class="text-xs text-slate-500 dark:text-[#8A948E] mt-1">Agregat 27 Kecamatan Banyumas</p>
+            <p class="text-xs text-slate-500 dark:text-[#8A948E] mt-1">{{ populasiKpiSubtitle }}</p>
           </div>
           <div v-else>
             <div class="text-lg font-bold font-mono dark:text-[#8A948E] text-[#6E776D]">Terkunci</div>
@@ -452,6 +458,48 @@
               </div>
             </div>
 
+            <!-- Population Equal Quantile Legend -->
+            <div
+              v-if="can('population.view')"
+              class="mb-4 p-3 rounded-lg bg-slate-50 dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] space-y-2"
+            >
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="text-[11px] font-semibold text-slate-700 dark:text-[#F5F5F5]">
+                  Legenda Klasifikasi Populasi (Equal Quantile)
+                </span>
+                <span
+                  v-if="isAllSamePopulationInterval"
+                  class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30"
+                >
+                  Semua nilai sama
+                </span>
+              </div>
+              <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] text-slate-600 dark:text-[#B8C0BC]">
+                <span
+                  v-for="(interval, idx) in activePopulationIntervals"
+                  :key="`${interval.tier}-${interval.label}-${idx}`"
+                  class="inline-flex items-center gap-1.5"
+                >
+                  <span
+                    class="w-3 h-3 rounded-sm shrink-0 border border-black/10 dark:border-white/20"
+                    :style="{ backgroundColor: interval.color_hex || '#777777' }"
+                  ></span>
+                  <span class="font-medium text-slate-800 dark:text-[#F5F5F5]">{{ interval.label }}</span>
+                  <span class="font-mono tabular-nums text-[10px] text-slate-500 dark:text-[#8A948E]">
+                    ({{ formatIntervalRange(interval) }})
+                  </span>
+                </span>
+                <span class="inline-flex items-center gap-1.5">
+                  <span class="w-3 h-3 rounded-sm shrink-0 border border-black/10 dark:border-white/20" style="background-color: #777777"></span>
+                  <span>Belum ada data</span>
+                </span>
+                <span class="inline-flex items-center gap-1.5">
+                  <span class="w-3 h-3 rounded-sm shrink-0 border border-dashed border-[#E8B84C] bg-[#E8B84C]/25"></span>
+                  <span>Menunggu verifikasi</span>
+                </span>
+              </div>
+            </div>
+
             <!-- Choropleth Tabular / Card Grid -->
             <div class="overflow-x-auto max-h-96 overflow-y-auto rounded-lg border border-[#E0E4DD] dark:border-[#1E1E1E]">
               <table class="w-full text-left border-collapse text-xs">
@@ -469,7 +517,7 @@
                   <tr v-for="kec in filteredChoropleth" :key="kec.objectid" class="hover:bg-slate-50 dark:hover:bg-[#181818]/60 transition-colors">
                     <td class="py-2.5 px-3">
                       <div class="flex items-center gap-2.5">
-                        <span class="w-3 h-3 rounded-sm shrink-0 border border-white/20" :style="{ backgroundColor: kec.color_hex }"></span>
+                        <span class="w-3 h-3 rounded-sm shrink-0 border border-white/20" :style="{ backgroundColor: kec.color_hex || '#777777' }"></span>
                         <div>
                           <div class="font-semibold text-slate-900 dark:text-[#F5F5F5]">{{ kec.nama_kecamatan }}</div>
                           <div class="text-[10px] font-mono tabular-nums text-slate-500 dark:text-[#858585]">Kode: {{ kec.kode_kecamatan }}</div>
@@ -477,19 +525,25 @@
                       </div>
                     </td>
                     <td class="py-2.5 px-3">
-                      <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-mono tabular-nums font-semibold border" :style="{ borderColor: kec.color_hex, backgroundColor: kec.color_hex + '1A' }">
-                        Tier {{ kec.class_tier }}
+                      <span
+                        class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-mono tabular-nums font-semibold border"
+                        :style="{ borderColor: kec.color_hex || '#777777', backgroundColor: (kec.color_hex || '#777777') + '1A' }"
+                      >
+                        {{ getChoroplethClassLabel(kec) }}
                       </span>
+                      <div v-if="kec.population_source_quarters?.length" class="text-[10px] font-mono text-slate-500 dark:text-[#8A948E] mt-0.5">
+                        TW {{ kec.population_source_quarters.join(', ') }}<template v-if="kec.multi_quarter"> · Multi-TW</template>
+                      </div>
                     </td>
                     <td class="py-2.5 px-3">
                       <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border" :class="getEwsBadgeClass(kec.status_zonasi_ews)">
                         <span class="w-1.5 h-1.5 rounded-full" :class="getEwsDotClass(kec.status_zonasi_ews)"></span>
-                        {{ kec.status_zonasi_ews }}
+                        {{ kec.status_zonasi_ews ?? '—' }}
                       </span>
                     </td>
-                    <td class="py-2.5 px-3 text-right font-mono tabular-nums font-semibold text-slate-900 dark:text-[#F5F5F5]">{{ (kec.total_populasi ?? 0).toLocaleString('id-ID') }}</td>
-                    <td class="py-2.5 px-3 text-right font-mono tabular-nums text-slate-600 dark:text-[#B3B3B3] hidden md:table-cell">{{ (kec.produksi_daging_kg ?? 0).toLocaleString('id-ID') }}</td>
-                    <td class="py-2.5 px-3 text-right font-mono tabular-nums text-slate-600 dark:text-[#B3B3B3] hidden xl:table-cell">{{ (kec.produksi_susu_liter ?? 0).toLocaleString('id-ID') }}</td>
+                    <td class="py-2.5 px-3 text-right font-mono tabular-nums font-semibold text-slate-900 dark:text-[#F5F5F5]">{{ kec.total_populasi?.toLocaleString('id-ID') ?? '—' }}</td>
+                    <td class="py-2.5 px-3 text-right font-mono tabular-nums text-slate-600 dark:text-[#B3B3B3] hidden md:table-cell">{{ kec.produksi_daging_kg?.toLocaleString('id-ID') ?? '—' }}</td>
+                    <td class="py-2.5 px-3 text-right font-mono tabular-nums text-slate-600 dark:text-[#B3B3B3] hidden xl:table-cell">{{ kec.produksi_susu_liter?.toLocaleString('id-ID') ?? '—' }}</td>
                   </tr>
                   <tr v-if="filteredChoropleth.length === 0">
                     <td colspan="6" class="py-8 text-center text-slate-500 dark:text-[#B3B3B3]">Tidak ada wilayah kecamatan yang cocok dengan kriteria pencarian.</td>
@@ -754,12 +808,13 @@ interface FilterState {
 }
 
 interface KpiCards {
-  total_populasi_ternak: number
-  total_produksi_daging_kg: number
-  total_produksi_susu_liter: number
-  total_produksi_telur_butir: number
-  total_kasus_aktif: number
-  total_rph_aktif: number
+  populasi_sementara?: boolean
+  total_populasi_ternak: number | null
+  total_produksi_daging_kg: number | null
+  total_produksi_susu_liter: number | null
+  total_produksi_telur_butir: number | null
+  total_kasus_aktif: number | null
+  total_rph_aktif: number | null
 }
 
 interface ChartRanking {
@@ -783,17 +838,32 @@ interface ChartKomparasi {
   daging: Array<{ name: string; value: number; kode?: string }>
 }
 
+interface PopulationIntervalItem {
+  tier: number
+  kategori?: string
+  label: string
+  min_value: number
+  max_value: number | null
+  color_hex: string
+  satuan?: string
+  calculation_mode?: string
+  all_same?: boolean
+}
+
 interface GeoChoroplethItem {
   objectid: number
   kode_kecamatan: string
   nama_kecamatan: string
-  total_populasi: number
-  produksi_daging_kg: number
-  produksi_susu_liter: number
-  produksi_telur_butir: number
-  status_zonasi_ews: 'HIJAU' | 'KUNING' | 'MERAH'
-  color_hex: string
-  class_tier: number
+  total_populasi: number | null
+  produksi_daging_kg: number | null
+  produksi_susu_liter: number | null
+  produksi_telur_butir: number | null
+  status_zonasi_ews: 'HIJAU' | 'KUNING' | 'MERAH' | null
+  color_hex: string | null
+  class_tier: number | null
+  label?: string | null
+  population_source_quarters?: number[]
+  multi_quarter?: boolean
   geometry?: any
 }
 
@@ -829,6 +899,9 @@ const props = defineProps<{
     komparasi_produksi: ChartKomparasi
   }
   geoChoropleth: GeoChoroplethItem[]
+  population_intervals?: Record<string, PopulationIntervalItem[]> | PopulationIntervalItem[]
+  population_source_quarters?: Record<string, Record<string, number[]>> | []
+  population_multi_quarter?: Record<string, Record<string, boolean>> | []
   availableYears?: number[]
   dataUnavailable?: boolean
   balaiDesaPoints?: any
@@ -898,6 +971,60 @@ function formatKomoditasLabel(kode?: string): string {
   return found ? found.label : kode.replace(/_/g, ' ')
 }
 
+const populasiKpiSubtitle = computed<string>(() => {
+  if (props.kpiCards?.populasi_sementara) {
+    return 'Total sementara · Menunggu verifikasi'
+  }
+  if (props.kpiCards?.total_populasi_ternak === null || props.kpiCards?.total_populasi_ternak === undefined) {
+    return 'Belum ada data'
+  }
+  return 'Agregat 27 Kecamatan Banyumas'
+})
+
+const activePopulationMetric = computed<string>(() => {
+  const kode = (props.filterState?.komoditas || '').toLowerCase()
+  if (!kode || kode === 'semua' || kode === 'all') {
+    return 'populasi_total'
+  }
+  return kode
+})
+
+const activePopulationIntervals = computed<PopulationIntervalItem[]>(() => {
+  const raw = props.population_intervals
+  if (!raw) return []
+  if (Array.isArray(raw)) return raw
+  const metric = activePopulationMetric.value
+  const list = raw[metric]
+    ?? (metric === 'ayam_telur' ? raw.ayam_petelur : metric === 'ayam_petelur' ? raw.ayam_telur : undefined)
+  return Array.isArray(list) ? list : []
+})
+
+const isAllSamePopulationInterval = computed<boolean>(() =>
+  activePopulationIntervals.value.length > 0 &&
+  activePopulationIntervals.value.every((it) => Boolean(it.all_same) || it.label === 'Semua nilai sama')
+)
+
+function formatIntervalRange(interval: PopulationIntervalItem): string {
+  const minText = Number(interval.min_value ?? 0).toLocaleString('id-ID')
+  if (interval.all_same || interval.label === 'Semua nilai sama') {
+    return `${minText} ekor`
+  }
+  if (interval.max_value === null || interval.max_value === undefined) {
+    return `≥ ${minText}`
+  }
+  return `${minText} – ${Number(interval.max_value).toLocaleString('id-ID')}`
+}
+
+function getChoroplethClassLabel(kec: GeoChoroplethItem): string {
+  if (typeof kec.label === 'string' && kec.label.trim() !== '') {
+    return kec.label
+  }
+  if (typeof kec.class_tier === 'number' && kec.class_tier > 0) {
+    return `Kelas ${kec.class_tier}`
+  }
+  return 'Belum ada data'
+}
+
 const activeYear = computed(() => props.filterState?.tahun ?? yearOptions.value[0] ?? new Date().getFullYear())
 
 function updateFilter(key: keyof FilterState, value: number | string | null) {
@@ -910,7 +1037,17 @@ function updateFilter(key: keyof FilterState, value: number | string | null) {
   router.get(portalUrls.value.dashboard, nextQuery, {
     preserveState: true,
     preserveScroll: true,
-    only: ['filterState', 'kpiCards', 'chartData', 'geoChoropleth', 'dataUnavailable', 'availableYears'],
+    only: [
+      'filterState',
+      'kpiCards',
+      'chartData',
+      'geoChoropleth',
+      'population_intervals',
+      'population_source_quarters',
+      'population_multi_quarter',
+      'dataUnavailable',
+      'availableYears',
+    ],
   })
 }
 
@@ -975,20 +1112,24 @@ function sumArray(arr?: number[]): number {
   return arr.reduce((acc, v) => acc + (Number(v) || 0), 0)
 }
 
-function getEwsBadgeClass(status: 'HIJAU' | 'KUNING' | 'MERAH'): string {
+function getEwsBadgeClass(status: 'HIJAU' | 'KUNING' | 'MERAH' | null): string {
   if (status === 'MERAH') {
     return 'bg-rose-500/15 text-rose-700 dark:text-rose-400 border-rose-500/30'
   }
   if (status === 'KUNING') {
     return 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30'
   }
-  return 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30'
+  if (status === 'HIJAU') {
+    return 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30'
+  }
+  return 'bg-slate-500/15 text-slate-600 dark:text-slate-400 border-slate-500/30'
 }
 
-function getEwsDotClass(status: 'HIJAU' | 'KUNING' | 'MERAH'): string {
+function getEwsDotClass(status: 'HIJAU' | 'KUNING' | 'MERAH' | null): string {
   if (status === 'MERAH') return 'bg-rose-500'
   if (status === 'KUNING') return 'bg-amber-500'
-  return 'bg-emerald-500'
+  if (status === 'HIJAU') return 'bg-emerald-500'
+  return 'bg-slate-400'
 }
 
 // ---------------------------------------------------------------------------
@@ -1028,12 +1169,12 @@ function exportRingkasanAnalitikCsv(): void {
     ['Tahun Anggaran', activeYear.value, 'Tahun', 'Tahun anggaran analitik aktif'],
     ['Triwulan', props.filterState?.triwulan ? `TW ${props.filterState.triwulan}` : 'Semua Triwulan', '-', 'Periode triwulan'],
     ['Komoditas Terpilih', formatKomoditasLabel(props.filterState?.komoditas), '-', props.filterState?.komoditas ?? ''],
-    ['Total Populasi Ternak', props.kpiCards?.total_populasi_ternak ?? 0, 'ekor', 'Agregat 27 Kecamatan Banyumas'],
-    ['Total Produksi Daging', props.kpiCards?.total_produksi_daging_kg ?? 0, 'kg', 'Akumulasi 7 Komoditas Pangan'],
-    ['Total Produksi Susu Segar', props.kpiCards?.total_produksi_susu_liter ?? 0, 'liter', 'Sapi Perah, Kambing Perah, Kambing & Domba'],
-    ['Total Produksi Telur', props.kpiCards?.total_produksi_telur_butir ?? 0, 'butir', 'Ayam Ras Petelur (Layer)'],
-    ['Kasus Aktif Wabah', props.kpiCards?.total_kasus_aktif ?? 0, 'kasus', 'Surveilans Aktif PMK & LSD'],
-    ['Fasilitas RPH Aktif', props.kpiCards?.total_rph_aktif ?? 0, 'unit', 'Kapasitas Potong Bersertifikat'],
+    ['Total Populasi Ternak', props.kpiCards?.total_populasi_ternak ?? '—', 'ekor', populasiKpiSubtitle.value],
+    ['Total Produksi Daging', props.kpiCards?.total_produksi_daging_kg ?? '—', 'kg', 'Akumulasi 7 Komoditas Pangan'],
+    ['Total Produksi Susu Segar', props.kpiCards?.total_produksi_susu_liter ?? '—', 'liter', 'Sapi Perah, Kambing Perah, Kambing & Domba'],
+    ['Total Produksi Telur', props.kpiCards?.total_produksi_telur_butir ?? '—', 'butir', 'Ayam Ras Petelur (Layer)'],
+    ['Kasus Aktif Wabah', props.kpiCards?.total_kasus_aktif ?? '—', 'kasus', 'Surveilans Aktif PMK & LSD'],
+    ['Fasilitas RPH Aktif', props.kpiCards?.total_rph_aktif ?? '—', 'unit', 'Kapasitas Potong Bersertifikat'],
   ]
   downloadCsv(`ringkasan_analitik_dinas_${activeYear.value}.csv`, headers, rows)
 }
@@ -1051,11 +1192,13 @@ function exportChoroplethMatrixCsv(): void {
   const rows = filteredChoropleth.value.map((kec) => [
     kec.nama_kecamatan,
     kec.kode_kecamatan,
-    `Tier ${kec.class_tier}`,
-    kec.status_zonasi_ews,
-    kec.total_populasi ?? 0,
-    kec.produksi_daging_kg ?? 0,
-    kec.produksi_susu_liter ?? 0,
+    typeof kec.class_tier === 'number' && kec.class_tier > 0
+      ? (kec.label ? `Tier ${kec.class_tier} (${kec.label})` : `Tier ${kec.class_tier}`)
+      : '—',
+    kec.status_zonasi_ews ?? '—',
+    kec.total_populasi ?? '—',
+    kec.produksi_daging_kg ?? '—',
+    kec.produksi_susu_liter ?? '—',
   ])
   downloadCsv(`matriks_zonasi_spasial_${props.filterState?.komoditas || 'ternak'}.csv`, headers, rows)
 }

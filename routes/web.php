@@ -4,6 +4,7 @@ use App\Http\Controllers\AdminAuditLogController;
 use App\Http\Controllers\AdminPanelController;
 use App\Http\Controllers\DinasDashboardController;
 use App\Http\Controllers\Internal\MasterDataManagementController;
+use App\Http\Controllers\Internal\PopulationReviewController;
 use App\Http\Controllers\Internal\PuskeswanCsContactController;
 use App\Http\Controllers\Internal\SystemGovernanceController;
 use App\Http\Controllers\Internal\UserManagementController;
@@ -573,6 +574,8 @@ Route::middleware([CheckIpAccessAndMaintenance::class, EnsureUserRole::class.':s
                 Route::match(['put', 'post'], '/security-policies', [SystemGovernanceController::class, 'updateSecurityPolicies'])->name('security-policies.update');
 
                 // 5. Observability & Auditing
+                Route::get('/population-reviews', [PopulationReviewController::class, 'index']);
+                Route::post('/population-reviews/{id}', [PopulationReviewController::class, 'store'])->whereNumber('id');
                 Route::get('/audit-logs', [SystemGovernanceController::class, 'indexAuditLogs'])->name('audit-logs.index');
                 Route::get('/system-logs', [SystemGovernanceController::class, 'indexSystemLogs'])->name('system-logs.index');
                 Route::get('/health', [SystemGovernanceController::class, 'systemHealth'])->name('health');

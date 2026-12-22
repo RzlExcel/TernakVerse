@@ -17,6 +17,7 @@ use App\Models\PopulasiTernak;
 use App\Models\User;
 use App\Services\DinasAnalyticsService;
 use App\Services\PermissionService;
+use App\Services\PopulationSnapshot;
 use App\Services\ZoningEngineService;
 use Illuminate\Cache\TaggableStore;
 use Illuminate\Http\JsonResponse;
@@ -28,6 +29,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\Response;
 
 class MasterDataManagementController extends Controller
@@ -397,6 +399,8 @@ class MasterDataManagementController extends Controller
         ]);
 
         AuditLog::catat('UPDATE', 'kecamatan', (int) $kecamatan->id, $old, $kecamatan->fresh()->toArray());
+
+        DinasAnalyticsService::invalidateDashboardCaches();
 
         return response()->json([
             'status' => 'success',
@@ -1308,6 +1312,10 @@ class MasterDataManagementController extends Controller
             }
         }
 
+        if ($hasPopulationPayload && ! $isPerDesaMode) {
+            throw ValidationException::withMessages(['desa_id' => 'Pilih desa untuk setiap laporan populasi.']);
+        }
+
         // 3. Pre-check granular create vs update permissions for every planned write BEFORE opening DB::transaction
         $populationWrites = [];
         if ($canWritePopulation && $hasPopulationPayload) {
@@ -1430,7 +1438,7 @@ class MasterDataManagementController extends Controller
             }
 
             foreach ($populationWrites as $popWrite) {
-                PopulasiTernak::updateOrCreate(
+                $record = PopulasiTernak::updateOrCreate(
                     [
                         'desa_id' => $targetDesaId,
                         'komoditas_id' => $popWrite['komoditas_id'],
@@ -1442,6 +1450,11 @@ class MasterDataManagementController extends Controller
                         'jumlah_betina' => $popWrite['jumlah_betina'],
                     ]
                 );
+                $row = DB::table('populasi_ternak')->find($record->id);
+                AuditLog::catat('UPDATE', 'population_reviews', $record->id, null, [
+                    'status' => 'desa', 'signature' => PopulationSnapshot::signature($row),
+                    'alasan' => 'Laporan langsung per desa',
+                ]);
             }
 
             foreach ($diseaseWrites as $disWrite) {

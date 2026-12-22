@@ -71,6 +71,12 @@ const desaList = computed(() => {
     return props.desaList ?? [];
 });
 
+function sourcePeriod(d: DesaData) {
+    const metric = props.selectedMetric.id;
+    const periods = metric === 'populasi_total' ? Object.values(d.population_sources ?? {}) :
+        [d.population_sources?.[metric === 'ayam_petelur' ? 'ayam_telur' : metric]].filter(Boolean);
+    return periods.length ? 'TW ' + [...new Set(periods)].sort().join(', ') : 'Belum ada laporan terverifikasi';
+}
 const filteredDesaList = computed(() => {
     if (!searchDesaQuery.value.trim()) return desaList.value;
     const q = searchDesaQuery.value.toLowerCase().trim();
@@ -130,9 +136,13 @@ const peternakDisplay = computed(() => {
 });
 
 // Nilai metrik aktif
-const activeValue = computed(() => {
+const activeValue = computed<number | null>(() => {
     const k = props.kecamatan;
     const mId = props.selectedMetric.id;
+    if (props.selectedMetric.kategori === 'Populasi' && k.population_values != null) {
+        const val = k.population_values[mId];
+        return val != null ? Number(val) : null;
+    }
     if (mId === 'populasi_total') {
         return (
             k.populasi_total ??
@@ -232,16 +242,158 @@ const isQualitativeMode = computed(
     () => props.currentRole === 'publik' || Boolean(props.kecamatan.is_qualitative_only)
 );
 
+type KecamatanSnapshotExt = KecamatanData & {
+    population_source_quarters?: Record<string, number[]>;
+    population_sources?: Record<string, number[]>;
+    population_multi_quarter?: Record<string, boolean>;
+    multi_quarter?: boolean | Record<string, boolean>;
+};
+
+type DesaSnapshotExt = DesaData & {
+    population_pending?: boolean | Record<string, boolean>;
+    population_values?: Record<string, number | null>;
+};
+
+const kecamatanExt = computed<KecamatanSnapshotExt>(() => props.kecamatan as KecamatanSnapshotExt);
+
+const isPopulationSnapshotActive = computed(
+    () =>
+        props.selectedMetric.kategori === 'Populasi' &&
+        (props.kecamatan.population_classes != null ||
+            props.kecamatan.population_values != null ||
+            props.kecamatan.population_pending != null)
+);
+
+function isKecamatanMetricPending(metricId: string): boolean {
+    if (props.kecamatan.population_pending?.[metricId]) return true;
+    const tierKey = metricId === 'populasi_total' ? 'populasi' : metricId;
+    return (
+        props.kecamatan.category_tiers?.[tierKey] === 'Menunggu verifikasi' ||
+        props.kecamatan.category_tiers?.[metricId] === 'Menunggu verifikasi'
+    );
+}
+
+function getKecamatanSourceQuarters(metricId: string): number[] {
+    const k = kecamatanExt.value;
+    const direct = k.population_source_quarters?.[metricId] ?? k.population_sources?.[metricId];
+    if (Array.isArray(direct) && direct.length > 0) {
+        return [...new Set(direct.filter((q) => typeof q === 'number'))].sort((a, b) => a - b);
+    }
+    if (desaList.value.length > 0 && (k.population_classes != null || k.population_values != null || k.population_pending != null)) {
+        const derived = new Set<number>();
+        for (const d of desaList.value) {
+            const srcs = d.population_sources;
+            if (!srcs) continue;
+            if (metricId === 'populasi_total') {
+                Object.values(srcs).forEach((q) => {
+                    if (typeof q === 'number') derived.add(q);
+                });
+            } else if (metricId === 'besar') {
+                [srcs.sapi_potong, srcs.sapi_perah].forEach((q) => {
+                    if (typeof q === 'number') derived.add(q);
+                });
+            } else if (metricId === 'kecil') {
+                [srcs.kambing, srcs.domba, srcs.kambing_perah].forEach((q) => {
+                    if (typeof q === 'number') derived.add(q);
+                });
+            } else if (metricId === 'unggas') {
+                [srcs.ayam_potong, srcs.ayam_telur, srcs.ayam_petelur].forEach((q) => {
+                    if (typeof q === 'number') derived.add(q);
+                });
+            } else {
+                const key = metricId === 'ayam_petelur' ? 'ayam_telur' : metricId;
+                const q = srcs[key] ?? srcs[metricId];
+                if (typeof q === 'number') derived.add(q);
+            }
+        }
+        return [...derived].sort((a, b) => a - b);
+    }
+    return [];
+}
+
+function isKecamatanMultiQuarter(metricId: string): boolean {
+    const k = kecamatanExt.value;
+    if (k.population_multi_quarter?.[metricId] === true) return true;
+    if (typeof k.multi_quarter === 'boolean' && k.multi_quarter) return true;
+    if (k.multi_quarter && typeof k.multi_quarter === 'object' && k.multi_quarter[metricId] === true) return true;
+    return getKecamatanSourceQuarters(metricId).length > 1;
+}
+
+function formatQuarterSummary(metricId: string): string {
+    const qs = getKecamatanSourceQuarters(metricId);
+    return qs.length > 0 ? `TW ${qs.join(', ')}` : '';
+}
+
+const isSelectedMetricPending = computed(
+    () => props.selectedMetric.kategori === 'Populasi' && isKecamatanMetricPending(props.selectedMetric.id)
+);
+const selectedMetricQuarterSummary = computed(() =>
+    props.selectedMetric.kategori === 'Populasi' ? formatQuarterSummary(props.selectedMetric.id) : ''
+);
+const isSelectedMetricMultiQuarter = computed(
+    () => props.selectedMetric.kategori === 'Populasi' && isKecamatanMultiQuarter(props.selectedMetric.id)
+);
+
+function isDesaMetricPending(d: DesaData): boolean {
+    const p = (d as DesaSnapshotExt).population_pending;
+    if (typeof p === 'boolean') return p;
+    if (p && typeof p === 'object') {
+        const mId = props.selectedMetric.id;
+        return Boolean(p[mId] || (mId === 'populasi_total' && Object.values(p).some(Boolean)));
+    }
+    return false;
+}
+
+function getDesaMetricDisplayValue(d: DesaData): number | null {
+    const mId = props.selectedMetric.id;
+    const ext = d as DesaSnapshotExt;
+    if (props.selectedMetric.kategori === 'Populasi' && ext.population_values != null) {
+        const val = ext.population_values[mId];
+        return typeof val === 'number' ? val : null;
+    }
+    if (mId === 'populasi_total' && (isDesaMetricPending(d) || (d.populasi_total as number | null | undefined) === null)) {
+        return null;
+    }
+    if (isPopulationSnapshotActive.value && ext.population_sources != null) {
+        const hasSource =
+            mId === 'populasi_total'
+                ? Object.keys(ext.population_sources).length > 0
+                : Boolean(ext.population_sources[mId === 'ayam_petelur' ? 'ayam_telur' : mId] ?? ext.population_sources[mId]);
+        if (!hasSource) return null;
+    }
+    return getDesaMetricValue(d);
+}
+
 const activeCategoryIntervals = computed<ThematicIntervalItem[]>(() => {
+    if (props.selectedMetric.kategori === 'Populasi') {
+        const list = props.kecamatanList && props.kecamatanList.length > 0 ? props.kecamatanList : [props.kecamatan];
+        const classes = new Map<number, ThematicIntervalItem>();
+        for (const k of list) {
+            const item = k.population_classes?.[props.selectedMetric.id];
+            if (item) classes.set(item.tier, item);
+        }
+        if (classes.size > 0) {
+            return [...classes.values()].sort((a, b) => a.tier - b.tier);
+        }
+    }
     const kat = props.selectedMetric.kategori.toLowerCase();
     const source =
         Array.isArray(props.thematicIntervals) && props.thematicIntervals.length > 0
             ? props.thematicIntervals
             : DEFAULT_5TIER_INTERVALS;
-    return getIntervalsByCategory(source, kat);
+    return [...getIntervalsByCategory(source, kat)].sort((a, b) => a.tier - b.tier);
 });
 
 const populasiRuleIntervals = computed<ThematicIntervalItem[]>(() => {
+    if (props.kecamatan.population_classes) {
+        const key = props.selectedMetric.kategori === 'Populasi' ? props.selectedMetric.id : 'populasi_total';
+        const found = new Map<number, ThematicIntervalItem>();
+        for (const k of props.kecamatanList ?? [props.kecamatan]) {
+            const c = k.population_classes?.[key];
+            if (c) found.set(c.tier, c);
+        }
+        return [...found.values()].sort((a,b) => b.tier - a.tier);
+    }
     const source =
         Array.isArray(props.thematicIntervals) && props.thematicIntervals.length > 0
             ? props.thematicIntervals
@@ -288,6 +440,28 @@ function mapQualitativeTierToCategoryLabel(tier?: number): string | undefined {
 
 // Kualitatif level & label untuk Publik
 const qualitativeStatus = computed(() => {
+    const district = props.kecamatan;
+    if (
+        props.selectedMetric.kategori === 'Populasi' &&
+        (district?.population_classes != null ||
+            district?.population_pending != null ||
+            district?.population_values != null)
+    ) {
+        const key = props.selectedMetric.id;
+        const item = district.population_classes?.[key];
+        const pending = isKecamatanMetricPending(key);
+        if (pending && !item) {
+            const hasPartialValue = typeof district.population_values?.[key] === 'number';
+            return {
+                level: 0,
+                label: hasPartialValue ? 'Total sementara · Menunggu verifikasi' : 'Menunggu verifikasi',
+            };
+        }
+        if (pending && item) {
+            return { level: item.tier, label: `${item.label} · Menunggu verifikasi` };
+        }
+        return { level: item?.tier ?? 0, label: item?.label ?? 'Belum ada data' };
+    }
     if (isQualitativeMode.value) {
         const tier =
             getQualitativeTierFromMap(
@@ -308,6 +482,10 @@ const qualitativeStatus = computed(() => {
             level: tier,
             label: matched?.label ?? fallbackLabels[tier - 1] ?? 'Kategori Sedang',
         };
+    }
+
+    if (activeValue.value === null) {
+        return { level: 0, label: 'Belum ada data' };
     }
 
     if (Array.isArray(props.thematicIntervals) && props.thematicIntervals.length > 0) {
@@ -350,17 +528,37 @@ function getDesaPublicStatus(d: DesaData): { label: string; badgeClass: string }
 // Ringkasan 3 Kategori Komoditas (Ternak Besar, Ternak Kecil, Unggas)
 const categoryBreakdown = computed(() => {
     const k = props.kecamatan;
-    const besar = (k.sapi_potong || 0) + (k.sapi_perah || 0);
-    const kecil = (k.kambing || 0) + (k.domba || 0) + (k.kambing_perah || 0);
-    const unggas = (k.ayam_potong || 0) + (k.ayam_petelur || 0);
-    const kambingPerah = k.kambing_perah || 0;
+    const hasPopValues = k.population_values != null;
+    const besar = hasPopValues
+        ? (typeof k.population_values!.besar === 'number' ? k.population_values!.besar : null)
+        : (k.sapi_potong || 0) + (k.sapi_perah || 0);
+    const kecil = hasPopValues
+        ? (typeof k.population_values!.kecil === 'number' ? k.population_values!.kecil : null)
+        : (k.kambing || 0) + (k.domba || 0) + (k.kambing_perah || 0);
+    const unggas = hasPopValues
+        ? (typeof k.population_values!.unggas === 'number' ? k.population_values!.unggas : null)
+        : (k.ayam_potong || 0) + (k.ayam_petelur || 0);
+    const kambingPerah = hasPopValues
+        ? (typeof k.population_values!.kambing_perah === 'number' ? k.population_values!.kambing_perah : 0)
+        : (k.kambing_perah || 0);
 
     return {
         besar,
         kecil,
         unggas,
         kambingPerah,
+        pendingBesar: isKecamatanMetricPending('besar'),
+        pendingKecil: isKecamatanMetricPending('kecil'),
+        pendingUnggas: isKecamatanMetricPending('unggas'),
+        quartersBesar: formatQuarterSummary('besar'),
+        quartersKecil: formatQuarterSummary('kecil'),
+        quartersUnggas: formatQuarterSummary('unggas'),
+        multiBesar: isKecamatanMultiQuarter('besar'),
+        multiKecil: isKecamatanMultiQuarter('kecil'),
+        multiUnggas: isKecamatanMultiQuarter('unggas'),
         tierBesar:
+            k.population_classes?.besar?.label ??
+            (isKecamatanMetricPending('besar') ? 'Menunggu verifikasi' : undefined) ??
             k.category_tiers?.besar ??
             k.category_tiers?.ruminansia_besar ??
             mapQualitativeTierToCategoryLabel(
@@ -368,6 +566,8 @@ const categoryBreakdown = computed(() => {
             ) ??
             'Belum tersedia',
         tierKecil:
+            k.population_classes?.kecil?.label ??
+            (isKecamatanMetricPending('kecil') ? 'Menunggu verifikasi' : undefined) ??
             k.category_tiers?.kecil ??
             k.category_tiers?.ruminansia_kecil ??
             mapQualitativeTierToCategoryLabel(
@@ -375,6 +575,8 @@ const categoryBreakdown = computed(() => {
             ) ??
             'Belum tersedia',
         tierUnggas:
+            k.population_classes?.unggas?.label ??
+            (isKecamatanMetricPending('unggas') ? 'Menunggu verifikasi' : undefined) ??
             k.category_tiers?.unggas ??
             mapQualitativeTierToCategoryLabel(k.qualitative_tiers?.unggas) ??
             'Belum tersedia',
@@ -479,8 +681,13 @@ const carryingCapacity = computed(() => {
                             v-if="!isQualitativeMode"
                             class="text-lg font-bold font-mono dark:text-[#00D084] text-[#171B17] tabular-nums"
                         >
-                            {{ formatAngka(activeValue) }}
-                            <span class="text-xs font-normal dark:text-[#B8C0BC] text-[#5F675D]">{{ selectedMetric.satuan }}</span>
+                            <template v-if="activeValue == null">
+                                —
+                            </template>
+                            <template v-else>
+                                {{ formatAngka(activeValue) }}
+                                <span class="text-xs font-normal dark:text-[#B8C0BC] text-[#5F675D]">{{ selectedMetric.satuan }}</span>
+                            </template>
                         </div>
                         <div
                             v-else
@@ -490,6 +697,27 @@ const carryingCapacity = computed(() => {
                         </div>
                         <span v-if="isQualitativeMode" class="text-xs px-1.5 py-0.5 rounded dark:bg-[#00D084]/10 bg-[#171B17]/10 dark:text-[#00D084] text-[#171B17] font-medium">
                             Publik
+                        </span>
+                    </div>
+
+                    <div
+                        v-if="(isSelectedMetricPending && !isQualitativeMode) || selectedMetricQuarterSummary"
+                        class="flex flex-wrap items-center gap-1.5 mt-0.5"
+                    >
+                        <span
+                            v-if="isSelectedMetricPending && !isQualitativeMode"
+                            class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold border border-[#E8B84C]/40 bg-[#E8B84C]/15 text-amber-700 dark:text-[#E8B84C]"
+                        >
+                            Total sementara
+                        </span>
+                        <span
+                            v-if="selectedMetricQuarterSummary"
+                            class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold border"
+                            :class="isSelectedMetricMultiQuarter
+                                ? 'border-amber-500/40 bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                                : 'dark:border-[#242B28] border-[#E0E4DD] dark:bg-[#121614] bg-white dark:text-[#B8C0BC] text-[#5F675D]'"
+                        >
+                            {{ selectedMetricQuarterSummary }}<template v-if="isSelectedMetricMultiQuarter"> · Multi-TW</template>
                         </span>
                     </div>
 
@@ -518,9 +746,15 @@ const carryingCapacity = computed(() => {
                             <span class="text-xs font-medium text-emerald-600 dark:text-[#00D084] truncate w-full">Ruminansia Besar</span>
                             <template v-if="!isQualitativeMode">
                                 <span class="text-xs font-bold font-mono dark:text-[#F5F5F5] text-[#171B17] tabular-nums mt-0.5">
-                                    {{ formatAngka(categoryBreakdown.besar) }}
+                                    {{ categoryBreakdown.besar === null ? '—' : formatAngka(categoryBreakdown.besar) }}
                                 </span>
                                 <span class="text-xs dark:text-[#8A948E] text-[#5F675D]">Sapi (ekor)</span>
+                                <span
+                                    v-if="categoryBreakdown.pendingBesar"
+                                    class="text-[9px] font-semibold px-1 py-0.5 rounded bg-[#E8B84C]/15 text-amber-700 dark:text-[#E8B84C] mt-0.5"
+                                >
+                                    Total sementara
+                                </span>
                             </template>
                             <template v-else>
                                 <span class="text-[11px] font-semibold dark:text-[#F5F5F5] text-[#171B17] mt-1">
@@ -528,6 +762,13 @@ const carryingCapacity = computed(() => {
                                 </span>
                                 <span class="text-[10px] dark:text-[#8A948E] text-[#5F675D]">Sapi</span>
                             </template>
+                            <span
+                                v-if="categoryBreakdown.quartersBesar"
+                                class="text-[9px] font-mono mt-0.5 px-1 rounded"
+                                :class="categoryBreakdown.multiBesar ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300' : 'dark:text-[#8A948E] text-[#5F675D]'"
+                            >
+                                {{ categoryBreakdown.quartersBesar }}
+                            </span>
                         </div>
 
                         <!-- Ternak Kecil -->
@@ -535,11 +776,17 @@ const carryingCapacity = computed(() => {
                             <span class="text-xs font-medium text-cyan-600 dark:text-cyan-400 truncate w-full">Ruminansia Kecil</span>
                             <template v-if="!isQualitativeMode">
                                 <span class="text-xs font-bold font-mono dark:text-[#F5F5F5] text-[#171B17] tabular-nums mt-0.5">
-                                    {{ formatAngka(categoryBreakdown.kecil) }}
+                                    {{ categoryBreakdown.kecil === null ? '—' : formatAngka(categoryBreakdown.kecil) }}
                                 </span>
                                 <span class="text-xs dark:text-[#8A948E] text-[#5F675D]">Kamb/Dmb</span>
                                 <span v-if="categoryBreakdown.kambingPerah > 0" class="text-xs text-amber-500 font-mono mt-0.5 truncate w-full">
                                     Perah: {{ formatAngka(categoryBreakdown.kambingPerah) }}
+                                </span>
+                                <span
+                                    v-if="categoryBreakdown.pendingKecil"
+                                    class="text-[9px] font-semibold px-1 py-0.5 rounded bg-[#E8B84C]/15 text-amber-700 dark:text-[#E8B84C] mt-0.5"
+                                >
+                                    Total sementara
                                 </span>
                             </template>
                             <template v-else>
@@ -548,6 +795,13 @@ const carryingCapacity = computed(() => {
                                 </span>
                                 <span class="text-[10px] dark:text-[#8A948E] text-[#5F675D]">Kamb/Dmb</span>
                             </template>
+                            <span
+                                v-if="categoryBreakdown.quartersKecil"
+                                class="text-[9px] font-mono mt-0.5 px-1 rounded"
+                                :class="categoryBreakdown.multiKecil ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300' : 'dark:text-[#8A948E] text-[#5F675D]'"
+                            >
+                                {{ categoryBreakdown.quartersKecil }}
+                            </span>
                         </div>
 
                         <!-- Unggas -->
@@ -555,9 +809,15 @@ const carryingCapacity = computed(() => {
                             <span class="text-xs font-medium text-amber-600 dark:text-amber-400 truncate w-full">Unggas</span>
                             <template v-if="!isQualitativeMode">
                                 <span class="text-xs font-bold font-mono dark:text-[#F5F5F5] text-[#171B17] tabular-nums mt-0.5">
-                                    {{ formatAngka(categoryBreakdown.unggas) }}
+                                    {{ categoryBreakdown.unggas === null ? '—' : formatAngka(categoryBreakdown.unggas) }}
                                 </span>
                                 <span class="text-xs dark:text-[#8A948E] text-[#5F675D]">Ayam (ekor)</span>
+                                <span
+                                    v-if="categoryBreakdown.pendingUnggas"
+                                    class="text-[9px] font-semibold px-1 py-0.5 rounded bg-[#E8B84C]/15 text-amber-700 dark:text-[#E8B84C] mt-0.5"
+                                >
+                                    Total sementara
+                                </span>
                             </template>
                             <template v-else>
                                 <span class="text-[11px] font-semibold dark:text-[#F5F5F5] text-[#171B17] mt-1">
@@ -565,6 +825,13 @@ const carryingCapacity = computed(() => {
                                 </span>
                                 <span class="text-[10px] dark:text-[#8A948E] text-[#5F675D]">Ayam</span>
                             </template>
+                            <span
+                                v-if="categoryBreakdown.quartersUnggas"
+                                class="text-[9px] font-mono mt-0.5 px-1 rounded"
+                                :class="categoryBreakdown.multiUnggas ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300' : 'dark:text-[#8A948E] text-[#5F675D]'"
+                            >
+                                {{ categoryBreakdown.quartersUnggas }}
+                            </span>
                         </div>
                     </div>
                 </div>
@@ -713,19 +980,27 @@ const carryingCapacity = computed(() => {
                         <div class="min-w-0 pr-2">
                             <div class="text-xs font-semibold dark:text-[#F5F5F5] text-[#171B17] dark:group-hover:text-[#00D084] group-hover:text-black truncate flex items-center gap-1.5">
                                 <CheckCircle2 v-if="selectedDesaId === d.id" class="w-3.5 h-3.5 dark:text-[#00D084] text-[#171B17] shrink-0" />
-                                <span class="truncate">{{ d.nama }}</span>
+                                <span class="truncate">{{ d.nama }}</span><small v-if="!isQualitativeMode && selectedMetric.kategori === 'Populasi' && d.population_sources">{{ sourcePeriod(d) }}</small>
                             </div>
                             <div class="text-[10px] dark:text-[#B3B3B3] text-[#6E776D] font-mono">
                                 {{ d.jenis }}
                             </div>
                         </div>
                         <div class="text-right shrink-0">
-                            <span
-                                v-if="currentRole !== 'publik'"
-                                class="text-xs font-bold font-mono dark:text-[#00D084] text-[#171B17] tabular-nums"
-                            >
-                                {{ formatAngka(getDesaMetricValue(d)) }}
-                            </span>
+                            <template v-if="currentRole !== 'publik'">
+                                <span
+                                    v-if="getDesaMetricDisplayValue(d) !== null"
+                                    class="text-xs font-bold font-mono dark:text-[#00D084] text-[#171B17] tabular-nums"
+                                >
+                                    {{ formatAngka(getDesaMetricDisplayValue(d)!) }}
+                                </span>
+                                <div v-else class="flex flex-col items-end leading-tight">
+                                    <span class="text-xs font-bold font-mono dark:text-[#8A948E] text-[#6E776D]">—</span>
+                                    <span class="text-[10px] dark:text-[#8A948E] text-[#6E776D]">
+                                        {{ isDesaMetricPending(d) ? 'Menunggu verifikasi' : 'Belum melapor' }}
+                                    </span>
+                                </div>
+                            </template>
                             <span
                                 v-else
                                 class="px-2 py-0.5 rounded-full border text-[10px] font-semibold"

@@ -255,8 +255,8 @@ const dynamicCards = computed<KpiCardItem[]>(() => {
     return [
         {
             id: 'card-populasi',
-            title: 'Total Populasi Ternak',
-            value: formatAngka(totalPopulasi.value),
+            title: activeList.value.some(k => k.population_pending?.populasi_total) ? 'Total sementara populasi' : 'Total Populasi Ternak',
+            value: activeList.value.some(k => k.population_values?.populasi_total != null) ? formatAngka(totalPopulasi.value) : '—',
             unit: 'ekor',
             trend: popTrend,
             trendSuffix: popSuffix,

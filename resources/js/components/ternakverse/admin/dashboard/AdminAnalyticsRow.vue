@@ -236,7 +236,7 @@ const rawBarData = computed<RawBarItem[]>(() => {
 
     // Default: card-populasi (Wangon, Sumbang, Cilongok, Ajibarang, Kembaran)
     return activeKecamatanList.value
-        .slice()
+        .filter(k => k.population_classes?.populasi_total)
         .map(k => ({
             name: k.nama,
             value:

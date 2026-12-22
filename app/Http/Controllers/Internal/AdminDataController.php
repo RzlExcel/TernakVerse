@@ -18,6 +18,7 @@ use App\Models\User;
 use App\Services\DinasAnalyticsService;
 use App\Services\IsoMetadataGeneratorService;
 use App\Services\PermissionService;
+use App\Services\PopulationSnapshot;
 use App\Services\ZoningEngineService;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
@@ -116,18 +117,36 @@ class AdminDataController extends Controller
     public function storePopulasi(PopulasiTernakRequest $request): JsonResponse
     {
         $validated = $request->validated();
-        $record = PopulasiTernak::create($validated);
+        $record = DB::transaction(static function () use ($validated): PopulasiTernak {
+            $record = PopulasiTernak::create($validated);
 
-        AuditLog::catat('CREATE', 'populasi_ternak', $record->id, null, $record->toArray());
+            AuditLog::catat('CREATE', 'populasi_ternak', $record->id, null, $record->toArray());
+
+            $row = DB::table('populasi_ternak')->find($record->id);
+            AuditLog::catat('UPDATE', 'population_reviews', $record->id, null, [
+                'status' => 'desa',
+                'signature' => PopulationSnapshot::signature($row),
+                'alasan' => 'Laporan langsung per desa',
+            ]);
+
+            return $record;
+        });
+
+        $record->load([
+            'desa:id,kecamatan_id,nama_desa',
+            'desa.kecamatan:id,kode_kecamatan,nama_kecamatan',
+            'komoditas:id,kode,nama',
+        ]);
+
+        DinasAnalyticsService::invalidateDashboardCaches(
+            (int) $record->tahun,
+            $record->komoditas?->kode ? [(string) $record->komoditas->kode] : []
+        );
 
         return response()->json([
             'status' => 'success',
             'message' => 'Catatan populasi ternak berhasil disimpan.',
-            'data' => $record->load([
-                'desa:id,kecamatan_id,nama_desa',
-                'desa.kecamatan:id,kode_kecamatan,nama_kecamatan',
-                'komoditas:id,kode,nama',
-            ]),
+            'data' => $record,
         ], Response::HTTP_CREATED);
     }
 
@@ -146,15 +165,31 @@ class AdminDataController extends Controller
     {
         $record = PopulasiTernak::findOrFail($id);
         $old = $record->toArray();
+        $validated = $request->validated();
 
-        $record->update($request->validated());
+        $fresh = DB::transaction(static function () use ($record, $old, $validated): PopulasiTernak {
+            $record->update($validated);
 
-        AuditLog::catat('UPDATE', 'populasi_ternak', $record->id, $old, $record->fresh()->toArray());
+            $fresh = $record->fresh();
+
+            AuditLog::catat('UPDATE', 'populasi_ternak', $record->id, $old, $fresh->toArray());
+
+            $row = DB::table('populasi_ternak')->find($record->id);
+            AuditLog::catat('UPDATE', 'population_reviews', $record->id, null, [
+                'status' => 'desa',
+                'signature' => PopulationSnapshot::signature($row),
+                'alasan' => 'Laporan langsung per desa',
+            ]);
+
+            return $fresh;
+        });
+
+        DinasAnalyticsService::invalidateDashboardCaches();
 
         return response()->json([
             'status' => 'success',
             'message' => 'Catatan populasi ternak berhasil diperbarui.',
-            'data' => $record->fresh([
+            'data' => $fresh->load([
                 'desa:id,kecamatan_id,nama_desa',
                 'desa.kecamatan:id,kode_kecamatan,nama_kecamatan',
                 'komoditas:id,kode,nama',
@@ -166,9 +201,16 @@ class AdminDataController extends Controller
     {
         $record = PopulasiTernak::findOrFail($id);
         $old = $record->toArray();
+        $tahun = (int) $record->tahun;
+        $komoditasCode = Komoditas::query()->whereKey($record->komoditas_id)->value('kode');
         $record->delete();
 
         AuditLog::catat('DELETE', 'populasi_ternak', $id, $old, null);
+
+        DinasAnalyticsService::invalidateDashboardCaches(
+            $tahun,
+            $komoditasCode ? [(string) $komoditasCode] : []
+        );
 
         return response()->json([
             'status' => 'success',

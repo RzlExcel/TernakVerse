@@ -8,6 +8,8 @@
 import { EMPTY_LIVESTOCK_METRICS, resolveEwsThresholds, type EwsThresholdPolicy } from './banyumasData';
 
 export interface DesaData {
+    population_sources?: Record<string, number>;
+    population_pending?: boolean;
     id: string; // kode_kd (e.g. 33.02.05.2001)
     kode_kd: string;
     nama: string;
@@ -26,7 +28,7 @@ export interface DesaData {
     domba: number;
     sapi_perah: number;
     sapi_potong: number;
-    populasi_total?: number;
+    populasi_total?: number | null;
 
     // Produksi (kg & liter)
     telur_ayam: number;

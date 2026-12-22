@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Services\CarryingCapacityService;
 use App\Services\DinasAnalyticsService;
 use App\Services\PermissionService;
+use App\Services\PopulationSnapshot;
 use App\Services\ZoningEngineService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -82,7 +83,6 @@ class DinasDashboardController extends Controller
 
                 if (! $yearExists) {
                     $tahun = (int) $latestPopulasi->tahun;
-                    $triwulan = $latestPopulasi->triwulan ? (int) $latestPopulasi->triwulan : $triwulan;
                 }
             }
 
@@ -115,19 +115,10 @@ class DinasDashboardController extends Controller
                     $this->analyticsService->canonicalProductionSumExpressions('pt', 'kp', 'k')
                 )->first();
 
-                if ($isAllCommodities) {
-                    $totalPopulasiLive = (int) DB::table('populasi_ternak')
-                        ->where('tahun', $tahun)
-                        ->when($triwulan !== null, fn ($q) => $q->where('triwulan', $triwulan))
-                        ->sum('jumlah_total');
-                } else {
-                    $totalPopulasiLive = (int) DB::table('populasi_ternak')
-                        ->join('komoditas', 'komoditas.id', '=', 'populasi_ternak.komoditas_id')
-                        ->where('komoditas.kode', $komoditasKode)
-                        ->where('populasi_ternak.tahun', $tahun)
-                        ->when($triwulan !== null, fn ($q) => $q->where('populasi_ternak.triwulan', $triwulan))
-                        ->sum('populasi_ternak.jumlah_total');
-                }
+                $snapshot = app(PopulationSnapshot::class)->build($tahun, $triwulan);
+                $metric = $isAllCommodities ? 'populasi_total' : strtolower($komoditasKode);
+                $numbers = collect($snapshot['values'])->pluck($metric)->filter(fn ($value) => $value !== null);
+                $totalPopulasiLive = $numbers->isEmpty() ? null : $numbers->sum();
 
                 $totalKasusAktifLive = (int) DB::table('kasus_penyakit')
                     ->where('tahun', $tahun)
@@ -141,6 +132,7 @@ class DinasDashboardController extends Controller
 
                 $kpiCards = [
                     'total_populasi_ternak' => $totalPopulasiLive,
+                    'populasi_sementara' => collect($snapshot['pending'])->contains(fn ($flags) => isset($flags[$metric])),
                     'total_produksi_daging_kg' => round((float) ($prodTotals->total_daging ?? 0), 2),
                     'total_produksi_susu_liter' => round((float) ($prodTotals->total_susu ?? 0), 2),
                     'total_produksi_telur_butir' => round((float) ($prodTotals->total_telur ?? 0), 2),
@@ -152,37 +144,10 @@ class DinasDashboardController extends Controller
 
                 // 2. CHART DATA (VUE-ECHARTS FORMAT)
                 // a. Bar Chart: Ranking 27 Kecamatan berdasarkan populasi komoditas terpilih
-                $rankingData = $this->analyticsService->getCommodityRankings($tahun, $triwulan, $komoditasKode, 27);
-                $rankedCollection = collect($rankingData['top'] ?? []);
-
-                if ($rankedCollection->isEmpty() && $hasKecamatanRecords) {
-                    $rankedQuery = DB::table('kecamatan as k')
-                        ->leftJoin('desa as d', 'd.kecamatan_id', '=', 'k.id')
-                        ->leftJoin('populasi_ternak as p', function ($join) use ($tahun, $triwulan) {
-                            $join->on('p.desa_id', '=', 'd.id')
-                                ->where('p.tahun', '=', $tahun);
-
-                            if ($triwulan !== null) {
-                                $join->where('p.triwulan', '=', $triwulan);
-                            }
-                        });
-
-                    if (! $isAllCommodities) {
-                        $rankedQuery->leftJoin('komoditas as km', function ($join) use ($komoditasKode) {
-                            $join->on('km.id', '=', 'p.komoditas_id')
-                                ->where('km.kode', '=', $komoditasKode);
-                        });
-                        $rankedQuery->select('k.nama_kecamatan', DB::raw('COALESCE(SUM(CASE WHEN km.id IS NOT NULL THEN p.jumlah_total ELSE 0 END), 0) as total'));
-                    } else {
-                        $rankedQuery->select('k.nama_kecamatan', DB::raw('COALESCE(SUM(p.jumlah_total), 0) as total'));
-                    }
-
-                    $rankedCollection = $rankedQuery
-                        ->groupBy('k.id', 'k.nama_kecamatan')
-                        ->orderByDesc('total')
-                        ->limit(27)
-                        ->get();
-                }
+                $names = DB::table('kecamatan')->pluck('nama_kecamatan', 'id');
+                $rankedCollection = collect($snapshot['classes'])->filter(fn ($items) => isset($items[$metric]))
+                    ->map(fn ($items, $id) => ['nama_kecamatan' => $names[$id], 'total' => $snapshot['values'][$id][$metric]])
+                    ->sortByDesc('total')->values();
 
                 $chartRanking = [
                     'categories' => $rankedCollection->pluck('nama_kecamatan')->toArray(),
@@ -195,7 +160,7 @@ class DinasDashboardController extends Controller
                 ];
 
                 // b. Donut Chart: Proporsi Seluruh Komoditas Ternak (termasuk KAMBING_PERAH)
-                $proporsiData = DB::table('populasi_ternak as p')
+                $proporsiData = DB::table('populasi_ternak as p')->whereIntegerInRaw('p.id', $snapshot['ids'])
                     ->join('komoditas as k', 'k.id', '=', 'p.komoditas_id')
                     ->where('p.tahun', $tahun)
                     ->when($triwulan !== null, fn ($q) => $q->where('p.triwulan', $triwulan))
@@ -281,8 +246,18 @@ class DinasDashboardController extends Controller
 
                 // 3. GEO CHOROPLETH KABUPATEN (27 KECAMATAN DENGAN PALET TOKEN DESIGN_RULE.MD)
                 // Ambil kuantil choropleth 5 tier
-                $choropleth = $this->analyticsService->calculateChoroplethIntervals($tahun, $triwulan, $komoditasKode);
-                $choroLookup = collect($choropleth['data'] ?? [])->keyBy('kecamatan_id');
+                $choroLookup = collect($snapshot['values'])->map(function ($values, $id) use ($snapshot, $metric) {
+                    $class = $snapshot['classes'][$id][$metric] ?? [];
+                    $isPending = ! empty($snapshot['pending'][$id][$metric]);
+                    $label = $class['label'] ?? ($isPending ? 'Menunggu verifikasi' : 'Belum ada data');
+
+                    return [
+                        'nilai' => $values[$metric] ?? null,
+                        'color_hex' => $class['color_hex'] ?? '#777777',
+                        'class_tier' => $class['tier'] ?? 0,
+                        'label' => $label,
+                    ];
+                });
 
                 // Agregat produksi per kecamatan
                 $prodPerKecQuery = DB::table('produksi_ternak as pt')
@@ -362,21 +337,29 @@ class DinasDashboardController extends Controller
                         'kpiCards' => $fallback['kpiCards'],
                         'chartData' => $fallback['chartData'],
                         'geoChoropleth' => $fallback['geoChoropleth'],
+                        'population_intervals' => [],
+                        'population_source_quarters' => [],
+                        'population_multi_quarter' => [],
                     ];
                 }
 
                 $ccByKecamatan = collect($carryingCapacity['by_kecamatan'] ?? [])->keyBy('kecamatan_id');
 
-                $geoChoropleth = $kecamatans->map(function ($row) use ($choroLookup, $prodPerKec, $zonaMap, $ccByKecamatan) {
-                    $choroInfo = $choroLookup->get($row->objectid);
-                    $prod = $prodPerKec->get($row->objectid);
-                    $zona = $zonaMap->get($row->objectid);
-                    $ccKec = $ccByKecamatan->get($row->objectid);
+                $geoChoropleth = $kecamatans->map(function ($row) use ($choroLookup, $prodPerKec, $zonaMap, $ccByKecamatan, $snapshot, $metric) {
+                    $kecId = $row->objectid;
+                    $choroInfo = $choroLookup->get($kecId);
+                    $prod = $prodPerKec->get($kecId);
+                    $zona = $zonaMap->get($kecId);
+                    $ccKec = $ccByKecamatan->get($kecId);
 
-                    $popVal = (int) ($choroInfo['nilai'] ?? 0);
+                    $popVal = $choroInfo['nilai'] ?? null;
+                    $isPending = ! empty($snapshot['pending'][$kecId][$metric]);
+                    $label = $choroInfo['label'] ?? ($isPending ? 'Menunggu verifikasi' : 'Belum ada data');
+                    $sourceQuarters = $snapshot['source_quarters'][$kecId][$metric] ?? [];
+                    $multiQuarter = (bool) ($snapshot['multi_quarter'][$kecId][$metric] ?? false);
 
                     return [
-                        'objectid' => (int) $row->objectid,
+                        'objectid' => (int) $kecId,
                         'kode_kecamatan' => (string) ($row->kdcpum ?? ''),
                         'nama_kecamatan' => $row->wadmkc ?? '',
                         'total_populasi' => $popVal,
@@ -384,8 +367,11 @@ class DinasDashboardController extends Controller
                         'produksi_susu_liter' => round((float) ($prod->total_susu ?? 0), 2),
                         'produksi_telur_butir' => round((float) ($prod->total_telur ?? 0), 2),
                         'status_zonasi_ews' => $zona->worst_status ?? 'HIJAU',
-                        'color_hex' => $choroInfo['color_hex'] ?? '#14535E',
-                        'class_tier' => $choroInfo['class_tier'] ?? 1,
+                        'color_hex' => $choroInfo['color_hex'] ?? '#777777',
+                        'class_tier' => $choroInfo['class_tier'] ?? 0,
+                        'label' => $label,
+                        'population_source_quarters' => $sourceQuarters,
+                        'multi_quarter' => $multiQuarter,
                         'carrying_capacity' => $ccKec,
                         'indeks_daya_dukung' => $ccKec['indeks'] ?? null,
                         'status_daya_dukung' => $ccKec['status'] ?? null,
@@ -402,6 +388,9 @@ class DinasDashboardController extends Controller
                         'komparasi_produksi' => $chartKomparasi,
                     ],
                     'geoChoropleth' => $geoChoropleth,
+                    'population_intervals' => $snapshot['intervals'],
+                    'population_source_quarters' => $snapshot['source_quarters'],
+                    'population_multi_quarter' => $snapshot['multi_quarter'],
                 ];
             });
 
@@ -456,6 +445,9 @@ class DinasDashboardController extends Controller
                 'kpiCards' => $dashboardData['kpiCards'],
                 'chartData' => $dashboardData['chartData'],
                 'geoChoropleth' => $dashboardData['geoChoropleth'],
+                'population_intervals' => $dashboardData['population_intervals'] ?? [],
+                'population_source_quarters' => $dashboardData['population_source_quarters'] ?? [],
+                'population_multi_quarter' => $dashboardData['population_multi_quarter'] ?? [],
                 'balaiDesaPoints' => $balaiDesaDeferred,
             ], $request);
 
@@ -514,6 +506,9 @@ class DinasDashboardController extends Controller
                 'komparasi_produksi' => ['susu' => [], 'daging' => []],
             ],
             'geoChoropleth' => [],
+            'population_intervals' => [],
+            'population_source_quarters' => [],
+            'population_multi_quarter' => [],
             'balaiDesaPoints' => [
                 'type' => 'FeatureCollection',
                 'features' => [],
@@ -603,9 +598,16 @@ class DinasDashboardController extends Controller
             return $payload;
         }
 
+        if (! $canPop) {
+            $payload['population_intervals'] = [];
+            $payload['population_source_quarters'] = [];
+            $payload['population_multi_quarter'] = [];
+        }
+
         if (isset($payload['kpiCards']) && is_array($payload['kpiCards'])) {
             if (! $canPop) {
                 $payload['kpiCards']['total_populasi_ternak'] = null;
+                $payload['kpiCards']['populasi_sementara'] = false;
                 $payload['kpiCards']['carrying_capacity'] = null;
                 $payload['kpiCards']['daya_dukung_pakan'] = null;
             }
@@ -648,6 +650,9 @@ class DinasDashboardController extends Controller
                         $row['total_populasi'] = null;
                         $row['color_hex'] = null;
                         $row['class_tier'] = null;
+                        $row['label'] = null;
+                        $row['population_source_quarters'] = [];
+                        $row['multi_quarter'] = false;
                         $row['carrying_capacity'] = null;
                         $row['indeks_daya_dukung'] = null;
                         $row['status_daya_dukung'] = null;

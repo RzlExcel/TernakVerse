@@ -230,19 +230,71 @@ const diseaseDataYear = computed(() => {
 
 const activeEwsThresholds = computed(() => resolveEwsThresholds(props.ewsThresholds));
 
+const usesPopulationClasses = computed(() => props.selectedMetric.kategori === 'Populasi' &&
+    props.kecamatanList.some(k => k.population_classes != null || k.population_pending != null || k.population_values != null));
 const hasCustomIntervals = computed(
-    () => Array.isArray(props.thematicIntervals) && props.thematicIntervals.length > 0
+    () => usesPopulationClasses.value || (Array.isArray(props.thematicIntervals) && props.thematicIntervals.length > 0)
 );
 
 const isQualitativeMode = computed(
     () => props.currentRole === 'publik' || props.kecamatanList.some((k) => k.is_qualitative_only)
 );
 
+function isKecamatanPending(kec: KecamatanData, metricId = props.selectedMetric.id): boolean {
+    if (props.selectedMetric.kategori !== 'Populasi') return false;
+    if (kec.population_pending?.[metricId]) return true;
+    const tierKey = metricId === 'populasi_total' ? 'populasi' : metricId;
+    return (
+        kec.category_tiers?.[tierKey] === 'Menunggu verifikasi' ||
+        kec.category_tiers?.[metricId] === 'Menunggu verifikasi'
+    );
+}
+
+function getKecamatanPopulationValue(kec: KecamatanData): number | null {
+    const key = props.selectedMetric.id;
+    if (props.selectedMetric.kategori === 'Populasi' && kec.population_values != null) {
+        const val = kec.population_values[key];
+        return typeof val === 'number' ? val : null;
+    }
+    const raw = kec[key as keyof KecamatanData];
+    if (raw === null || raw === undefined) return null;
+    const num = Number(raw);
+    return Number.isNaN(num) ? null : num;
+}
+
 const activeCategoryIntervals = computed<ThematicIntervalItem[]>(() => {
+    if (usesPopulationClasses.value) {
+        const classes = new Map<number, ThematicIntervalItem>();
+        for (const district of props.kecamatanList) {
+            const item = district.population_classes?.[props.selectedMetric.id];
+            if (item) classes.set(item.tier, item);
+        }
+        return [...classes.values()].sort((a, b) => a.tier - b.tier);
+    }
     const kat = props.selectedMetric.kategori.toLowerCase();
     const source = hasCustomIntervals.value ? props.thematicIntervals! : DEFAULT_5TIER_INTERVALS;
-    return getIntervalsByCategory(source, kat);
+    return [...getIntervalsByCategory(source, kat)].sort((a, b) => a.tier - b.tier);
 });
+
+const isAllSameLegend = computed(() => {
+    if (props.selectedMetric.kategori !== 'Populasi') return false;
+    if (activeCategoryIntervals.value.length !== 1) return false;
+    const only = activeCategoryIntervals.value[0];
+    return (
+        only.label === 'Semua nilai sama' ||
+        (typeof only.min_value === 'number' && typeof only.max_value === 'number' && only.min_value === only.max_value)
+    );
+});
+
+const hasPendingPopulationDistricts = computed(
+    () => usesPopulationClasses.value && props.kecamatanList.some((k) => isKecamatanPending(k))
+);
+
+const hasNoDataPopulationDistricts = computed(
+    () =>
+        usesPopulationClasses.value &&
+        props.kecamatanList.some((k) => !k.population_classes?.[props.selectedMetric.id] && !isKecamatanPending(k))
+);
 
 const legendBadgeLabel = computed(() => {
     if (props.selectedMetric.kategori === 'Penyakit') {
@@ -355,6 +407,16 @@ function getKecamatanTierValue(kec: KecamatanData): number {
         return 1;
     }
 
+    if (props.selectedMetric.kategori === 'Populasi') {
+        const popClass = kec.population_classes?.[props.selectedMetric.id];
+        if (typeof popClass?.tier === 'number' && popClass.tier >= 1) {
+            return popClass.tier;
+        }
+        if (usesPopulationClasses.value) {
+            return 0;
+        }
+    }
+
     const tierFromMap = getQualitativeTierFromMap(
         kec.qualitative_tiers,
         props.selectedMetric.id,
@@ -367,15 +429,22 @@ function getKecamatanTierValue(kec: KecamatanData): number {
 }
 
 function getKecamatanRankValue(kec: KecamatanData): number {
-    if (kec.is_qualitative_only || (props.currentRole === 'publik' && kec.qualitative_tiers)) {
+    if (
+        kec.is_qualitative_only ||
+        (props.currentRole === 'publik' && (usesPopulationClasses.value || kec.qualitative_tiers))
+    ) {
         return getKecamatanTierValue(kec);
     }
-    const key = props.selectedMetric.id as keyof KecamatanData;
-    return Number(kec[key] || 0);
+    return getKecamatanPopulationValue(kec) ?? 0;
 }
 
 const sortedKecamatanList = computed(() => {
-    return [...props.kecamatanList].sort((a, b) => getKecamatanRankValue(b) - getKecamatanRankValue(a));
+    return props.kecamatanList
+        .filter((k) => {
+            if (!usesPopulationClasses.value) return true;
+            return Boolean(k.population_classes?.[props.selectedMetric.id]) && !isKecamatanPending(k);
+        })
+        .sort((a, b) => getKecamatanRankValue(b) - getKecamatanRankValue(a));
 });
 
 const displayedRankings = computed(() => {
@@ -383,16 +452,24 @@ const displayedRankings = computed(() => {
 });
 
 const maxVal = computed(() => {
-    const vals = props.kecamatanList.map((k) => getKecamatanRankValue(k));
-    return Math.max(...vals, 1);
+    const vals = sortedKecamatanList.value
+        .filter((k) => !isKecamatanPending(k))
+        .map((k) => getKecamatanRankValue(k))
+        .filter((v) => v > 0);
+    return vals.length > 0 ? Math.max(...vals, 1) : 1;
 });
 
 function getProgressPercent(kec: KecamatanData): number {
-    if (kec.is_qualitative_only || (props.currentRole === 'publik' && kec.qualitative_tiers)) {
+    if (
+        kec.is_qualitative_only ||
+        (props.currentRole === 'publik' && (usesPopulationClasses.value || kec.qualitative_tiers))
+    ) {
         const tier = getKecamatanTierValue(kec);
+        if (tier <= 0) return 0;
         return Math.min(Math.max(Math.round((tier / 5) * 100), 10), 100);
     }
-    const val = getKecamatanRankValue(kec);
+    const val = getKecamatanPopulationValue(kec);
+    if (val === null || val <= 0 || isKecamatanPending(kec)) return 0;
     return Math.min(Math.max(Math.round((val / maxVal.value) * 100), 2), 100);
 }
 
@@ -401,6 +478,13 @@ function getQualitativeTierLabel(kec: KecamatanData): string {
         if (kec.zona === 'bahaya') return 'Zona Merah';
         if (kec.zona === 'waspada') return 'Zona Kuning';
         return 'Zona Hijau';
+    }
+
+    if (props.selectedMetric.kategori === 'Populasi' && (usesPopulationClasses.value || kec.population_classes)) {
+        const popClass = kec.population_classes?.[props.selectedMetric.id];
+        if (popClass?.label) return popClass.label;
+        if (isKecamatanPending(kec)) return 'Menunggu verifikasi';
+        return 'Belum ada data';
     }
 
     if (kec.is_qualitative_only || kec.qualitative_tiers) {
@@ -441,7 +525,7 @@ const summaryText = computed(() => {
     const sorted = sortedKecamatanList.value;
     const top = sorted[0];
 
-    if (!top) return '';
+    if (!top) return usesPopulationClasses.value ? 'Belum ada kecamatan yang dapat diberi peringkat.' : '';
 
     if (props.selectedMetric.kategori === 'Penyakit') {
         if (isQualitativeMode.value) {
@@ -454,8 +538,11 @@ const summaryText = computed(() => {
     if (isQualitativeMode.value) {
         return `Sebaran kualitatif ${props.selectedMetric.label.toLowerCase()} di ${sorted.length} kecamatan Kabupaten Banyumas. Sentra utama berada di ${top.nama}.`;
     } else {
-        const total = sorted.reduce((acc, curr) => acc + Number(curr[key] || 0), 0);
-        return `Total ${formatAngka(total)} ${props.selectedMetric.satuan} ${props.selectedMetric.label}. Terpusat di ${top.nama} sejumlah ${formatAngka(Number(top[key]))} ${props.selectedMetric.satuan}.`;
+        const hasPending = props.kecamatanList.some((k) => isKecamatanPending(k));
+        const total = props.kecamatanList.reduce((acc, curr) => acc + (getKecamatanPopulationValue(curr) ?? 0), 0);
+        const topVal = getKecamatanPopulationValue(top);
+        const topValText = topVal === null ? '—' : `${formatAngka(topVal)} ${props.selectedMetric.satuan}`;
+        return `Total ${hasPending ? 'sementara ' : ''}${formatAngka(total)} ${props.selectedMetric.satuan} ${props.selectedMetric.label}. Terpusat di ${top.nama} sejumlah ${topValText}.`;
     }
 });
 
@@ -728,6 +815,39 @@ function selectMetric(metric: MetricDefinition) {
                             Kelas {{ item.tier ?? (5 - idx) }}
                         </span>
                     </div>
+
+                    <p
+                        v-if="isAllSameLegend"
+                        class="text-[11px] dark:text-[#B8C0BC] text-[#5F675D] bg-[#F4F5F2] dark:bg-[#181818] border dark:border-[#1E1E1E] border-[#E0E4DD] rounded-md px-2 py-1"
+                    >
+                        Semua nilai sama pada kecamatan yang sudah terverifikasi.
+                    </p>
+
+                    <div
+                        v-if="hasNoDataPopulationDistricts || (usesPopulationClasses && activeCategoryIntervals.length === 0)"
+                        class="flex items-center justify-between text-xs pt-1 border-t dark:border-[#1E1E1E] border-[#E0E4DD]"
+                    >
+                        <div class="flex items-center gap-2.5">
+                            <span
+                                class="w-4 h-4 rounded border dark:border-white/20 border-black/10 shrink-0"
+                                style="background-color: #777777"
+                            />
+                            <span class="dark:text-[#B8C0BC] text-[#5F675D] font-medium">Belum ada data</span>
+                        </div>
+                        <span class="dark:text-[#8A948E] text-[#6E776D] text-[11px]">Tidak terperingkat</span>
+                    </div>
+
+                    <div
+                        v-if="hasPendingPopulationDistricts"
+                        class="flex items-center justify-between text-xs"
+                        :class="{ 'pt-1 border-t dark:border-[#1E1E1E] border-[#E0E4DD]': !hasNoDataPopulationDistricts && activeCategoryIntervals.length > 0 }"
+                    >
+                        <div class="flex items-center gap-2.5">
+                            <span class="w-4 h-4 rounded border border-dashed border-[#E8B84C] bg-[#777777]/40 shrink-0" />
+                            <span class="text-amber-600 dark:text-[#E8B84C] font-medium">Menunggu verifikasi</span>
+                        </div>
+                        <span class="dark:text-[#8A948E] text-[#6E776D] text-[11px]">Belum final</span>
+                    </div>
                 </div>
 
                 <!-- Legenda Kasus Penyakit (Simbol Proporsional & Pola Zona) -->
@@ -882,10 +1002,18 @@ function selectMetric(metric: MetricDefinition) {
                         </div>
 
                         <div v-if="!isQualitativeMode && !kec.is_qualitative_only" class="text-right shrink-0">
-                            <span class="font-bold dark:text-[#00D084] text-[#171B17] font-mono text-xs tabular-nums">
-                                {{ formatAngka(Number(kec[selectedMetric.id as keyof KecamatanData])) }}
+                            <template v-if="getKecamatanPopulationValue(kec) !== null">
+                                <span class="font-bold dark:text-[#00D084] text-[#171B17] font-mono text-xs tabular-nums">
+                                    {{ formatAngka(getKecamatanPopulationValue(kec)!) }}
+                                </span>
+                                <span class="text-xs dark:text-[#8A948E] text-[#5F675D] font-normal ml-1">{{ selectedMetric.satuan }}</span>
+                            </template>
+                            <span v-else-if="isKecamatanPending(kec)" class="text-[11px] font-medium text-amber-600 dark:text-[#E8B84C]">
+                                Menunggu verifikasi
                             </span>
-                            <span class="text-xs dark:text-[#8A948E] text-[#5F675D] font-normal ml-1">{{ selectedMetric.satuan }}</span>
+                            <span v-else class="font-mono text-xs dark:text-[#8A948E] text-[#6E776D]">
+                                —
+                            </span>
                         </div>
                         <div v-else class="text-right shrink-0">
                             <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold dark:bg-[#00D084]/15 dark:text-[#00D084] bg-[#E8EBE5] text-[#171B17]">

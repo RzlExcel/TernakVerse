@@ -228,6 +228,12 @@ function normalizeNamaDesa(nama?: string | null): string {
         .trim();
 }
 
+function normalizePendingFlag(value: boolean | Record<string, boolean> | undefined | null): boolean | undefined {
+    if (typeof value === 'boolean') return value;
+    if (value && typeof value === 'object') return Object.values(value).some(Boolean);
+    return undefined;
+}
+
 async function syncDesaDrilldownFromDb(kecId: string): Promise<void> {
     if (!kecId) return;
     const requestSeq = ++desaFetchSequence;
@@ -237,7 +243,7 @@ async function syncDesaDrilldownFromDb(kecId: string): Promise<void> {
     desaAbortController = new AbortController();
 
     try {
-        const params = new URLSearchParams();
+        const params = new URLSearchParams({ mode_populasi: 'terbaru' });
         params.set('tahun', String(selectedTahun.value));
         if (selectedTriwulan.value !== 'all') {
             params.set('triwulan', String(selectedTriwulan.value));
@@ -260,7 +266,11 @@ async function syncDesaDrilldownFromDb(kecId: string): Promise<void> {
         if (!res.ok || requestSeq !== desaFetchSequence) return;
 
         const data = (await res.json().catch(() => null)) as {
-            metadata?: { tahun?: number | string };
+            metadata?: {
+                tahun?: number | string;
+                population_source_quarters?: Record<string, Record<string, number>>;
+                population_pending_desa?: Record<string, boolean | Record<string, boolean>>;
+            };
             balai_desa?: {
                 features?: Array<{
                     properties?: {
@@ -271,6 +281,7 @@ async function syncDesaDrilldownFromDb(kecId: string): Promise<void> {
                         total_populasi?: number | null;
                         total_kasus_aktif?: number | null;
                         status_zonasi_ews?: string | null;
+                        population_pending?: boolean | Record<string, boolean>;
                         populasi?: {
                             sapi_potong?: number;
                             sapi_perah?: number;
@@ -279,7 +290,7 @@ async function syncDesaDrilldownFromDb(kecId: string): Promise<void> {
                             domba?: number;
                             ayam_potong?: number;
                             ayam_telur?: number;
-                            total?: number;
+                            total?: number | null;
                         } | null;
                         produksi?: {
                             daging_kg?: number;
@@ -339,8 +350,19 @@ async function syncDesaDrilldownFromDb(kecId: string): Promise<void> {
 
             const statusEws = p.status_zonasi_ews ? String(p.status_zonasi_ews).toUpperCase() : undefined;
 
+            const populasiPending = normalizePendingFlag(
+                p.population_pending ?? data.metadata?.population_pending_desa?.[String(p.id)]
+            );
+            const rawPopulasiTotal = pop ? pop.total : p.total_populasi;
+            const populasiTotal =
+                populasiPending || rawPopulasiTotal === null || rawPopulasiTotal === undefined
+                    ? null
+                    : Number(rawPopulasiTotal);
+
             return {
                 ...d,
+                population_sources: data.metadata?.population_source_quarters?.[String(p.id)] ?? {},
+                population_pending: populasiPending,
                 sapi_potong: pop ? Number(pop.sapi_potong ?? 0) : 0,
                 sapi_perah: pop ? Number(pop.sapi_perah ?? 0) : 0,
                 kambing: pop ? Number(pop.kambing ?? 0) : 0,
@@ -348,7 +370,7 @@ async function syncDesaDrilldownFromDb(kecId: string): Promise<void> {
                 domba: pop ? Number(pop.domba ?? 0) : 0,
                 ayam_potong: pop ? Number(pop.ayam_potong ?? 0) : 0,
                 ayam_petelur: pop ? Number(pop.ayam_telur ?? 0) : 0,
-                populasi_total: pop ? Number(pop.total ?? 0) : Number(p.total_populasi ?? 0),
+                populasi_total: populasiTotal as number,
                 daging_sapi: dagingKg,
                 daging_ayam: 0,
                 daging_kambing: 0,
@@ -384,7 +406,7 @@ async function syncDinasMapFromDb(): Promise<void> {
     const requestSeq = ++dinasMapFetchSequence;
     isDinasMapLoading.value = true;
     try {
-        const params = new URLSearchParams();
+        const params = new URLSearchParams({ mode_populasi: 'terbaru' });
         params.set('tahun', String(selectedTahun.value));
         if (selectedTriwulan.value !== 'all') {
             params.set('triwulan', String(selectedTriwulan.value));
@@ -401,6 +423,8 @@ async function syncDinasMapFromDb(): Promise<void> {
 
         const data = (await res.json().catch(() => null)) as {
             metadata?: {
+                population_source_quarters?: Record<string, Record<string, number>>;
+                population_pending_desa?: Record<string, boolean | Record<string, boolean>>;
                 updated_at?: string;
                 tahun?: number | string;
                 available_years?: number[];
@@ -411,6 +435,11 @@ async function syncDinasMapFromDb(): Promise<void> {
             };
             features?: Array<{
                 properties?: {
+                    population_classes?: KecamatanData['population_classes'];
+                    population_pending?: KecamatanData['population_pending'];
+                    population_values?: KecamatanData['population_values'];
+                    population_sources?: KecamatanData['population_source_quarters'];
+                    population_multi_quarter?: KecamatanData['population_multi_quarter'];
                     kode_kecamatan?: string;
                     kdcpum?: string;
                     nama_kecamatan?: string;
@@ -476,6 +505,7 @@ async function syncDinasMapFromDb(): Promise<void> {
                 kode_desa?: string;
                 nama_desa?: string;
                 status_zonasi_ews?: string | null;
+                population_pending?: boolean | Record<string, boolean>;
                 populasi?: {
                     sapi_potong?: number;
                     sapi_perah?: number;
@@ -486,7 +516,7 @@ async function syncDinasMapFromDb(): Promise<void> {
                     ayam_telur?: number;
                     jantan?: number;
                     betina?: number;
-                    total?: number;
+                    total?: number | null;
                 } | null;
                 produksi?: {
                     daging_kg?: number;
@@ -582,6 +612,11 @@ async function syncDinasMapFromDb(): Promise<void> {
 
             return {
                 ...k,
+                population_classes: p.population_classes,
+                population_pending: p.population_pending,
+                population_values: p.population_values,
+                population_source_quarters: p.population_sources,
+                population_multi_quarter: p.population_multi_quarter,
                 sapi_potong: sapiPotong,
                 sapi_perah: sapiPerah,
                 kambing,
@@ -659,8 +694,18 @@ async function syncDinasMapFromDb(): Promise<void> {
                         ? Number(kes.kasus_tahun)
                         : fallbackYear;
 
+                    const populasiPending = normalizePendingFlag(
+                        match.population_pending ?? data?.metadata?.population_pending_desa?.[String(match.id)]
+                    );
+                    const populasiTotal =
+                        populasiPending || !pop || pop.total === null || pop.total === undefined
+                            ? null
+                            : Number(pop.total);
+
                     hydrated = {
                         ...d,
+                        population_sources: data?.metadata?.population_source_quarters?.[String(match.id)] ?? {},
+                        population_pending: populasiPending,
                         sapi_potong: pop ? Number(pop.sapi_potong ?? 0) : 0,
                         sapi_perah: pop ? Number(pop.sapi_perah ?? 0) : 0,
                         kambing: pop ? Number(pop.kambing ?? 0) : 0,
@@ -668,7 +713,7 @@ async function syncDinasMapFromDb(): Promise<void> {
                         domba: pop ? Number(pop.domba ?? 0) : 0,
                         ayam_potong: pop ? Number(pop.ayam_potong ?? 0) : 0,
                         ayam_petelur: pop ? Number(pop.ayam_telur ?? 0) : 0,
-                        populasi_total: pop ? Number(pop.total ?? 0) : 0,
+                        populasi_total: populasiTotal as number,
                         daging_sapi: dagingKg,
                         daging_ayam: 0,
                         daging_kambing: 0,
@@ -861,7 +906,7 @@ onUnmounted(() => {
                     </div>
                     <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg dark:bg-[#181818] bg-white border dark:border-[#1E1E1E] border-[#E0E4DD] dark:text-[#F5F5F5] text-[#171B17] font-mono tabular-nums whitespace-nowrap shrink-0">
                         <span class="w-2 h-2 rounded-sm dark:bg-emerald-500 bg-[#171B17] shrink-0"></span>
-                        Populasi Banyumas: <strong class="dark:text-white text-[#171B17] font-mono tabular-nums">{{ kecamatanList.length ? `${formatAngka(totalPopulasiBanyumas)} ekor` : '—' }}</strong>
+                        {{ kecamatanList.some(k => k.population_pending?.populasi_total) ? 'Total sementara Banyumas' : 'Populasi Banyumas' }}: <strong class="dark:text-white text-[#171B17] font-mono tabular-nums">{{ kecamatanList.some(k => k.population_values?.populasi_total != null) ? `${formatAngka(totalPopulasiBanyumas)} ekor` : '—' }}</strong>
                     </span>
                     <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg dark:bg-[#181818] bg-white border dark:border-[#1E1E1E] border-[#E0E4DD] dark:text-[#F5F5F5] text-[#171B17] font-mono tabular-nums whitespace-nowrap shrink-0">
                         <span class="w-2 h-2 rounded-sm dark:bg-teal-400 bg-[#171B17] shrink-0"></span>

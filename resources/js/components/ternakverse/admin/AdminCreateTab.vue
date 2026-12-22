@@ -70,6 +70,53 @@ const props = defineProps<{
     formData: AdminFormData;
 }>();
 
+const POPULATION_FIELDS = [
+    'sapi_potong',
+    'sapi_perah',
+    'kambing',
+    'kambing_perah',
+    'domba',
+    'ayam_broiler',
+    'ayam_petelur',
+] as const;
+type PopulationFieldKey = (typeof POPULATION_FIELDS)[number];
+type PopulationSnapshot = Record<PopulationFieldKey, number>;
+
+const desaBaselineSnapshot = ref<PopulationSnapshot | null>(null);
+
+function captureDesaBaselineSnapshot(): PopulationSnapshot {
+    return {
+        sapi_potong: Number(props.formData.sapi_potong ?? 0),
+        sapi_perah: Number(props.formData.sapi_perah ?? 0),
+        kambing: Number(props.formData.kambing ?? 0),
+        kambing_perah: Number(props.formData.kambing_perah ?? 0),
+        domba: Number(props.formData.domba ?? 0),
+        ayam_broiler: Number(props.formData.ayam_broiler ?? 0),
+        ayam_petelur: Number(props.formData.ayam_petelur ?? 0),
+    };
+}
+
+function markPopulationField(field: PopulationFieldKey): void {
+    const fields = props.formData.populationFields ?? [];
+    if (!fields.includes(field)) props.formData.populationFields = [...fields, field];
+}
+
+function syncChangedPopulationFieldsFromBaseline(): void {
+    if (!isPerDesaSelected.value || !desaBaselineSnapshot.value) return;
+    const baseline = desaBaselineSnapshot.value;
+    for (const field of POPULATION_FIELDS) {
+        const current = props.formData[field];
+        if (typeof current === 'number' && Number.isFinite(current) && current !== baseline[field]) {
+            markPopulationField(field);
+        }
+    }
+}
+
+watch(() => [props.formData.desa_id, props.formData.tahun, props.formData.triwulan], () => {
+    props.formData.populationFields = [];
+    desaBaselineSnapshot.value = null;
+});
+
 const sortedKecamatanOptions = computed(() =>
     [...KECAMATAN_LIST].sort((a, b) => a.nama.localeCompare(b.nama, 'id'))
 );
@@ -345,6 +392,9 @@ async function fetchDesaPrefill(desaId: number): Promise<void> {
         if (typeof existing.lsd === 'number') props.formData.lsd = existing.lsd;
         if (typeof existing.zona === 'string') props.formData.zona = normalizeZona(existing.zona);
 
+        props.formData.populationFields = [];
+        desaBaselineSnapshot.value = captureDesaBaselineSnapshot();
+
         const labelDesa = formatDesaLabel(existing.selected_desa);
         props.formData.desa_nama = existing.selected_desa.nama_desa;
         prefillStatus.value = existing.has_record
@@ -383,6 +433,8 @@ function handleKecamatanSelect(event: Event): void {
     props.formData.desa_nama = '';
     props.formData.desa_has_population_record = null;
     props.formData.desa_has_disease_record = null;
+    props.formData.populationFields = [];
+    desaBaselineSnapshot.value = null;
     desaList.value = [];
     desaListError.value = null;
     desaPrefillError.value = null;
@@ -404,6 +456,8 @@ function handleDesaSelect(event: Event): void {
         props.formData.desa_nama = '';
         props.formData.desa_has_population_record = null;
         props.formData.desa_has_disease_record = null;
+        props.formData.populationFields = [];
+        desaBaselineSnapshot.value = null;
         prefillStatus.value = null;
         desaPrefillError.value = null;
 
@@ -442,7 +496,9 @@ const canEditHmt = computed(() => !isPerDesaSelected.value && (can('population.u
 const canCreateNew = computed(() => canAny(['population.create', 'disease.create']));
 const canSubmitForm = computed(
     () =>
-        (canEditPopulation.value || canEditDisease.value) &&
+        ((canEditPopulation.value && isPerDesaSelected.value) ||
+            canEditDisease.value ||
+            canEditHmt.value) &&
         !isPrefillingDesa.value &&
         !(isPerDesaSelected.value && Boolean(desaPrefillError.value))
 );
@@ -451,6 +507,12 @@ const emit = defineEmits<{
     (e: 'save', createAnother: boolean): void;
     (e: 'cancel'): void;
 }>();
+
+function handleSubmit(createAnother: boolean): void {
+    if (!canSubmitForm.value) return;
+    syncChangedPopulationFieldsFromBaseline();
+    emit('save', createAnother);
+}
 
 watch(
     () => props.formData,
@@ -462,26 +524,6 @@ watch(
             newData.kategori_utama = 'Kambing Potong';
         } else if (newData.kategori_utama === 'Ayam Broiler') {
             newData.kategori_utama = 'Ayam Potong / Broiler';
-        }
-
-        // Auto-populate specific commodity fields when editing kecamatan-level data (never overwrite per-desa zeros)
-        if (props.isEditing && !newData.desa_id && (newData.kode_kec || newData.nama)) {
-            const matched = KECAMATAN_LIST.find(
-                (k) =>
-                    (newData.kode_kec && k.kode_kec === newData.kode_kec) ||
-                    (newData.nama && k.nama.toLowerCase() === newData.nama.toLowerCase())
-            );
-            if (matched) {
-                if (!newData.kambing_perah && matched.kambing_perah) {
-                    newData.kambing_perah = matched.kambing_perah;
-                }
-                if (!newData.ayam_petelur && (matched.ayam_petelur || matched.ayam_layer)) {
-                    newData.ayam_petelur = matched.ayam_petelur ?? matched.ayam_layer ?? 0;
-                }
-                if (!newData.luas_hmt_ha && matched.luas_hmt_ha) {
-                    newData.luas_hmt_ha = matched.luas_hmt_ha;
-                }
-            }
         }
     },
     { immediate: true, deep: true }
@@ -603,7 +645,7 @@ onBeforeUnmount(() => {
                     class="w-full h-10 bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-lg px-3.5 text-sm text-[#171B17] dark:text-[#F5F5F5] outline-none focus:border-[#00D084] focus:ring-1 focus:ring-[#00D084]/30 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
                 >
                     <option value="" class="bg-white dark:bg-[#181818] text-[#171B17] dark:text-[#F5F5F5]">
-                        Seluruh Kecamatan (Desa Utama / Default)
+                        Tingkat kecamatan (HMT dan kasus). Pilih desa untuk populasi.
                     </option>
                     <option
                         v-for="desa in desaList"
@@ -733,13 +775,24 @@ onBeforeUnmount(() => {
                         <span>Izin ubah data populasi ternak dinonaktifkan</span>
                     </div>
 
+                    <div
+                        v-else-if="!isPerDesaSelected"
+                        class="flex items-center gap-1.5 text-[11px] font-medium text-[#444C43] dark:text-[#C7CEC6] bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#2A2A2A] rounded-lg px-3 py-2"
+                    >
+                        <Info class="w-3.5 h-3.5 flex-shrink-0 text-[#00D084]" />
+                        <span>Pilih desa/kelurahan untuk mengubah data populasi ternak (termasuk mengisi 0). Tanpa desa, Anda tetap dapat menyimpan luas HMT atau kasus penyakit tingkat kecamatan.</span>
+                    </div>
+
                     <div class="grid grid-cols-2 gap-3 w-full">
                         <div>
                             <label class="block text-[11px] font-semibold text-[#6E776D] dark:text-[#B3B3B3] mb-1">Populasi Sapi Potong</label>
                             <input
                                 v-model.number="props.formData.sapi_potong"
+                                @input="markPopulationField('sapi_potong')"
+                                @change="markPopulationField('sapi_potong')"
+                                min="0"
                                 type="number"
-                                :disabled="!canEditPopulation"
+                                :disabled="!canEditPopulation || !isPerDesaSelected || isPrefillingDesa"
                                 class="w-full h-10 bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-lg px-3 text-sm text-[#171B17] dark:text-[#F5F5F5] outline-none focus:border-[#00D084] font-mono tabular-nums disabled:opacity-50 disabled:cursor-not-allowed"
                             />
                         </div>
@@ -747,8 +800,11 @@ onBeforeUnmount(() => {
                             <label class="block text-[11px] font-semibold text-[#6E776D] dark:text-[#B3B3B3] mb-1">Populasi Sapi Perah</label>
                             <input
                                 v-model.number="props.formData.sapi_perah"
+                                @input="markPopulationField('sapi_perah')"
+                                @change="markPopulationField('sapi_perah')"
+                                min="0"
                                 type="number"
-                                :disabled="!canEditPopulation"
+                                :disabled="!canEditPopulation || !isPerDesaSelected || isPrefillingDesa"
                                 class="w-full h-10 bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-lg px-3 text-sm text-[#171B17] dark:text-[#F5F5F5] outline-none focus:border-[#00D084] font-mono tabular-nums disabled:opacity-50 disabled:cursor-not-allowed"
                             />
                         </div>
@@ -756,8 +812,11 @@ onBeforeUnmount(() => {
                             <label class="block text-[11px] font-semibold text-[#6E776D] dark:text-[#B3B3B3] mb-1">Populasi Kambing Potong</label>
                             <input
                                 v-model.number="props.formData.kambing"
+                                @input="markPopulationField('kambing')"
+                                @change="markPopulationField('kambing')"
+                                min="0"
                                 type="number"
-                                :disabled="!canEditPopulation"
+                                :disabled="!canEditPopulation || !isPerDesaSelected || isPrefillingDesa"
                                 class="w-full h-10 bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-lg px-3 text-sm text-[#171B17] dark:text-[#F5F5F5] outline-none focus:border-[#00D084] font-mono tabular-nums disabled:opacity-50 disabled:cursor-not-allowed"
                             />
                         </div>
@@ -765,8 +824,11 @@ onBeforeUnmount(() => {
                             <label class="block text-[11px] font-semibold text-[#6E776D] dark:text-[#B3B3B3] mb-1">Populasi Kambing Perah</label>
                             <input
                                 v-model.number="props.formData.kambing_perah"
+                                @input="markPopulationField('kambing_perah')"
+                                @change="markPopulationField('kambing_perah')"
+                                min="0"
                                 type="number"
-                                :disabled="!canEditPopulation"
+                                :disabled="!canEditPopulation || !isPerDesaSelected || isPrefillingDesa"
                                 class="w-full h-10 bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-lg px-3 text-sm text-[#171B17] dark:text-[#F5F5F5] outline-none focus:border-[#00D084] font-mono tabular-nums disabled:opacity-50 disabled:cursor-not-allowed"
                             />
                         </div>
@@ -774,8 +836,11 @@ onBeforeUnmount(() => {
                             <label class="block text-[11px] font-semibold text-[#6E776D] dark:text-[#B3B3B3] mb-1">Populasi Domba</label>
                             <input
                                 v-model.number="props.formData.domba"
+                                @input="markPopulationField('domba')"
+                                @change="markPopulationField('domba')"
+                                min="0"
                                 type="number"
-                                :disabled="!canEditPopulation"
+                                :disabled="!canEditPopulation || !isPerDesaSelected || isPrefillingDesa"
                                 class="w-full h-10 bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-lg px-3 text-sm text-[#171B17] dark:text-[#F5F5F5] outline-none focus:border-[#00D084] font-mono tabular-nums disabled:opacity-50 disabled:cursor-not-allowed"
                             />
                         </div>
@@ -783,8 +848,11 @@ onBeforeUnmount(() => {
                             <label class="block text-[11px] font-semibold text-[#6E776D] dark:text-[#B3B3B3] mb-1">Populasi Ayam Potong / Broiler</label>
                             <input
                                 v-model.number="props.formData.ayam_broiler"
+                                @input="markPopulationField('ayam_broiler')"
+                                @change="markPopulationField('ayam_broiler')"
+                                min="0"
                                 type="number"
-                                :disabled="!canEditPopulation"
+                                :disabled="!canEditPopulation || !isPerDesaSelected || isPrefillingDesa"
                                 class="w-full h-10 bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-lg px-3 text-sm text-[#171B17] dark:text-[#F5F5F5] outline-none focus:border-[#00D084] font-mono tabular-nums disabled:opacity-50 disabled:cursor-not-allowed"
                             />
                         </div>
@@ -792,8 +860,11 @@ onBeforeUnmount(() => {
                             <label class="block text-[11px] font-semibold text-[#6E776D] dark:text-[#B3B3B3] mb-1">Populasi Ayam Petelur / Layer</label>
                             <input
                                 v-model.number="props.formData.ayam_petelur"
+                                @input="markPopulationField('ayam_petelur')"
+                                @change="markPopulationField('ayam_petelur')"
+                                min="0"
                                 type="number"
-                                :disabled="!canEditPopulation"
+                                :disabled="!canEditPopulation || !isPerDesaSelected || isPrefillingDesa"
                                 class="w-full h-10 bg-[#F4F5F2] dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] rounded-lg px-3 text-sm text-[#171B17] dark:text-[#F5F5F5] outline-none focus:border-[#00D084] font-mono tabular-nums disabled:opacity-50 disabled:cursor-not-allowed"
                             />
                         </div>
@@ -888,7 +959,7 @@ onBeforeUnmount(() => {
                     <button
                         type="button"
                         :disabled="!canSubmitForm"
-                        @click="canSubmitForm && emit('save', false)"
+                        @click="handleSubmit(false)"
                         class="h-10 px-6 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                         {{ isPrefillingDesa ? 'Memuat Data Desa...' : 'Simpan Perubahan' }}
@@ -898,7 +969,7 @@ onBeforeUnmount(() => {
                         v-if="canCreateNew"
                         type="button"
                         :disabled="!canSubmitForm"
-                        @click="canSubmitForm && emit('save', true)"
+                        @click="handleSubmit(true)"
                         class="h-10 px-4 rounded-lg bg-white dark:bg-[#181818] border border-[#E0E4DD] dark:border-[#1E1E1E] hover:border-[#00D084] text-[#171B17] dark:text-[#F5F5F5] text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                         Simpan &amp; Tambah Lagi

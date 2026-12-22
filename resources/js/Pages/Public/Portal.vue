@@ -300,10 +300,59 @@ function normalizeNamaDesa(nama?: string | null): string {
         .trim();
 }
 
+function buildPublicQualitativeUrl(): string {
+    const incoming = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : new URLSearchParams();
+    const params = new URLSearchParams();
+
+    const tahun = incoming.get('tahun')?.trim();
+    if (tahun && /^\d{4}$/.test(tahun)) {
+        params.set('tahun', tahun);
+    }
+
+    const triwulan = incoming.get('triwulan')?.trim().toLowerCase();
+    if (triwulan && ['1', '2', '3', '4', 'all'].includes(triwulan)) {
+        params.set('triwulan', triwulan);
+    }
+
+    const komoditas = incoming.get('komoditas')?.trim().toLowerCase();
+    if (komoditas && komoditas !== 'all' && komoditas !== 'semua' && /^[a-z0-9_-]{1,64}$/.test(komoditas)) {
+        params.set('komoditas', komoditas);
+    }
+
+    const qs = params.toString();
+    return qs ? `/api/v1/public/peta-kualitatif?${qs}` : '/api/v1/public/peta-kualitatif';
+}
+
+function sanitizeSourceQuarters(raw: unknown): Record<string, number[]> | undefined {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+    const result: Record<string, number[]> = {};
+    for (const [metric, quarters] of Object.entries(raw as Record<string, unknown>)) {
+        if (!Array.isArray(quarters)) continue;
+        const validQuarters = quarters.filter(
+            (q): q is number => typeof q === 'number' && Number.isInteger(q) && q >= 1 && q <= 4,
+        );
+        if (validQuarters.length > 0) {
+            result[metric] = validQuarters;
+        }
+    }
+    return Object.keys(result).length > 0 ? result : undefined;
+}
+
+function sanitizeMultiQuarter(raw: unknown): Record<string, boolean> | undefined {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+    const result: Record<string, boolean> = {};
+    for (const [metric, flag] of Object.entries(raw as Record<string, unknown>)) {
+        if (typeof flag === 'boolean') {
+            result[metric] = flag;
+        }
+    }
+    return Object.keys(result).length > 0 ? result : undefined;
+}
+
 async function syncPublicPortalFromDb(): Promise<void> {
     const [zonasiRes, kualitatifRes, rphRes] = await Promise.allSettled([
         fetch('/api/v1/public/zonasi', { headers: { Accept: 'application/json' } }),
-        fetch('/api/v1/public/peta-kualitatif', { headers: { Accept: 'application/json' } }),
+        fetch(buildPublicQualitativeUrl(), { headers: { Accept: 'application/json' } }),
         fetch('/api/v1/public/rph', { headers: { Accept: 'application/json' } }),
     ]);
 
@@ -331,6 +380,9 @@ async function syncPublicPortalFromDb(): Promise<void> {
         kecamatan?: Array<{
             kode_kecamatan?: string;
             nama_kecamatan?: string;
+            population_classes?: Record<string, Pick<ThematicIntervalItem, 'tier' | 'label' | 'color_hex'>>;
+            source_quarters?: Record<string, number[]>;
+            multi_quarter?: Record<string, boolean>;
             qualitative_tiers?: Record<string, number>;
             category_tiers?: Record<string, string>;
             carrying_capacity_status?: string | null;
@@ -443,11 +495,27 @@ async function syncPublicPortalFromDb(): Promise<void> {
         if (!statusZona) return [];
         const dbArea = zMatch?.properties?.luas_wilayah_km2;
 
+        const rawPopClasses = qMatch?.population_classes;
+        const mappedPopClasses = rawPopClasses && typeof rawPopClasses === 'object'
+            ? Object.fromEntries(
+                Object.entries(rawPopClasses).map(([key, item]) => [
+                    key,
+                    { tier: item.tier, label: item.label, color_hex: item.color_hex, min_value: 0, max_value: null, satuan: '', kategori: 'populasi' },
+                ]),
+            )
+            : undefined;
+        const hasPopulationClasses = mappedPopClasses !== undefined;
+        const populationSourceQuarters = sanitizeSourceQuarters(qMatch?.source_quarters);
+        const populationMultiQuarter = sanitizeMultiQuarter(qMatch?.multi_quarter);
+
         return {
             ...k,
             zona: mapPublicZona(statusZona),
             luas_wilayah_km2: typeof dbArea === 'number' && dbArea > 0 ? dbArea : k.luas_wilayah_km2,
             kasus_tahun: Number(zMatch?.properties?.tahun ?? zonasiData?.metadata?.tahun ?? 0),
+            ...(hasPopulationClasses ? { population_classes: mappedPopClasses } : {}),
+            ...(populationSourceQuarters ? { population_source_quarters: populationSourceQuarters } : {}),
+            ...(populationMultiQuarter ? { population_multi_quarter: populationMultiQuarter } : {}),
             qualitative_tiers: qMatch?.qualitative_tiers ?? k.qualitative_tiers,
             category_tiers: qMatch?.category_tiers ?? k.category_tiers,
             carrying_capacity_status: qMatch?.carrying_capacity_available === false

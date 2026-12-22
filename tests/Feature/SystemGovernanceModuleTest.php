@@ -306,6 +306,8 @@ final class SystemGovernanceModuleTest extends TestCase
 
     public function test_submodule1_recalculate_thematic_intervals_quantile_preview_and_apply(): void
     {
+        $this->seedSamplePopulasiPerKecamatan(2035, 4, [100, 250, 500, 1200, 3000]);
+
         // 1. Preview mode (apply = false)
         $previewResponse = $this->actingAs($this->superadmin)->postJson('/admin/api/governance/thematic-intervals/recalculate', [
             'kategori' => 'populasi',
@@ -320,6 +322,7 @@ final class SystemGovernanceModuleTest extends TestCase
                 'data' => [
                     'kategori' => 'populasi',
                     'method' => 'quantile',
+                    'sample_size' => 5,
                     'tiers_count' => 4,
                     'applied' => false,
                 ],
@@ -337,6 +340,7 @@ final class SystemGovernanceModuleTest extends TestCase
             ->assertJson([
                 'status' => 'success',
                 'data' => [
+                    'sample_size' => 5,
                     'applied' => true,
                 ],
             ]);
@@ -347,6 +351,8 @@ final class SystemGovernanceModuleTest extends TestCase
 
     public function test_submodule1_recalculate_thematic_intervals_jenks_breaks_mode(): void
     {
+        $this->seedSamplePopulasiPerKecamatan(2035, 4, [100, 250, 500, 1200, 3000]);
+
         $response = $this->actingAs($this->superadmin)->postJson('/admin/api/governance/thematic-intervals/recalculate', [
             'kategori' => 'populasi',
             'method' => 'jenks',
@@ -360,11 +366,96 @@ final class SystemGovernanceModuleTest extends TestCase
                 'data' => [
                     'kategori' => 'populasi',
                     'method' => 'jenks',
+                    'sample_size' => 5,
                     'tiers_count' => 3,
                 ],
             ]);
 
         $this->assertCount(4, $response->json('data.breaks'));
+    }
+
+    public function test_submodule1_recalculate_thematic_intervals_empty_populasi_leaves_intervals_untouched(): void
+    {
+        DB::table('populasi_ternak')->delete();
+        ThematicInterval::where('kategori', 'populasi')->delete();
+
+        $sentinel = ThematicInterval::create([
+            'kategori' => 'populasi',
+            'tier' => 1,
+            'label' => 'Sentinel Existing Interval',
+            'min_value' => 10,
+            'max_value' => 99,
+            'color_hex' => '#10B981',
+            'satuan' => 'ekor',
+            'calculation_mode' => 'manual',
+            'is_active' => true,
+        ]);
+
+        $response = $this->actingAs($this->superadmin)->postJson('/admin/api/governance/thematic-intervals/recalculate', [
+            'kategori' => 'populasi',
+            'method' => 'quantile',
+            'classes' => 4,
+            'apply' => true,
+        ]);
+
+        $response->assertOk()
+            ->assertJson([
+                'status' => 'success',
+                'data' => [
+                    'kategori' => 'populasi',
+                    'method' => 'quantile',
+                    'sample_size' => 0,
+                    'tiers_count' => 0,
+                    'breaks' => [],
+                    'tiers' => [],
+                    'applied' => false,
+                ],
+            ]);
+
+        $this->assertSame(1, ThematicInterval::where('kategori', 'populasi')->count());
+        $this->assertDatabaseHas('thematic_intervals', [
+            'id' => $sentinel->id,
+            'kategori' => 'populasi',
+            'label' => 'Sentinel Existing Interval',
+            'min_value' => 10,
+            'max_value' => 99,
+        ]);
+    }
+
+    /**
+     * Seed distinct kecamatan totals for thematic interval recalculation tests.
+     *
+     * @param  list<int>  $totals
+     */
+    private function seedSamplePopulasiPerKecamatan(int $year, int $quarter, array $totals): void
+    {
+        $desaByKec = DB::table('desa')
+            ->select('id', 'kecamatan_id')
+            ->orderBy('kecamatan_id')
+            ->orderBy('id')
+            ->get()
+            ->groupBy('kecamatan_id')
+            ->values();
+
+        $komoditasId = (int) DB::table('komoditas')->orderBy('id')->value('id');
+        DB::table('populasi_ternak')->where('tahun', $year)->delete();
+
+        $rows = [];
+        foreach ($totals as $index => $total) {
+            $desaGroup = $desaByKec->get($index);
+            $this->assertNotNull($desaGroup, 'Not enough kecamatan/desa records to seed thematic interval test data.');
+
+            $rows[] = [
+                'desa_id' => (int) $desaGroup->first()->id,
+                'komoditas_id' => $komoditasId,
+                'tahun' => $year,
+                'triwulan' => $quarter,
+                'jumlah_jantan' => $total,
+                'jumlah_betina' => 0,
+            ];
+        }
+
+        DB::table('populasi_ternak')->insert($rows);
     }
 
     public function test_submodule1_recalculate_thematic_intervals_aggregates_per_kecamatan_on_latest_period(): void

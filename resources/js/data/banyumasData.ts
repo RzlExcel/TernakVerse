@@ -6,6 +6,11 @@
  */
 
 export interface KecamatanData {
+    population_classes?: Record<string, ThematicIntervalItem>;
+    population_pending?: Record<string, boolean>;
+    population_values?: Record<string, number | null>;
+    population_source_quarters?: Record<string, number[]>;
+    population_multi_quarter?: Record<string, boolean> | boolean;
     id: string;
     nama: string;
     kode_kec: string;
@@ -75,6 +80,7 @@ export interface ThematicIntervalItem {
     satuan: string;
     calculation_mode?: string;
     is_active?: boolean;
+    all_same?: boolean;
 }
 
 export interface ConversionFactorsPolicy {

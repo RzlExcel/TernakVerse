@@ -367,9 +367,20 @@ class SystemGovernanceController extends Controller
             Log::warning('SystemGovernanceController::recalculateThematicIntervals data fetch: '.$e->getMessage());
         }
 
-        // Fallback realistic statistical distribution if tables are fresh or empty
         if (empty($values)) {
-            $values = [15, 45, 90, 160, 240, 380, 520, 750, 1100, 1650, 2800, 4500, 7800];
+            return response()->json([
+                'status' => 'success',
+                'message' => 'Belum ada data aktual untuk menghitung interval tematik kategori ini.',
+                'data' => [
+                    'kategori' => $kategori,
+                    'method' => $method,
+                    'sample_size' => 0,
+                    'tiers_count' => 0,
+                    'breaks' => [],
+                    'tiers' => [],
+                    'applied' => false,
+                ],
+            ]);
         }
 
         sort($values);

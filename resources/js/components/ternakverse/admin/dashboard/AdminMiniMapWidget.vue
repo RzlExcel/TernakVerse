@@ -121,8 +121,10 @@ const filterOptions = computed<FilterOption[]>(() => {
                 { id: 'sapi_potong', label: 'Sapi Potong' },
                 { id: 'sapi_perah', label: 'Sapi Perah' },
                 { id: 'kambing', label: 'Kambing' },
+                { id: 'kambing_perah', label: 'Kambing Perah' },
                 { id: 'domba', label: 'Domba' },
                 { id: 'ayam_potong', label: 'Ayam Potong' },
+                { id: 'ayam_petelur', label: 'Ayam Petelur' },
             ];
     }
 });
@@ -151,7 +153,69 @@ watch(activeMode, (newMode) => {
 interface LegendItem {
     label: string;
     color: string;
+    dashed?: boolean;
 }
+
+function getPopAliasKeys(filter: string): string[] {
+    if (filter === 'ayam_petelur') return ['ayam_petelur', 'ayam_telur'];
+    if (filter === 'ayam_telur') return ['ayam_telur', 'ayam_petelur'];
+    return [filter];
+}
+
+function isPopulationSnapshotPresent(kec: KecamatanData): boolean {
+    return (
+        kec.population_classes != null ||
+        kec.population_values != null ||
+        kec.population_pending != null
+    );
+}
+
+function isPopulationPending(kec: KecamatanData, filter: string): boolean {
+    return getPopAliasKeys(filter).some((key) => Boolean(kec.population_pending?.[key]));
+}
+
+function getPopulationClassItem(kec: KecamatanData, filter: string) {
+    for (const key of getPopAliasKeys(filter)) {
+        const item = kec.population_classes?.[key];
+        if (item) return item;
+    }
+    return undefined;
+}
+
+function getPopulationValue(kec: KecamatanData, filter: string): number | null {
+    if (kec.population_values != null) {
+        for (const key of getPopAliasKeys(filter)) {
+            const val = kec.population_values[key];
+            if (typeof val === 'number' && !Number.isNaN(val)) {
+                return val;
+            }
+        }
+        return null;
+    }
+    if (isPopulationSnapshotPresent(kec)) {
+        if (isPopulationPending(kec, filter) || !getPopulationClassItem(kec, filter)) {
+            return null;
+        }
+    }
+    if (filter === 'populasi_total') {
+        return (
+            kec.populasi_total ??
+            (kec.ayam_potong + kec.ayam_petelur + kec.kambing + (kec.kambing_perah || 0) + kec.domba + kec.sapi_potong + kec.sapi_perah)
+        );
+    }
+    const raw = kec[filter as keyof KecamatanData];
+    return typeof raw === 'number' && !Number.isNaN(raw) ? raw : 0;
+}
+
+const populationAllSame = computed<boolean>(() => {
+    if (activeMode.value !== 'card-populasi') return false;
+    const labels = new Set<string>();
+    for (const k of props.kecamatanList ?? []) {
+        const item = getPopulationClassItem(k, selectedFilter.value);
+        if (item) labels.add(item.label);
+    }
+    return labels.size === 1 && labels.has('Semua nilai sama');
+});
 
 const legendTitle = computed(() => {
     switch (activeMode.value) {
@@ -181,8 +245,19 @@ const legendItems = computed<LegendItem[]>(() => {
                 { label: 'Dasar (1 unit)', color: '#86A65A' },
                 { label: 'Belum Ada (0)', color: '#6E776D' },
             ];
+        case 'card-populasi': {
+            const classes = new Map<number, LegendItem>();
+            for (const k of props.kecamatanList ?? []) {
+                const item = getPopulationClassItem(k, selectedFilter.value);
+                if (item) classes.set(item.tier, { label: item.label, color: item.color_hex });
+            }
+            return [
+                ...[...classes.entries()].sort(([a], [b]) => b - a).map(([, item]) => item),
+                { label: 'Belum ada data', color: '#777777' },
+                { label: 'Menunggu verifikasi', color: '#E8B84C', dashed: true },
+            ];
+        }
         case 'card-produksi':
-        case 'card-populasi':
         default:
             return [
                 { label: 'Sangat Tinggi', color: '#D9784D' },
@@ -255,12 +330,16 @@ function getMetricValue(kec: KecamatanData): number {
 }
 
 const quantiles = computed<number[]>(() => {
-    if (activeMode.value === 'card-penyakit' || activeMode.value === 'card-fasilitas') {
+    if (activeMode.value === 'card-penyakit' || activeMode.value === 'card-fasilitas' || activeMode.value === 'card-populasi') {
         return [];
     }
     const values = activeKecamatanList.value
-        .map(k => getMetricValue(k))
-        .filter(v => typeof v === 'number' && !isNaN(v))
+        .map((k) =>
+            activeMode.value === 'card-populasi'
+                ? getPopulationValue(k, selectedFilter.value)
+                : getMetricValue(k)
+        )
+        .filter((v): v is number => typeof v === 'number' && !isNaN(v))
         .sort((a, b) => a - b);
 
     if (values.length === 0) return [0, 0, 0, 0];
@@ -283,7 +362,10 @@ function getQuantileLevel(val: number, q: number[]): number {
 
 function getFeatureStyle(feature: any) {
     const kec = getKecamatanDataFromFeature(feature);
-    let fillColor = '#00B98B';
+    let fillColor = activeMode.value === 'card-populasi' ? '#777777' : '#00B98B';
+    let color = '#00B98B';
+    let weight = 1.5;
+    let dashArray = '';
 
     if (kec) {
         if (activeMode.value === 'card-penyakit') {
@@ -302,6 +384,15 @@ function getFeatureStyle(feature: any) {
             else if (val === 2) fillColor = '#32B9D0';
             else if (val === 1) fillColor = '#86A65A';
             else fillColor = '#444C43';
+        } else if (activeMode.value === 'card-populasi') {
+            fillColor = isPopulationSnapshotPresent(kec)
+                ? (getPopulationClassItem(kec, selectedFilter.value)?.color_hex ?? '#777777')
+                : '#777777';
+            if (isPopulationPending(kec, selectedFilter.value)) {
+                color = '#E8B84C';
+                weight = 2;
+                dashArray = '4 4';
+            }
         } else {
             const val = getMetricValue(kec);
             const lvl = getQuantileLevel(val, quantiles.value);
@@ -312,9 +403,10 @@ function getFeatureStyle(feature: any) {
     return {
         fillColor,
         fillOpacity: 0.55,
-        color: '#00B98B',
-        weight: 1.5,
+        color,
+        weight,
         opacity: 0.9,
+        dashArray,
     };
 }
 
@@ -359,12 +451,24 @@ function getTooltipContent(feature: any): string {
             </div>
         `;
     } else {
-        const val = getMetricValue(kec);
-        detailHtml = `
-            <div style="font-size:11px;color:#39D6C0;font-weight:600;margin-top:2px;">
-                ${escapeHtml(formatAngka(val))} ekor
-            </div>
-        `;
+        const isPending = isPopulationPending(kec, selectedFilter.value);
+        const val = getPopulationValue(kec, selectedFilter.value);
+        if (val === null) {
+            const label = isPending ? 'Menunggu verifikasi' : 'Belum ada data';
+            const color = isPending ? '#E8B84C' : '#9CA3AF';
+            detailHtml = `
+                <div style="font-size:11px;color:${color};font-weight:600;margin-top:2px;">
+                    ${escapeHtml(label)}
+                </div>
+            `;
+        } else {
+            const pendingSuffix = isPending ? ' (Sementara · Menunggu verifikasi)' : '';
+            detailHtml = `
+                <div style="font-size:11px;color:${isPending ? '#E8B84C' : '#39D6C0'};font-weight:600;margin-top:2px;">
+                    ${escapeHtml(formatAngka(val))} ekor${escapeHtml(pendingSuffix)}
+                </div>
+            `;
+        }
     }
 
     return `
@@ -544,13 +648,20 @@ onUnmounted(() => {
                     {{ legendTitle }}
                 </div>
                 <div
+                    v-if="populationAllSame"
+                    class="text-[10px] font-semibold text-amber-600 dark:text-[#E8B84C]"
+                >
+                    Semua nilai sama
+                </div>
+                <div
                     v-for="item in legendItems"
                     :key="item.label"
                     class="flex items-center gap-2"
                 >
                     <span
                         class="w-2.5 h-2.5 rounded-full shrink-0 shadow-xs"
-                        :style="{ backgroundColor: item.color }"
+                        :class="item.dashed ? 'border border-dashed border-[#E8B84C] bg-[#E8B84C]/25' : ''"
+                        :style="item.dashed ? undefined : { backgroundColor: item.color }"
                     ></span>
                     <span class="text-[11px] dark:text-[#F5F5F5] text-[#171B17] font-medium whitespace-nowrap">
                         {{ item.label }}

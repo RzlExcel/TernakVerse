@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Models\AuditLog;
 use App\Models\Desa;
 use App\Models\KasusPenyakit;
 use App\Models\KategoriProduksi;
@@ -17,6 +18,7 @@ use App\Models\User;
 use App\Services\CarryingCapacityService;
 use App\Services\DinasAnalyticsService;
 use App\Services\PermissionService;
+use App\Services\PopulationSnapshot;
 use App\Services\SystemGovernanceService;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Cache;
@@ -883,12 +885,16 @@ final class Paket1DynamicDataIntegrityTest extends TestCase
             foreach ($requiredTierKeys as $tierKey) {
                 $this->assertArrayHasKey($tierKey, $kecItem['qualitative_tiers']);
                 $this->assertIsInt($kecItem['qualitative_tiers'][$tierKey]);
-                $this->assertGreaterThanOrEqual(1, $kecItem['qualitative_tiers'][$tierKey]);
+                $this->assertGreaterThanOrEqual(0, $kecItem['qualitative_tiers'][$tierKey]);
                 $this->assertLessThanOrEqual(5, $kecItem['qualitative_tiers'][$tierKey]);
 
                 $this->assertArrayHasKey($tierKey, $kecItem['category_tiers']);
                 $this->assertIsString($kecItem['category_tiers'][$tierKey]);
                 $this->assertNotSame('', trim($kecItem['category_tiers'][$tierKey]));
+
+                if ($kecItem['qualitative_tiers'][$tierKey] === 0) {
+                    $this->assertContains($kecItem['category_tiers'][$tierKey], ['Menunggu verifikasi', 'Belum ada data']);
+                }
             }
         }
 
@@ -897,7 +903,7 @@ final class Paket1DynamicDataIntegrityTest extends TestCase
         foreach ($payload['desa'] as $desaItem) {
             $this->assertContains($desaItem['status_zonasi_ews'], ['HIJAU', 'KUNING', 'MERAH']);
             $this->assertIsNumeric($desaItem['heatmap_weight']);
-            $this->assertGreaterThanOrEqual(0.2, (float) $desaItem['heatmap_weight']);
+            $this->assertGreaterThanOrEqual(0.0, (float) $desaItem['heatmap_weight']);
             $this->assertLessThanOrEqual(1.0, (float) $desaItem['heatmap_weight']);
         }
 
@@ -911,14 +917,21 @@ final class Paket1DynamicDataIntegrityTest extends TestCase
             $this->assertIsString($payload['ews_zone_labels'][$zone]['rule']);
         }
 
-        // thematic_intervals with min_value / max_value / satuan
+        // thematic_intervals: Zero Data Leakage omits numeric bounds for populasi while retaining them for other categories
         $this->assertNotEmpty($payload['thematic_intervals']);
         foreach ($payload['thematic_intervals'] as $interval) {
-            $this->assertArrayHasKey('min_value', $interval);
-            $this->assertArrayHasKey('max_value', $interval);
+            $this->assertArrayHasKey('kategori', $interval);
             $this->assertArrayHasKey('satuan', $interval);
-            $this->assertIsNumeric($interval['min_value']);
             $this->assertIsString($interval['satuan']);
+
+            if ($interval['kategori'] === 'populasi') {
+                $this->assertArrayNotHasKey('min_value', $interval);
+                $this->assertArrayNotHasKey('max_value', $interval);
+            } else {
+                $this->assertArrayHasKey('min_value', $interval);
+                $this->assertArrayHasKey('max_value', $interval);
+                $this->assertIsNumeric($interval['min_value']);
+            }
         }
 
         // Recursive Zero Data Leakage check across ENTIRE JSON tree
@@ -953,8 +966,72 @@ final class Paket1DynamicDataIntegrityTest extends TestCase
     }
 
     /**
+     * Scenario 7: GET /api/v1/public/peta-kualitatif respects ?tahun=...&triwulan=... filters.
+     */
+    public function test_public_peta_kualitatif_filters_by_tahun_and_triwulan(): void
+    {
+        $tahun = 2035;
+        $kecamatans = Kecamatan::query()->orderBy('id')->limit(2)->get();
+        $this->assertCount(2, $kecamatans);
+
+        $desaTw4 = Desa::query()->where('kecamatan_id', $kecamatans[0]->id)->orderBy('id')->firstOrFail();
+        $desaTw3 = Desa::query()->where('kecamatan_id', $kecamatans[1]->id)->orderBy('id')->firstOrFail();
+        $sapiPotong = Komoditas::query()->where('kode', 'SAPI_POTONG')->firstOrFail();
+
+        PopulasiTernak::query()->where('tahun', $tahun)->delete();
+
+        $rowTw4 = PopulasiTernak::create([
+            'desa_id' => $desaTw4->id,
+            'komoditas_id' => $sapiPotong->id,
+            'tahun' => $tahun,
+            'triwulan' => 4,
+            'jumlah_jantan' => 120,
+            'jumlah_betina' => 80,
+        ]);
+        AuditLog::catat('UPDATE', 'population_reviews', $rowTw4->id, null, [
+            'status' => 'desa',
+            'signature' => PopulationSnapshot::signature(DB::table('populasi_ternak')->find($rowTw4->id)),
+        ]);
+
+        $rowTw3 = PopulasiTernak::create([
+            'desa_id' => $desaTw3->id,
+            'komoditas_id' => $sapiPotong->id,
+            'tahun' => $tahun,
+            'triwulan' => 3,
+            'jumlah_jantan' => 60,
+            'jumlah_betina' => 40,
+        ]);
+        AuditLog::catat('UPDATE', 'population_reviews', $rowTw3->id, null, [
+            'status' => 'desa',
+            'signature' => PopulationSnapshot::signature(DB::table('populasi_ternak')->find($rowTw3->id)),
+        ]);
+
+        Cache::flush();
+
+        $tw4Response = $this->getJson("/api/v1/public/peta-kualitatif?tahun={$tahun}&triwulan=4")->assertOk();
+        $tw4Response->assertJsonPath('metadata.tahun', $tahun)
+            ->assertJsonPath('metadata.triwulan', 4);
+
+        $tw4ByCode = collect($tw4Response->json('kecamatan'))->keyBy('kode_kecamatan');
+        $this->assertGreaterThanOrEqual(1, $tw4ByCode[$kecamatans[0]->kode_kecamatan]['qualitative_tiers']['sapi_potong']);
+        $this->assertSame([4], $tw4ByCode[$kecamatans[0]->kode_kecamatan]['source_quarters']['sapi_potong']);
+        $this->assertSame(0, $tw4ByCode[$kecamatans[1]->kode_kecamatan]['qualitative_tiers']['sapi_potong']);
+        $this->assertSame('Belum ada data', $tw4ByCode[$kecamatans[1]->kode_kecamatan]['category_tiers']['sapi_potong']);
+
+        $tw3Response = $this->getJson("/api/v1/public/peta-kualitatif?tahun={$tahun}&triwulan=3")->assertOk();
+        $tw3Response->assertJsonPath('metadata.tahun', $tahun)
+            ->assertJsonPath('metadata.triwulan', 3);
+
+        $tw3ByCode = collect($tw3Response->json('kecamatan'))->keyBy('kode_kecamatan');
+        $this->assertGreaterThanOrEqual(1, $tw3ByCode[$kecamatans[1]->kode_kecamatan]['qualitative_tiers']['sapi_potong']);
+        $this->assertSame([3], $tw3ByCode[$kecamatans[1]->kode_kecamatan]['source_quarters']['sapi_potong']);
+        $this->assertSame(0, $tw3ByCode[$kecamatans[0]->kode_kecamatan]['qualitative_tiers']['sapi_potong']);
+        $this->assertSame('Belum ada data', $tw3ByCode[$kecamatans[0]->kode_kecamatan]['category_tiers']['sapi_potong']);
+    }
+
+    /**
      * Recursively assert forbidden keys do not leak anywhere in JSON payload,
-     * and verify sapi_potong only appears inside qualitative_tiers / category_tiers as qualitative tier/label.
+     * and verify sapi_potong only appears inside permitted qualitative maps.
      *
      * @param  array<mixed>  $node
      * @param  list<string>  $forbiddenKeys
@@ -972,11 +1049,28 @@ final class Paket1DynamicDataIntegrityTest extends TestCase
                 );
 
                 if ($key === 'sapi_potong') {
-                    $isQualitativeTierMap = str_ends_with($path, 'qualitative_tiers') || str_ends_with($path, 'category_tiers');
-                    $this->assertTrue(
-                        $isQualitativeTierMap,
-                        "Key [sapi_potong] leaked outside qualitative tier maps at [{$currentPath}]."
-                    );
+                    if (str_ends_with($path, 'qualitative_tiers') || str_ends_with($path, 'category_tiers')) {
+                        // Permitted qualitative tier/label maps
+                    } elseif (str_ends_with($path, 'population_classes')) {
+                        $this->assertIsArray($value, "Key [sapi_potong] under [population_classes] must be an array at [{$currentPath}].");
+                        $unexpectedKeys = array_values(array_diff(array_keys($value), ['tier', 'label', 'color_hex']));
+                        $this->assertSame(
+                            [],
+                            $unexpectedKeys,
+                            "Unexpected keys under [{$currentPath}]: ".implode(', ', $unexpectedKeys)
+                        );
+                    } elseif (str_ends_with($path, 'source_quarters')) {
+                        $this->assertIsArray($value, "Key [sapi_potong] under [source_quarters] must be a list of quarter integers at [{$currentPath}].");
+                        foreach ($value as $quarter) {
+                            $this->assertIsInt($quarter, "Quarter value at [{$currentPath}] must be an integer.");
+                            $this->assertGreaterThanOrEqual(1, $quarter, "Quarter value at [{$currentPath}] must be >= 1.");
+                            $this->assertLessThanOrEqual(4, $quarter, "Quarter value at [{$currentPath}] must be <= 4.");
+                        }
+                    } elseif (str_ends_with($path, 'multi_quarter')) {
+                        $this->assertIsBool($value, "Key [sapi_potong] under [multi_quarter] must be a boolean at [{$currentPath}].");
+                    } else {
+                        $this->fail("Key [sapi_potong] leaked outside permitted qualitative maps at [{$currentPath}].");
+                    }
                 }
             }
 
